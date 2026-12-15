@@ -91,6 +91,29 @@ test.describe('big photo editor', () => {
     await page.getByRole('button', { name: 'Original', exact: true }).first().click();
     await m.settle();
 
+    // «Foto siguiente» with the detail on screen moves the film's playhead too (R3-1): a retouch on the next photo shows that photo (not the one
+    // before) while its detail is made, its camera points are drawn, and closing leaves the film's preview on it
+    const next = page.getByTestId('photo-editor-next');
+    let nextId: string | null = null;
+    if (await next.isEnabled()) {
+      const track = m.visualTrack();
+      nextId = track.slice(scene + 1).find((c: any) => c.kind === 'photo')?.id ?? null;
+      await expect.poll(async () => (await lastDrawn(page)).width, { timeout: 30000 }).toBeGreaterThan(960);
+      await next.click();
+      await expect.poll(async () => (await lastDrawn(page)).width, { timeout: 30000 }).toBeGreaterThan(960);
+      if (track.find((c: any) => c.id === nextId)?.kenBurns) {
+        await expect(page.getByTestId('camera-layer')).toBeVisible();
+      }
+      await m.inspectorTab('Aspecto');
+      await page.getByRole('button', { name: 'Sepia', exact: true }).click();
+      await m.settle();
+      if (track.find((c: any) => c.id === nextId)?.kenBurns) {
+        await expect(page.getByTestId('camera-layer')).toBeVisible();
+      }
+      await page.getByRole('button', { name: 'Original', exact: true }).first().click();
+      await m.settle();
+    }
+
     // before / after: the divider has a handle on the picture that drags it
     await m.inspectorTab('Aspecto');
     await page.getByTestId('look-split').click();
@@ -109,6 +132,18 @@ test.describe('big photo editor', () => {
     // back in the editor, the film's preview draws again (closing the big editor is one more change of picture)
     await expect(page.getByTestId('preview-problem')).toBeHidden();
     await expect.poll(() => page.evaluate(() => ((window as any).__muninn?.stats()?.framesDrawn ?? 0) as number), { timeout: 15000 }).toBeGreaterThan(0);
+    if (nextId) {
+      // the film's preview is on the photo the big editor was showing, not on the one it was opened with
+      const where = await page.evaluate((id) => {
+        const h = (window as any).__muninn;
+        const plan = h.plan();
+        const clip = plan.clips.find((c: any) => c.id === id);
+        const fps = plan.fps.num / plan.fps.den;
+        return { t: h.time() as number, start: clip.startFrame / fps, end: (clip.startFrame + clip.frames) / fps };
+      }, nextId);
+      expect(where.t).toBeGreaterThanOrEqual(where.start - 0.5);
+      expect(where.t).toBeLessThan(where.end);
+    }
   });
 
   test('«Editor grande» in the inspector opens it and the close button closes it', async () => {
