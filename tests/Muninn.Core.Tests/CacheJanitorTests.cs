@@ -99,6 +99,20 @@ public sealed class CacheJanitorTests : IDisposable
     }
 
     [Fact]
+    public void TheBoundFollowsTheRoomOfTheDisk()
+    {
+        const long gb = 1024L * 1024 * 1024;
+
+        // plenty of room, or a system that cannot tell: the usual bound
+        Assert.Equal(CacheJanitor.DefaultMaxBytes, CacheJanitor.Bound(10 * gb, 500 * gb));
+        Assert.Equal(CacheJanitor.DefaultMaxBytes, CacheJanitor.Bound(10 * gb, null));
+
+        // a disk that is nearly full: a third of what would be free without the cache, and never too little to work with
+        Assert.Equal(20 * gb, CacheJanitor.Bound(35 * gb, 25 * gb));
+        Assert.Equal(CacheJanitor.MinBytes, CacheJanitor.Bound(1 * gb, 2 * gb));
+    }
+
+    [Fact]
     public void ACacheUnderItsBoundIsLeftAlone()
     {
         var a = File("videos/a.mp4", 100, LongAgo);

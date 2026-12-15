@@ -139,7 +139,7 @@ public sealed partial class AppMethods
             try
             {
                 Muninn.Core.Processing.CacheJanitor.SweepStale(cacheDir, StaleWorkAge);
-                Muninn.Core.Processing.CacheJanitor.PruneDerived(cacheDir, Muninn.Core.Processing.CacheJanitor.MaxBytes(), Muninn.Core.Processing.CacheJanitor.Recent);
+                Muninn.Core.Processing.CacheJanitor.PruneDerived(cacheDir, null, Muninn.Core.Processing.CacheJanitor.Recent);
                 Muninn.Disc.DiscBuilder.PruneStreams(Path.Combine(cacheDir, DiscStreamsFolder), Array.Empty<string>(), DiscStreamsAge);
 
                 // Video removal: the work folders (frames, raw copies of tens of GB) and half-written files of a backend that was killed. A younger folder may belong to another window.

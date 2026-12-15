@@ -30,17 +30,26 @@ export function useThumb(path: string | null, size = 360): string | null {
 export function Stars({ value, onChange, size = 'md', label }: { value: number; onChange?: (v: number) => void; size?: 'sm' | 'md'; label?: string }): React.JSX.Element {
   const { t } = useT();
   const px = size === 'sm' ? 'size-3.5' : 'size-5';
+  if (!onChange) {
+    // only shown: a photo cell is a button itself, and buttons inside a button are five more nodes for each cell and not valid
+    return (
+      <span role="img" aria-label={label ?? t('library.stars.n', { count: value })} className="inline-flex items-center gap-0.5">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Star key={n} aria-hidden="true" className={cn(px, 'm-0.5', value >= n ? 'fill-current text-accent' : 'text-muted-foreground/60')} />
+        ))}
+      </span>
+    );
+  }
   return (
     <div role="group" aria-label={label ?? t('library.stars.label')} className="inline-flex items-center gap-0.5">
       {[1, 2, 3, 4, 5].map((n) => (
         <button
           key={n}
           type="button"
-          disabled={!onChange}
           aria-label={t('library.stars.n', { count: n })}
           aria-pressed={value >= n}
-          onClick={() => onChange?.(value === n ? 0 : n)}
-          className={cn('grid place-items-center rounded-md p-0.5 transition-transform enabled:hover:scale-110 disabled:cursor-default', value >= n ? 'text-accent' : 'text-muted-foreground/60 enabled:hover:text-accent')}
+          onClick={() => onChange(value === n ? 0 : n)}
+          className={cn('grid place-items-center rounded-md p-0.5 transition-transform hover:scale-110', value >= n ? 'text-accent' : 'text-muted-foreground/60 hover:text-accent')}
         >
           <Star className={cn(px, value >= n && 'fill-current')} />
         </button>
