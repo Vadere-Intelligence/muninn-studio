@@ -343,5 +343,10 @@
   "editor.empty.addMusic": "Añadir música",
   "editor.empty.folderEmpty": "Esa carpeta no tiene fotos ni vídeos",
   "editor.empty.nothingToExport": "Todavía no hay nada que exportar",
-  "editor.empty.nothingToExportHint": "Añade al menos una foto o un vídeo a la película."
+  "editor.empty.nothingToExportHint": "Añade al menos una foto o un vídeo a la película.",
+  "editor.projectFile.keptInside_one": "{count} foto o vídeo sigue solo dentro de este fichero: cada guardado lo vuelve a escribir. Libera espacio y vuelve a abrir la película para sacarlo.",
+  "editor.projectFile.keptInside_other": "{count} fotos o vídeos siguen solo dentro de este fichero: cada guardado los vuelve a escribir. Libera espacio y vuelve a abrir la película para sacarlos.",
+  "editor.projectFile.mediaNotInside": "Las fotos y vídeos ya no van dentro de este fichero: se usan desde donde están. Para llevarlo completo, guarda una copia con las fotos y vídeos.",
+  "editor.toast.packageTitle": "Sobre el fichero de esta película",
+  "editor.toast.understood": "Entendido"
 }

@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, type History } from './edit';
 import { merge3 } from './merge';
 import { recordRetouches } from './retouchHistory';
-import { fullSaveDue, historyDue, isPackagePath, restoredHistory, savedHistory } from './projectFile';
+import { flushProject, isPackagePath, restoredHistory, savedHistory, type SaveRefs, writeProject } from './projectFile';
 import { errorCode } from './errors';
 import { t } from './i18n';
 import { useModelFeature } from './modelFeatures';
@@ -203,6 +203,13 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const historyStale = useRef(false);
   /** An automatic save left objects removed from videos out of the `.muninn` (they wait in the cache): closing and Ctrl+S pack them. */
   const resultsLeftOut = useRef(false);
+  // the file the film was opened from or last written to («Guardar en otro sitio» takes from it what is only inside it)
+  const savedTo = useRef(initial.path);
+  const saveRefs = useMemo<SaveRefs>(
+    () => ({ path: pathRef, savedTo, history: historyRef, historySentAt, historyStale, resultsLeftOut, dirty }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
   /** Grows with every change of the project (edit, undo, redo, adopt). */
   const revision = useRef(0);
   const saveChain = useRef<Promise<void>>(Promise.resolve());
@@ -290,29 +297,9 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     const run = saveChain.current
       .catch(() => undefined)
       .then(async () => {
-        let target = pathRef.current;
-        if (!target) {
-          target = await window.muninn.defaultProjectPath(project.name || t('misc.app.defaultFilmName'));
-          pathRef.current = target;
-          setPath(target);
-        }
-        // A `.muninn` keeps the undo history too: on closing, and with an automatic save once a minute (the whole zip is written each time).
-        const now = Date.now();
-        const sendHistory = historyDue(target, historySentAt.current, now, withHistory) && (withHistory || historyStale.current || historySentAt.current === null);
-        const history = sendHistory ? historyRef.current : null;
-        // `autosave`: the objects removed from videos (hundreds of MB) stay in the cache and go into the file when the film closes
-        const autosave = !withHistory;
-        const reply = (await rpc('project.save', history ? { path: target, project, history: savedHistory(history), autosave } : { path: target, project, autosave }).promise) as { resultsLeftOut?: boolean } | null;
-        resultsLeftOut.current = reply?.resultsLeftOut === true;
-        if (project === historyRef.current.present) {
-          dirty.current = false;
-        }
-        if (history) {
-          historySentAt.current = now;
-          if (history === historyRef.current) {
-            historyStale.current = false;
-          }
-        }
+        // an automatic save leaves the objects removed from videos (hundreds of MB) in the cache: they go into the file when the film closes
+        const io = { save: (params: Record<string, unknown>) => rpc('project.save', params).promise, defaultPath: (name: string) => window.muninn.defaultProjectPath(name), pathChosen: setPath };
+        const target = await writeProject(io, saveRefs, project, withHistory, Date.now(), t('misc.app.defaultFilmName'));
         onSavedRef.current(target, project.name || t('misc.app.defaultFilmName'));
       });
     saveChain.current = run;
@@ -613,18 +600,10 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const flush = useCallback(async (): Promise<boolean> => {
     // The present goes to disk at once, as it is: a settle only saves after the server has fitted the edit and prepared the preview, which
     // can take long (new proxies for a long video, hundreds of photos), and closing the window must not wait for that or lose the edit.
-    if (fullSaveDue(pathRef.current, dirty.current, historyStale.current, resultsLeftOut.current)) {
-      // Only the undo history (it goes once a minute) or the objects removed from videos (automatic saves leave them in the cache) are not
-      // in the file yet: they are written now, so closing keeps every step and every slow result.
-      try {
-        await persist(historyRef.current.present, 0, true);
-      } catch (e) {
-        saveFailed(e);
-        return false;
-      }
-    }
-    return flushPresent(dirty, () => persist(historyRef.current.present, 0, true), saveFailed);
-  }, [persist, saveFailed]);
+    // Also when only the undo history (it goes once a minute) or the objects removed from videos (automatic saves leave them in the cache) are not
+    // in the file yet: they are written now, so closing keeps every step and every slow result.
+    return flushProject(saveRefs, () => persist(historyRef.current.present, 0, true), saveFailed);
+  }, [persist, saveFailed, saveRefs]);
 
   const saveCopy = useCallback((target: string, includeMedia: boolean, onProgress?: (done: number, total: number) => void): CallHandle<unknown> => {
     // `source`: the copy takes the cover design of this film

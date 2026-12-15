@@ -57,6 +57,24 @@ public static class VideoEraseResult
         var info = new FileInfo(source);
         var sb = new StringBuilder();
         sb.Append(VideoEraseSettings.Version).Append('|').Append(VideoEraseSettings.WorkWidth).Append('|').Append(info.FullName).Append('|').Append(info.Length).Append('|').Append(info.LastWriteTimeUtc.Ticks);
+        AppendOps(sb, ops);
+        return Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant()[..20];
+    }
+
+    /// <summary>
+    /// Hash of the removals and the tuning alone, without the file: tells whether a result kept in a project file still belongs to its clip when the
+    /// video is not on disk to make the whole <see cref="Key"/> (an unplugged disk).
+    /// </summary>
+    public static string OpsKey(IReadOnlyList<VideoEraseOp> ops)
+    {
+        var sb = new StringBuilder();
+        sb.Append(VideoEraseSettings.Version).Append('|').Append(VideoEraseSettings.WorkWidth);
+        AppendOps(sb, ops);
+        return Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant()[..20];
+    }
+
+    private static void AppendOps(StringBuilder sb, IReadOnlyList<VideoEraseOp> ops)
+    {
         foreach (var op in ops.OrderBy(o => o.Start).ThenBy(o => o.End))
         {
             sb.Append("|op:").Append(F(op.Start)).Append('-').Append(F(op.End)).Append(":g").Append(F(op.Grow ?? VideoEraseSettings.DefaultGrow));
@@ -65,8 +83,6 @@ public static class VideoEraseResult
                 sb.Append("|k").Append(F(k.T)).Append(',').Append(k.MaskWidth).Append('x').Append(k.MaskHeight).Append(',').Append(k.Mask);
             }
         }
-
-        return Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant()[..20];
     }
 
     public static string FilePath(string cacheDir, string key)
