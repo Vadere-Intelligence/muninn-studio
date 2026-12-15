@@ -100,13 +100,13 @@ El contenedor no tiene los modelos. Se midió con respuestas simuladas de 0,6 a 
 ## Lo que empeora
 
 - Rellenar las 27 miniaturas de transiciones tarda más en total (4,8 s frente a 0,8-2,2 s) al dibujarse una a una por turnos. A cambio la lista aparece
-  antes. ⚠️ Sin confirmar cuánto se nota con una tarjeta gráfica.
+  antes. Corregido en parte después de la 1.1.1, y medido con tarjeta gráfica: ver [Primer uso](primer-uso.md).
 - El histograma, el recorte y las fotos de máscaras tardan algo más en rellenarse, sin bloquear la página.
 
 ## Sin verificar
 
 - Un equipo con tarjeta gráfica, y en particular el de Pedro.
 - Los modelos de IA reales y los vídeos.
-- El primer trazo de una máscara con pincel tarda 18-19 s en las dos versiones en el contenedor. ⚠️ Se supone que es el procesador compilando el
-  sombreador; no está confirmado.
+- El primer trazo de una máscara con pincel tarda 18-19 s en las dos versiones en el contenedor: el procesador compila otra vez el sombreador. La causa y
+  el arreglo, en [Primer uso](primer-uso.md).
 - `SearchHandlesAnEmptyLibraryAndRejectsAnUnknownScope` (servidor) falla en este Mac: necesita el modelo de texto CLIP y la CI la excluye.
