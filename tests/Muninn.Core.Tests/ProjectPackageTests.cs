@@ -867,6 +867,139 @@ public sealed class ProjectPackageTests : IDisposable
         Assert.Equal(count, again.Unpacked.Count);
     }
 
+    private static void AssertPhotosThere(Project project)
+    {
+        Assert.All(ProjectStore.Paths(project), p => Assert.True(File.Exists(p), p));
+    }
+
+    private PackageSaveOptions SaveElsewhere(string source, bool copy, string? history = null)
+    {
+        return new PackageSaveOptions { CacheDir = _cache, HistoryJson = history, CopyOf = copy ? source : null, From = copy ? null : source };
+    }
+
+    /// <summary>The film in <c>Trip/</c> copied alone to <c>docs/</c> and opened there with its photos unplugged; they wait in <c>unplugged/</c>.</summary>
+    private (string Docs, Project Opened, string Unplugged) MovedFilmWithoutItsPhotos()
+    {
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(ProjectWithFiles(), path, new PackageSaveOptions { CacheDir = _cache });
+        var docs = Path.Combine(_root, "docs", "Trip.muninn");
+        Directory.CreateDirectory(Path.GetDirectoryName(docs)!);
+        File.Copy(path, docs);
+        var unplugged = Path.Combine(_root, "unplugged");
+        Directory.Move(Path.Combine(_dir, "fotos"), unplugged);
+        return (docs, ProjectPackage.Open(docs, _cache).Project, unplugged);
+    }
+
+    /// <summary>R4-1: the copy (or the film saved in another place) is in a third folder, so nothing it had named the paths the project cites.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACopyOfAMovedPackageMadeWhileItsPhotosAreMissingFindsThemWhenTheyComeBack(bool copy)
+    {
+        var (docs, opened, unplugged) = MovedFilmWithoutItsPhotos();
+        var desk = Path.Combine(_root, "desk", "Trip.muninn");
+        ProjectPackage.Save(opened, desk, SaveElsewhere(docs, copy));
+        // and a copy of that copy, opened and saved once more while they are still missing
+        var third = Path.Combine(_root, "third", "Trip.muninn");
+        var reopened = ProjectPackage.Open(desk, _cache).Project;
+        ProjectPackage.Save(reopened, desk, new PackageSaveOptions { CacheDir = _cache });
+        ProjectPackage.Save(reopened, third, SaveElsewhere(desk, copy));
+
+        Directory.Move(unplugged, Path.Combine(_dir, "fotos"));
+        AssertPhotosThere(ProjectPackage.Open(docs, _cache).Project);
+        AssertPhotosThere(ProjectPackage.Open(desk, _cache).Project);
+        AssertPhotosThere(ProjectPackage.Open(third, _cache).Project);
+    }
+
+    /// <summary>Saved in a folder above the one it was opened from, the project cites its photos relative to the package; then the package moves again.</summary>
+    [Fact]
+    public void ACopyAboveTheFolderItCameFromStillFindsItsPhotosAfterMovingAgain()
+    {
+        var (docs, opened, unplugged) = MovedFilmWithoutItsPhotos();
+        var history = new JsonObject { ["past"] = new JsonArray(JsonNode.Parse(ProjectJson.Serialize(opened))), ["future"] = new JsonArray() }.ToJsonString();
+        var above = Path.Combine(_root, "Trip.muninn");
+        ProjectPackage.Save(opened, above, SaveElsewhere(docs, copy: true, history));
+        var far = Path.Combine(_root, "far", "Trip.muninn");
+        Directory.CreateDirectory(Path.GetDirectoryName(far)!);
+        File.Move(above, far);
+
+        Directory.Move(unplugged, Path.Combine(_dir, "fotos"));
+        var again = ProjectPackage.Open(far, _cache);
+        AssertPhotosThere(again.Project);
+        Assert.DoesNotContain(Path.GetDirectoryName(docs)!, again.HistoryJson!, StringComparison.Ordinal);
+    }
+
+    /// <summary>A photo carried to another folder is not taken for one that lives there with the same name in the same subfolder.</summary>
+    [Fact]
+    public void APhotoCarriedToAnotherFolderIsNotMistakenForOneThere()
+    {
+        var (docs, opened, unplugged) = MovedFilmWithoutItsPhotos();
+        var name = Path.GetFileName(FirstSource(opened));
+        var desk = Path.Combine(_root, "desk", "Trip.muninn");
+        Directory.CreateDirectory(Path.Combine(_root, "desk", "fotos"));
+        File.WriteAllText(Path.Combine(_root, "desk", "fotos", name), "a photo of another trip");
+        ProjectPackage.Save(opened, desk, SaveElsewhere(docs, copy: true));
+
+        Assert.False(File.Exists(FirstSource(ProjectPackage.Open(desk, _cache).Project)));
+        Directory.Move(unplugged, Path.Combine(_dir, "fotos"));
+        Assert.Equal(Path.Combine(_dir, "fotos", name), FirstSource(ProjectPackage.Open(desk, _cache).Project));
+    }
+
+    /// <summary>R4-1 with the photos kept inside: they come out of the copy and the film uses them, and the saves after «Guardar en otro sitio» keep them.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PhotosKeptInsideAMovedCopyAreUsedOnceSavedInAnotherPlace(bool copy)
+    {
+        var project = ProjectWithFiles();
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache, IncludeMedia = true });
+        var count = ProjectStore.Paths(project).Distinct().Count();
+        var usb = Path.Combine(_root, "usb", "Trip.muninn");
+        Directory.CreateDirectory(Path.GetDirectoryName(usb)!);
+        File.Copy(path, usb);
+        File.WriteAllText(Path.Combine(_root, "usb", ProjectPackage.MediaFolderName(usb)), "in the way");
+        Directory.Delete(_dir, true);
+        var opened = ProjectPackage.Open(usb, _cache);
+        Assert.Equal(count, opened.KeptInside);
+
+        var elsewhere = Path.Combine(_root, "elsewhere", "Trip.muninn");
+        ProjectPackage.Save(opened.Project, elsewhere, SaveElsewhere(usb, copy, History));
+        // the next automatic save, of the film as it is open (its photos still missing)
+        ProjectPackage.Save(opened.Project with { Name = "Edited" }, elsewhere, new PackageSaveOptions { CacheDir = _cache, HistoryJson = History, IncludeResults = false });
+        Assert.Equal(count, EntryNames(elsewhere).Count(e => e.StartsWith("media/", StringComparison.Ordinal)));
+        Assert.Equal(count, ManifestFiles(elsewhere).Count);
+
+        var again = ProjectPackage.Open(elsewhere, _cache);
+        Assert.Equal(count, again.Unpacked.Count);
+        AssertPhotosThere(again.Project);
+    }
+
+    [Fact]
+    public void AManifestWithStrangeCitedPathsStillOpens()
+    {
+        var path = Path.Combine(_dir, "Trip.muninn");
+        ProjectPackage.Save(ProjectWithFiles(), path, new PackageSaveOptions { CacheDir = _cache });
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+        {
+            var entry = zip.GetEntry(ProjectPackage.ManifestEntry)!;
+            JsonNode node;
+            using (var reader = new StreamReader(entry.Open()))
+            {
+                node = JsonNode.Parse(reader.ReadToEnd())!;
+            }
+
+            entry.Delete();
+            node["files"]![0]!["cited"] = new JsonArray(null, "", "./", "./../../x", "./a\0b", "a\0b", "relative");
+            using var writer = new StreamWriter(zip.CreateEntry(ProjectPackage.ManifestEntry).Open());
+            writer.Write(node.ToJsonString());
+        }
+
+        var opened = ProjectPackage.Open(path, _cache).Project;
+        AssertPhotosThere(opened);
+        ProjectPackage.Save(opened, path, new PackageSaveOptions { CacheDir = _cache });
+    }
+
     private (Project Project, Clip Clip, string Result) FilmWithAVideoErase(string mask = "0,16")
     {
         var project = ProjectWithFiles();
