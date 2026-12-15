@@ -1,12 +1,17 @@
 // What a person feels in the film part of the editor: playing, seeking, the storyboard, the timeline, undo, music, sound, texts, maps, themes and
 // covers. It only waits for things that version 1.1.0 shows too, so both can be measured with it.
-// Usage: node app/scripts/perf-film.mjs --open project.json [--out dir] [--tag name] [--only play,board,timeline,edits,sound,texts,settings,extras] [--library dir] [--profile]
-// --library is a sound library to use (a folder with its manifest.json): the container has none.
+// Usage: node app/scripts/perf-film.mjs --open project.json [--out dir] [--tag name] [--only play,board,timeline,edits,sound,texts,settings,extras] [--library dir] [--fonts dir] [--profile]
+// --library is a sound library to use (a folder with its manifest.json): the container has none. --fonts, the folder of the disc menu's
+// fonts (NotoSans-Regular.ttf and the rest), which it lacks too.
 import path from 'node:path';
 
 const at = process.argv.indexOf('--library');
 if (at > 0) {
   process.env.MUNINN_AUDIO_LIBRARY = path.resolve(process.argv[at + 1]);
+}
+const fonts = process.argv.indexOf('--fonts');
+if (fonts > 0) {
+  process.env.MUNINN_FONT_DIR = path.resolve(process.argv[fonts + 1]);
 }
 // the pictures of «Exportar» and the disc menu are drawn by the renderer, with the same Electron as the app
 process.env.MUNINN_ELECTRON ??= process.env.MUNINN_PERF_ELECTRON;

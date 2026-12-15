@@ -420,7 +420,8 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
+  // before the first paint, so the film is not drawn at one zoom and at once at another
+  useLayoutEffect(() => {
     if (!userZoomed.current && width > LABEL + 40) {
       setPps(fitPps(duration, width - LABEL - 24));
     }
