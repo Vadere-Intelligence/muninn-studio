@@ -58,7 +58,7 @@ import { autoTrimAdded } from '@/lib/highlights';
 import type { Theme } from '@/lib/theme';
 import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
-import { currentDetail, type DetailPicture, detailRequestKey, PlanKeys, previewCanvasKey } from '@/lib/detailPreview';
+import { currentDetail, type DetailPicture, detailRequestKey, PlanKeys, previewCanvasKey, seekFilm } from '@/lib/detailPreview';
 import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
 import { useSplitView } from '@/lib/splitView';
 import { stepFrameTime } from '@/player/frames';
@@ -909,8 +909,17 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         const at = shownAt(seek.clipId);
         if (at !== null) {
           rangeEnd.current = null;
-          playerRef.current?.pause();
-          playerRef.current?.seek(at);
+          // the editor's playhead too: the big editor's detail player does not report where the film is (R3-1)
+          seekFilm(
+            at,
+            {
+              set: (t) => {
+                timeRef.current = t;
+                setTime(t);
+              },
+            },
+            playerRef.current,
+          );
         }
       }
       if (sel?.type === 'transition') {
