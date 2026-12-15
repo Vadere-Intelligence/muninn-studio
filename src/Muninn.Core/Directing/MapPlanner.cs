@@ -387,7 +387,7 @@ public static class MapPlanner
             return film;
         }
 
-        clips.Insert(0, NewMapClip(ProjectEditor.NextClipId(clips.Select(c => c.Id)), suggestion));
+        clips.Insert(0, NewMapClip(ProjectEditor.NextClipId(ProjectEditor.IdsInUse(film).Concat(clips.Select(c => c.Id))), suggestion));
         return film with { Tracks = film.Tracks with { Visual = clips } };
     }
 }

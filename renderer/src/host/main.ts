@@ -29,6 +29,9 @@ if (angle === 'swiftshader') {
   app.commandLine.appendSwitch('use-angle', angle);
 }
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
+// Chromium takes 15 s without an answer for a hung driver and kills its graphics process. Where the processor draws, the shaders of a film can take longer to
+// compile the first time, and the export ended there («WebGL context lost»). Nobody waits at this window: the person can cancel the export.
+app.commandLine.appendSwitch('disable-gpu-watchdog');
 app.commandLine.appendSwitch('disable-gpu-vsync');
 app.commandLine.appendSwitch('disable-frame-rate-limit');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');

@@ -23,6 +23,11 @@ const cards = (page: Page) => page.getByTestId('memory-card');
 const card = (page: Page, title: RegExp | string) => cards(page).filter({ has: page.getByRole('heading', { name: title }) });
 
 test.describe('memories in English', () => {
+  // the library looks at every photo before it answers: without the photo models that work stays waiting for them
+  test.beforeEach(async () => {
+    test.skip(!(await j.m().hasPhotoModels()), 'the photo models are not installed here: the library never finishes looking at the photos');
+  });
+
   test('the cards say trip, a year ago, summer and a big day in English', async ({}, info) => {
     const m = j.m();
     await m.passCheck();

@@ -223,8 +223,8 @@ test.describe('effects, particles, 3D and imported shaders', () => {
     const later = frameAt(file, t + 0.5, { png: framePng('particles-later') });
     expect(frameDiff(withParticles, later)).toBeGreaterThan(0);
     // the imported inverting effect and the kaleidoscope changed the pixels of their scenes: nothing is blank
-    const photos = plan.clips.filter((c) => c.kind === 'photo');
-    const fx = frameAt(file, photos[3].at + photos[3].len / 2, { png: framePng('imported-effect') });
+    const scene = m.sceneClip(plan, 3);
+    const fx = frameAt(file, scene.at + scene.len / 2, { png: framePng('imported-effect') });
     expect(fx.meanLuma).toBeGreaterThan(3);
     info.annotations.push({ type: 'frames', description: 'cube-mid, particles, imported-effect saved to frames/' });
   });

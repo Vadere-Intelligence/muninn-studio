@@ -7,7 +7,6 @@ import { fractionNear, frameAt } from '../lib/media-tools';
 const j = journey({ name: '05-overlays' }, (m) => m.openBaseProject().then(() => undefined));
 
 const overlays = (m: ReturnType<typeof j.m>): any[] => m.project().films[0].overlays ?? [];
-let chromaAt = 0;
 
 test.describe('overlays', () => {
   test('the Añadir menu lists text, picture on top, sticker and collage @smoke', async ({}, info) => {
@@ -97,7 +96,7 @@ test.describe('overlays', () => {
   test('chroma key: a green-screen video loses its green @smoke', async ({}, info) => {
     const m = j.m();
     const page = m.page;
-    chromaAt = 5.0;
+    const chromaAt = 5.0;
     await m.seek(chromaAt);
     await m.setDialogs({ pick: [m.media.greenscreen] });
     await m.addMenu(/^Foto o vídeo encima/);
@@ -146,7 +145,12 @@ test.describe('overlays', () => {
   test('the export shows the chroma-keyed layer without green and the sticker @smoke', async ({}, info) => {
     const m = j.m();
     const file = await m.exportMp4(/Alta calidad/, 'overlays');
-    const f = frameAt(file, chromaAt + 1.5, { png: path.join(m.dir, 'frames', 'chroma-frame.png') });
+    // the collage may have taken the scene the layer hung on: the layer stays in the film, on the collage
+    const plan = await m.plan();
+    const layer = overlays(m).find((o) => String(o.source).endsWith('greenscreen.mp4'));
+    const drawn = plan.raw.overlays?.find((o: any) => o.id === layer?.id);
+    expect(drawn, 'the green-screen layer is still in the film').toBeTruthy();
+    const f = frameAt(file, (drawn.startFrame + drawn.frames / 2) / plan.fps, { png: path.join(m.dir, 'frames', 'chroma-frame.png') });
     const green = fractionNear(f, [0, 255, 0], 70);
     const red = fractionNear(f, [255, 32, 32], 80);
     info.annotations.push({ type: 'chroma', description: `green=${green.toFixed(3)} red=${red.toFixed(3)}` });

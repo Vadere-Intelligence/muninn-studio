@@ -21,13 +21,13 @@ test.describe('artistic style', () => {
     expect(photoScene).toBeGreaterThanOrEqual(0);
     await m.tiles().nth(photoScene).click();
     await page.waitForTimeout(1200);
+    await m.inspectorTab('Más');
     const fold = page.getByRole('button', { name: /^Estilo artístico/ });
-    test.skip((await fold.count()) === 0, 'the style section is not in this build');
+    await expect(fold).toBeVisible();
     await fold.click();
-    const missing = page.getByTestId('style-missing');
-    const panel = page.getByTestId('style-panel');
-    await expect(panel.or(missing)).toBeVisible({ timeout: 20000 });
-    test.skip(await missing.isVisible(), 'the style models are not installed here (tools/export-models/setup_models.sh)');
+    const installed = await m.hasPart('enhance-style');
+    await expect(page.getByTestId(installed ? 'style-panel' : 'style-missing')).toBeVisible({ timeout: 20000 });
+    test.skip(!installed, 'the style models are not installed here');
     await m.shot('style-skeleton', info);
     for (const id of ['mosaic', 'candy', 'udnie', 'rain-princess', 'pointilism']) {
       await expect(page.getByTestId(`style-card-${id}`)).toHaveAttribute('data-state', 'ready', { timeout: 120000 });
@@ -41,7 +41,7 @@ test.describe('artistic style', () => {
     const m = j.m();
     const page = m.page;
     const card = page.getByTestId('style-card-mosaic');
-    test.skip((await card.count()) === 0, 'the style models are not installed here');
+    test.skip(!(await m.hasPart('enhance-style')), 'the style models are not installed here');
     await card.click();
     await m.settle();
     await expect.poll(() => lookOf(m, photoScene).artStyle).toBe('mosaic');
@@ -63,7 +63,7 @@ test.describe('artistic style', () => {
   test('the export paints the photo with the style @smoke', async ({}, info) => {
     const m = j.m();
     const page = m.page;
-    test.skip((await page.getByTestId('style-card-udnie').count()) === 0, 'the style models are not installed here');
+    test.skip(!(await m.hasPart('enhance-style')), 'the style models are not installed here');
     await page.getByTestId('style-card-pointilism').click();
     await m.settle();
     await expect.poll(() => lookOf(m, photoScene).artStyle).toBe('pointilism');

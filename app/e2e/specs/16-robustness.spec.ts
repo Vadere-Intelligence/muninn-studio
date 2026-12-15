@@ -30,8 +30,17 @@ test.describe('robustness', () => {
     const m = j.m();
     await m.page.keyboard.press('Escape');
     await expect(m.page.getByRole('button', { name: 'Deshacer' })).toBeDisabled();
+    // The first play compiles the shaders, seconds each without a card, and this short film can be over meanwhile: play its beginning until it moves.
+    await expect(async () => {
+      await m.seek(0.3, 300);
+      await m.page.evaluate(() => window.__muninn!.play());
+      const start = (await m.stats()).framesDrawn;
+      await m.page.waitForTimeout(1500);
+      expect((await m.stats()).framesDrawn, 'the film plays').toBeGreaterThan(start + 5);
+    }).toPass({ timeout: 180000 });
+    await m.seek(0.3, 300);
     await m.page.evaluate(() => window.__muninn!.play());
-    await m.page.waitForTimeout(1200);
+    await m.page.waitForTimeout(600);
     const before = await m.stats();
     await m.page.keyboard.press('Control+z');
     await m.page.waitForTimeout(1200);
@@ -283,8 +292,10 @@ test.describe('robustness', () => {
     data.name = 'SECOND-PROJECT';
     writeFileSync(second, JSON.stringify(data));
     await m.setDialogs({ project: file });
+    const asked = await m.timesAsked();
     await m.page.keyboard.press('Control+o');
-    await expect(m.page.getByText('Abriendo tu proyecto')).toBeVisible({ timeout: 15000 });
+    // the first one is on its way as soon as its file is chosen (a quick opening shows no notice: there is nothing on screen to wait for)
+    await expect.poll(() => m.timesAsked(), { timeout: 15000, intervals: [10] }).toBe(asked + 1);
     await m.setDialogs({ project: second });
     await m.page.keyboard.press('Control+o');
     await m.waitEditor(240000);
@@ -294,7 +305,7 @@ test.describe('robustness', () => {
 
   test('closing the window right after an edit saves it (FE-02)', async () => {
     const m = j.m();
-    const file = path.join(m.projectsDir, 'second.muninn.json');
+    const file = m.projectFile();
     await m.page.keyboard.press('Escape');
     await rename(m, 'FE02 antes de cerrar');
     await m.close();

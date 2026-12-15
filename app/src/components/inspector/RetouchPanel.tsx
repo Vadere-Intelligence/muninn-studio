@@ -119,7 +119,8 @@ export function RetouchPanel({
             <span className="block text-sm font-medium leading-tight">{t('tools.retouch.portrait')}</span>
             <span className="block text-xs text-muted-foreground">{t('tools.retouch.portraitHint')}</span>
           </span>
-          <Switch checked={portraitOn} disabled={info?.portrait === false} onCheckedChange={(on) => onPortrait(portraitPatch(portrait ?? null, { enabled: on }))} aria-label={t('tools.retouch.portrait')} data-testid="portrait-switch" />
+          {/* off until it is known that the model is there: for a moment it could be turned on without it */}
+          <Switch checked={portraitOn} disabled={info?.portrait !== true} onCheckedChange={(on) => onPortrait(portraitPatch(portrait ?? null, { enabled: on }))} aria-label={t('tools.retouch.portrait')} data-testid="portrait-switch" />
         </label>
         {info?.portrait === false ? <ModelOffer pack="faces" className="space-y-2 rounded-lg bg-raised p-2.5" /> : null}
         {portraitOn ? (

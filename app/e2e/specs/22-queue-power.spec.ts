@@ -63,7 +63,9 @@ test('two exports in the queue both get made, then the countdown and «Apagar ya
   await m.shot('queue-panel', info);
 
   // Both finish (one after the other), and only then the countdown opens.
-  await expect(page.getByTestId('power-countdown')).toBeVisible({ timeout: 600000 });
+  const failed = page.getByText('No ha podido hacerse');
+  await expect(page.getByTestId('power-countdown').or(failed).first()).toBeVisible({ timeout: 600000 });
+  await expect(failed, 'no export of the queue failed').toHaveCount(0);
   await expect(page.getByText(/El ordenador se apagará en \d+ segundos?/)).toBeVisible();
   // The safe choice is the highlighted, focused one: pressing Enter keeps the computer on.
   await expect(page.getByTestId('power-countdown').getByRole('button', { name: 'No apagar' })).toBeFocused();

@@ -7,6 +7,7 @@ using Muninn.Analysis.Search;
 using Muninn.Core.Directing;
 using Muninn.Core.Media;
 using Muninn.Core.Pipeline;
+using Muninn.Core.Timeline;
 using Muninn.Core.Processing;
 using Muninn.Core.Model;
 
@@ -276,6 +277,10 @@ public sealed partial class AppMethods
         var framed = OutputReframer.ReframeClip(p.Project, pano, insights);
         var gone = chosen.Skip(1).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
         var visual = film.Tracks.Visual.Where(c => !gone.Contains(c.Id)).Select(c => c.Id == first.Id ? framed : c).ToList();
+        // the texts and layers of the photos that are in the panorama now stay in the film, on it
+        var starts = TimelineResolver.ClipStarts(film);
+        double StartOf(Clip c) => starts[film.Tracks.Visual.FindIndex(v => v.Id == c.Id)];
+        film = ProjectEditor.Reanchor(film, chosen.Skip(1).ToDictionary(c => c.Id, c => (first.Id, StartOf(c) - StartOf(first)), StringComparer.Ordinal), framed.Duration);
         var excluded = film.Excluded
             .Where(e => !chosen.Any(c => c.Source == e.Source))
             .Concat(chosen.Select(c => new ExcludedMedia(c.Source, c.Kind, new List<string> { ExcludedReasons.Stitched })))

@@ -296,7 +296,16 @@ public sealed class DiscBuilder
         var clicks = new List<ClickResult>();
         if (options.Verify)
         {
-            simulation = await tools.SimulateAsync(isoPath, tempDir, ct).ConfigureAwait(false);
+            simulation = await tools.SimulateAsync(isoPath, tempDir, log, ct).ConfigureAwait(false);
+            if (simulation is null)
+            {
+                // the disc is made; only looking at it again was not possible
+                warnings.Add(Loc.T("disc.verify.cannotOpen"));
+            }
+        }
+
+        if (simulation is not null)
+        {
             log($"[verify] simulator: {simulation.States} states, {simulation.Errors.Count} errors, {simulation.Warnings.Count} warnings, {simulation.Hints.Count} hints; titles reached {simulation.TitlesReached.Count}/{simulation.Titles}");
             problems.AddRange(simulation.Errors.Select(e => "simulator error: " + e));
             foreach (var w in simulation.Warnings)
@@ -313,7 +322,7 @@ public sealed class DiscBuilder
             problems.AddRange(clicks.Where(c => c.IsDead).Select(c => $"button without effect: {c.Path} -> {c.Outcome}"));
         }
 
-        if (options.Verify)
+        if (simulation is not null)
         {
             var chains = await tools.ChainsAsync(isoPath, tempDir, ct).ConfigureAwait(false);
             foreach (var chain in chains)

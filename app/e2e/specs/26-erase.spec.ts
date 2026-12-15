@@ -26,7 +26,7 @@ test.describe('erase objects', () => {
     await m.tiles().nth(scene).click();
     await page.waitForTimeout(800);
     await m.inspectorTab('Más');
-    await page.getByRole('button', { name: /^Borrar objetos/ }).click();
+    await m.settingsFold('Borrar objetos');
     const open = page.getByTestId('erase-open');
     await expect(open).toBeVisible();
     await page.waitForTimeout(1500);
@@ -85,6 +85,7 @@ test.describe('erase objects', () => {
     await m.tiles().nth(scene).click();
     await page.waitForTimeout(800);
     await m.inspectorTab('Más');
+    await m.settingsFold('Borrar objetos');
     const open = page.getByTestId('erase-open');
     await expect(open).toBeVisible();
     await page.waitForTimeout(1500);
