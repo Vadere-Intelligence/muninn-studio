@@ -13,11 +13,23 @@ import { frameAt, fractionNear, probe } from '../lib/media-tools';
  * crosses the picture (the still photo has none), so what is on screen says whether the clip or the photo is showing.
  */
 let folder: MotionFolder;
+
+/** The picture with little colour: the cyan of the block must be nowhere else, and the test cards of the library made with ffmpeg have it. */
+function muted(photo: string, dir: string): string {
+  mkdirSync(dir, { recursive: true });
+  const out = path.join(dir, path.basename(photo));
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-i', photo, '-vf', 'hue=s=0.3', '-frames:v', '1', '-q:v', '2', out]);
+  if (r.status !== 0) {
+    throw new Error(`could not mute ${photo}: ${r.stderr}`);
+  }
+  return out;
+}
+
 const j = journey({ name: '37-motion-photos' }, async (m) => {
   const photos = readdirSync(m.media.short)
     .filter((f) => /\.jpe?g$/i.test(f))
     .sort()
-    .map((f) => path.join(m.media.short, f));
+    .map((f) => muted(path.join(m.media.short, f), path.join(m.dir, 'muted')));
   folder = makeMotionFolder(path.join(m.dir, 'motion'), photos);
 });
 
