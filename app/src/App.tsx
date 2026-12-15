@@ -17,6 +17,7 @@ import { ClosingNotice } from '@/lib/closingNotice';
 import { JobsProvider } from '@/lib/jobs';
 import { mediaFolderOf } from '@/lib/folders';
 import { baseName } from '@/lib/format';
+import { lastWins } from '@/lib/lastWins';
 import { errorDetails, friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
@@ -193,8 +194,8 @@ export function App(): React.JSX.Element {
     },
   }), []);
 
-  /** Leaves the editor (if it is open) only once its last edits are on disk; when they cannot be saved, asks first. */
-  const leaveEditor = useCallback(async (): Promise<boolean> => {
+  /** Leaves the editor (if it is open) only once its last edits are on disk; when they cannot be saved, asks first. Asked again meanwhile, only the last one goes on. */
+  const [leaveEditor] = useState(() => lastWins(async (): Promise<boolean> => {
     if (await runWorking({ title: t('misc.app.savingFilm') }, flushEditor)) {
       return true;
     }
@@ -207,7 +208,7 @@ export function App(): React.JSX.Element {
         onAutoClose: () => resolve(false),
       });
     });
-  }, []);
+  }));
 
   const startCreate = useCallback((request: NewProjectRequest) => {
     void leaveEditor().then((ok) => {
