@@ -15,13 +15,16 @@ public static class PhotoNormalizer
     // p4: converted to sRGB while decoded (wide-gamut photos kept their numbers and lost their saturation before)
     private const string CacheVersion = "p4";
 
+    // p5: the PNG of the export and of the AI steps is reduced with a filter as wide as the reduction (fine patterns came out with jagged edges and moiré)
+    private const string PngVersion = "p5";
+
     public static async Task<NormalizedAsset> NormalizeAsync(string source, int maxSide, string cacheDir, CancellationToken cancellationToken = default, bool jpeg = false)
     {
         // jpeg = small lossy proxy for the editor (previews and thumbnails); the export always uses the PNG.
         source = await DevelopIfRawAsync(source, cancellationToken).ConfigureAwait(false);
         var dir = System.IO.Path.Combine(cacheDir, jpeg ? "photos-jpg" : "photos");
         Directory.CreateDirectory(dir);
-        var key = CacheKey(source, $"{CacheVersion}|{maxSide}{(jpeg ? "|jpg" : string.Empty)}");
+        var key = CacheKey(source, jpeg ? $"{CacheVersion}|{maxSide}|jpg" : $"{PngVersion}|{maxSide}");
         var output = System.IO.Path.Combine(dir, key + (jpeg ? ".jpg" : ".png"));
         if (File.Exists(output))
         {
@@ -49,6 +52,11 @@ public static class PhotoNormalizer
         if (HeifDecoder.IsHeif(source))
         {
             decodeFrom = await HeifDecoder.GetProxyAsync(source, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (!jpeg && SkiaPhotoResizer.CanHandle(decodeFrom) && TryReduce(decodeFrom, maxSide, output, cancellationToken))
+        {
+            return ReadPngSize(output);
         }
 
         // ordinary photos: decode (shrinking while decoding), orient and resize in-process, no ffmpeg process
@@ -88,6 +96,23 @@ public static class PhotoNormalizer
         }
 
         return jpeg ? ReadJpegSize(output) : ReadPngSize(output);
+    }
+
+    /// <summary>The whole photo reduced to <paramref name="maxSide"/>, read a few rows at a time. False when Skia cannot read it (the caller goes on to ffmpeg).</summary>
+    private static bool TryReduce(string source, int maxSide, string output, CancellationToken ct)
+    {
+        try
+        {
+            var (w, h) = Full.PhotoStream.UprightSize(source);
+            var k = Math.Min(1.0, (double)maxSide / Math.Max(w, h));
+            var pixels = Full.PhotoStream.Read(source, new Full.PixelRect(0, 0, w, h), (int)Math.Round(w * k), (int)Math.Round(h * k), null, ct);
+            Full.PhotoStream.SavePng(pixels, output);
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or ArgumentException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
