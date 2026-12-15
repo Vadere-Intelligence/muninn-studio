@@ -103,7 +103,14 @@ if (!(await button('Crear película').isVisible())) {
 }
 await goStart();
 await phase('start', async () => {
-  const paint = await page.evaluate(() => ({ fcp: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0) }));
+  // the paints since the window loaded its page: the last big one is the answer of the check (the engine has started by then)
+  const paint = await page.evaluate(async () => {
+    const big = await new Promise((done) => {
+      new PerformanceObserver((list) => done(list.getEntries().map((e) => Math.round(e.startTime)))).observe({ type: 'largest-contentful-paint', buffered: true });
+      setTimeout(() => done([]), 1000);
+    });
+    return { fcp: Math.round(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0), bigPaints: big };
+  });
   const check = await page.evaluate(async () => {
     const times = [];
     for (let i = 0; i < 3; i++) {
