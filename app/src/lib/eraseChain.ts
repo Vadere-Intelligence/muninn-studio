@@ -91,3 +91,18 @@ export function opsToApply<S, R, P>(step: EraseStep<S, R, P>): EraseOp[] {
 export function pendingSelection<S, R, P>(step: EraseStep<S, R, P>, hasSelection: boolean): boolean {
   return !step.pair && hasSelection;
 }
+
+/**
+ * The picture «Borrar objetos» shows and works on: the result of the removals kept in the dialog, else the result of the photo's own removals
+ * (the dialog opens on it, R1-7), else the photo. `null` while that result is still being made: no click or stroke is taken then, since it would
+ * land on a picture nobody sees yet (R2-10).
+ */
+export function erasePicture(chained: string | null, opened: { status: 'none' | 'loading' | 'ready' | 'failed'; after?: string }, photo: string | null): string | null {
+  if (chained) {
+    return chained;
+  }
+  if (opened.status === 'ready' && opened.after) {
+    return opened.after;
+  }
+  return opened.status === 'loading' ? null : photo;
+}

@@ -11,7 +11,7 @@ import { formatBytes } from '@/lib/library';
 import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import type { Project } from '@/lib/types';
 import { useT } from '@/lib/i18n';
-import { copyName, isPackagePath } from '@/lib/projectFile';
+import { copyFraction, copyName, isPackagePath } from '@/lib/projectFile';
 import { saveErrorText } from '@/lib/session';
 
 interface Props {
@@ -115,7 +115,7 @@ export function ProjectFileButton({ path, name, project, saveCopy }: Props): Rea
         </label>
         {saving && progress && progress.total > 0 ? (
           <div className="space-y-1" data-testid="project-copy-progress">
-            <Progress value={(100 * progress.done) / progress.total} label={t('editor.projectFile.saving')} />
+            <Progress value={copyFraction(progress.done, progress.total)} label={t('editor.projectFile.saving')} />
             <p className="text-xs text-muted-foreground">{t('editor.projectFile.progress', { done: formatBytes(progress.done), total: formatBytes(progress.total) })}</p>
           </div>
         ) : null}

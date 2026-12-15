@@ -299,6 +299,7 @@
   "tools.erase.variant": "Variant {n}",
   "tools.erase.photoAlt": "The photo",
   "tools.erase.loading": "Loading the photo…",
+  "tools.erase.loadingResult": "Preparing the photo with the removals it already has… {seconds}",
   "tools.erase.removingHigh": "Removing the object in high quality… {percent}",
   "tools.erase.removing": "Removing the object…",
   "tools.erase.finding": "Looking for the object…",

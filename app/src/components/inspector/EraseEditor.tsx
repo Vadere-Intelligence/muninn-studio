@@ -15,7 +15,7 @@ import { ModelOffer } from '@/components/ModelOffer';
 import { ZoomBar } from '@/components/photo/ZoomBar';
 import { useZoomPan } from '@/components/photo/useZoomPan';
 import { Tip } from '@/components/ui/tooltip';
-import { chainOps, chainResult, keepRemoving, opsToApply, patchNow, pendingSelection, record, redo, startHistory, undo, withSelection, type EraseHistory } from '@/lib/eraseChain';
+import { chainOps, chainResult, erasePicture, keepRemoving, opsToApply, patchNow, pendingSelection, record, redo, startHistory, undo, withSelection, type EraseHistory } from '@/lib/eraseChain';
 import { cn } from '@/lib/utils';
 import { useModelsRevision } from '@/lib/modelFeatures';
 import { PeopleLayer, usePeople } from './ErasePeopleLayer';
@@ -186,11 +186,21 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
   const warning = reply ? coverageWarning(reply.coverage) : null;
   // the picture the next object is chosen on: the photo, or the result of the removals kept so far
   const base = chainResult(hist.now);
-  const shownUrl = base ? fileUrl(base.after) : opened.status === 'ready' && opened.after ? fileUrl(opened.after) : opened.status === 'loading' ? null : url;
+  const shownUrl = erasePicture(base ? fileUrl(base.after) : null, { ...opened, after: opened.after ? fileUrl(opened.after) : undefined }, url);
   const zoom = useZoomPan({ aspect, naturalWidth: natural, enabled: !pair, resetKey: source });
   // the result can be looked at closely too (R1-24)
   const resultZoom = useZoomPan({ aspect, naturalWidth: natural, enabled: !!pair, resetKey: pair?.after ?? '' });
 
+  // how long the result of the photo's removals has been loading (a high quality one no longer in the cache is made again: minutes)
+  const [loadingFor, setLoadingFor] = useState(0);
+  useEffect(() => {
+    if (opened.status !== 'loading') {
+      return;
+    }
+    const start = Date.now();
+    const timer = setInterval(() => setLoadingFor((Date.now() - start) / 1000), 1000);
+    return () => clearInterval(timer);
+  }, [opened.status]);
   useEffect(() => {
     if (active.length === 0) {
       return;
@@ -290,7 +300,8 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
     return box ? { x: clamp01((e.clientX - box.left) / box.width), y: clamp01((e.clientY - box.top) / box.height) } : { x: 0, y: 0 };
   };
   const onDown = (e: React.PointerEvent): void => {
-    if (busy === 'fill' || e.button === 1) {
+    // nothing is chosen on a picture that is not there yet (the result of the photo's removals can take minutes in high quality: R2-10)
+    if (busy === 'fill' || e.button === 1 || !shownUrl) {
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -505,7 +516,12 @@ function EraseDialog({ source, ops, info, onClose, onDone }: { source: string; o
                     }}
                   />
                 ) : (
-                  <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">{t('tools.erase.loading')}</p>
+                  <p className="absolute inset-0 grid place-items-center text-sm text-muted-foreground" data-testid="erase-loading">
+                    <span className="flex items-center gap-2">
+                      <Loader2 className="size-4 animate-spin" />
+                      {opened.status === 'loading' ? t('tools.erase.loadingResult', { seconds: secondsText(loadingFor) }) : t('tools.erase.loading')}
+                    </span>
+                  </p>
                 )}
                 {reply ? <img src={reply.overlay} alt="" draggable={false} className="pointer-events-none absolute inset-0 size-full" style={{ imageRendering: 'auto' }} data-testid="erase-overlay" /> : null}
                 {mode === 'people' && (people.length > 0 || (sel.people ?? []).length > 0) ? <PeopleLayer people={people} chosen={sel.people ?? []} hover={hover} /> : null}
