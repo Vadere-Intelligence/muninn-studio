@@ -226,8 +226,7 @@ interface Cell<T> {
 
 /**
  * A panel full of tiles. Waiting for the card after each one costs a whole frame of the window per tile (without a graphics card that was most of the
- * time a panel took to fill), so several go together: few at first, and twice as many each time while
- * the turn stays short.
+ * time a panel took to fill), so several go together: few at first, and twice as many each time while the turn stays short.
  */
 export class TileStrip<T> {
   private readonly waiting: Cell<T>[] = [];
@@ -264,10 +263,12 @@ export class TileStrip<T> {
     this.asked = true;
     const cells: Cell<T>[] = [];
     const drawn = new Set<Cell<T>>();
+    let possible = false;
     void inTurn(
       'tiles',
       () => true,
       async (room) => {
+        possible = true;
         this.many ||= room.software ? SOFTWARE_FIRST : FIRST;
         while (cells.length < this.many && this.waiting.length > 0) {
           const cell = this.waiting.shift()!;
@@ -284,7 +285,7 @@ export class TileStrip<T> {
       },
       this.atOnce,
     ).then(() => {
-      if (cells.length === 0) {
+      if (!possible) {
         // no drawing context on this computer: nobody will ever draw them
         this.waiting.splice(0).forEach((cell) => cell.done(false));
       }

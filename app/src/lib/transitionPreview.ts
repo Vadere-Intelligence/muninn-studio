@@ -24,9 +24,9 @@ const newest = new WeakMap<CanvasRenderingContext2D, number>();
 let drawing = 0;
 
 /**
- * Draws the real gl-transitions (same renderer as the preview and the export) between two thumbnails into small 2D canvases. They are drawn a
- * few at a time on the context of the small pictures (see `lookPreview.ts`), whose shaders stay compiled, and the tiles at rest are kept: opening the list
- * of another scene compiles nothing, and coming back to this one shows it at once.
+ * Draws the real gl-transitions (same renderer as the preview and the export) between two thumbnails into small 2D canvases. They are drawn a few at a
+ * time on the context of the small pictures (see `lookPreview.ts`), whose shaders stay compiled, and the tiles at rest are kept: opening the list of
+ * another scene compiles nothing, and coming back to this one shows it at once.
  */
 export class TransitionPreviewer {
   private readonly from: PlanClip;
