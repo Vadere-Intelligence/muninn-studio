@@ -67,7 +67,8 @@ test.describe('suggested titles', () => {
     await page.waitForTimeout(900);
     await page.getByRole('button', { name: 'Estilo Tercio clásico' }).click();
     await m.settle();
-    await expect(page.getByRole('button', { name: /^Texto: / }).first()).toBeVisible({ timeout: 20000 });
+    // the text starts with the place and the date of the scene, or empty where the scene has none (and then nothing is drawn yet)
+    await expect(page.getByRole('textbox', { name: 'Texto', exact: true })).toBeFocused();
     await page.getByRole('button', { name: 'Sugerir', exact: true }).click();
     const list = page.getByRole('list', { name: 'Sugerencias' });
     await expect(list.getByRole('button').first().or(page.getByRole('status'))).toBeVisible({ timeout: 240000 });
