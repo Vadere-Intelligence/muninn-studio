@@ -110,3 +110,67 @@ El contenedor no tiene los modelos. Se midió con respuestas simuladas de 0,6 a 
 - El primer trazo de una máscara con pincel tarda 18-19 s en las dos versiones en el contenedor. ⚠️ Se supone que es el procesador compilando el
   sombreador; no está confirmado.
 - `SearchHandlesAnEmptyLibraryAndRejectsAnUnknownScope` (servidor) falla en este Mac: necesita el modelo de texto CLIP y la CI la excluye.
+
+# Fotos muy grandes (200 Mpx), 1.1.2
+
+Medido el 2026-12-15 con `app/scripts/perf-big-photo.mjs` y una foto JPEG de 16320 × 12240 (72 MB, con líneas de un píxel hechas por
+`app/scripts/make-big-photo.mjs`): la 1.1.1 («antes», 3 veces) y esta rama («después», 2 veces), con la caché vacía en cada vez. Es la página de la
+aplicación en un Chromium sin ventana en un Mac mini M4 de 16 GB, con su tarjeta gráfica (`perf-bridge.mjs`), a 1920 × 1080 y densidad 1. No hay
+proceso principal de Electron ni pantalla de verdad. «Detalle» es lo que queda del contraste de las líneas de un píxel en la captura: 1 es todo, 0 nada.
+
+| | Antes | Después |
+| --- | --- | --- |
+| Editor grande: botón de tamaño real | «Máx. 24 %» | «100 %» |
+| Editor grande: detalle al máximo del botón | 0 | 1 |
+| Editor grande: hasta verla nítida al 100 %, la primera vez | nunca | 0,87-0,93 s |
+| Editor grande: lo que se dibuja al 100 % | 5120 × 2880 (toda la foto) | 2233 × 1513 (lo visible y un margen) |
+| Desplazarse: fotogramas por segundo / el más lento | 59 / 67 ms | 60 / 17 ms |
+| Desplazarse: paradas de la página | 85-143 ms | 0 |
+| Desplazarse: nítida otra vez al soltar | nunca | en la primera captura (menos de 45 ms) |
+| Ampliar y reducir: fotogramas por segundo / el más lento | 60 / 17 ms | 60 / 17 ms |
+| «Borrar objetos»: imagen que se ve | 1600 × 1200 (10 % de la foto) | la foto, por trozos |
+| «Borrar objetos»: el «100 %» | un 10 % real | un 100 % real |
+| «Borrar objetos»: detalle / hasta verla nítida | 0 / nunca | 1 / 0,17-0,18 s (la foto ya estaba en trozos) |
+| «Borrar objetos»: desplazarse y pintar, fotogramas por segundo / el más lento | 60 / 17 ms | 60 / 17 ms |
+| Pincel: del movimiento al segundo fotograma, mediana / máximo | 50 / 57-58 ms | 50 / 56-58 ms |
+| Memoria máxima de la página | 540-641 MB | 396-405 MB |
+| Memoria máxima del proceso de la tarjeta | 277-297 MB | 174-181 MB |
+| Memoria máxima del motor, editor grande | 481-543 MB | 435-441 MB |
+| Memoria máxima del motor, «Borrar objetos» | 234-242 MB | 512-523 MB |
+| Trozos de esta foto en disco | — | 61 MB |
+
+Lo que no podía empeorar, con 200 fotos corrientes y las dos versiones por turnos, 3 veces cada una en el mismo equipo (`perf-first-use.mjs`):
+
+| | 1.1.1 | Esta rama |
+| --- | --- | --- |
+| Cambiar la duración de 20 fotos: hasta ver la película con el cambio | 161, 163, 166 ms | 159, 161, 210 ms |
+| Abrir la pestaña Aspecto en el editor grande | 23, 26, 39 ms | 17, 26, 35 ms |
+
+Los 50 ms del pincel son el paso de la sonda (dos fotogramas más la llamada), iguales en las dos versiones: no miden lo que se siente por debajo de eso.
+La memoria del proceso de la tarjeta es la residente del proceso; en un Mac la memoria de la tarjeta es la misma del equipo. El motor guarda la memoria
+de cortar la foto hasta que el sistema la pide: por eso sigue alta al pasar a «Borrar objetos».
+
+## Cómo funciona
+
+1. **El servidor corta la foto una vez** (`photo.tiles`, `PhotoPyramid`): la lee en franjas de 512 filas y escribe trozos de 512 píxeles a tamaño real,
+   a la mitad y a la cuarta parte. Nunca está entera en memoria y solo se corta una foto a la vez. Los trozos van en la caché `photo-tiles`, dentro de la
+   limpieza de siempre, y nunca pasan de 3 GB ni de 60 fotos. Cada trozo se puede usar en cuanto está escrito.
+2. **El editor grande dibuja solo lo visible y un margen**, como un recorte de un fotograma tan grande como la foto necesite: la viñeta, los marcos, el grano
+   o el divisor salen donde saldrían en el fotograma entero. Debajo sigue la foto entera reducida, que es la que leen los efectos que miran lejos
+   (claridad, resplandor, fondo desenfocado).
+3. **Ampliar, desplazarse y pintar no pasan por React ni vuelven a dibujar nada:** solo mueven lo que ya está dibujado. La zona nueva se dibuja al parar o
+   al salirse del margen, y sus trozos suben a la tarjeta de dos en dos por fotograma. Lo anterior se queda hasta que lo nuevo está completo.
+4. **Las fotos con objetos borrados o retoques** salen igual de nítidas, con lo que entrega `PhotoPipeline.FullRegionAsync`. En los diálogos se ve antes el
+   resultado reducido y luego el completo.
+
+## Trampas encontradas
+
+- Un lienzo WebGL dentro de una caja con `transform: scale`, con otro lienzo debajo, lo remuestrea Chromium aunque el resultado sea 1:1: las líneas de un
+  píxel pasaban del 100 % al 37 % de contraste. El lienzo va fuera de la caja y en píxeles enteros (`placeCanvas`).
+- Al 100 % hay que cuadrar los píxeles de la foto con los de la pantalla: medio píxel de desfase borra las líneas (`alignToPhoto`).
+
+## Límites
+
+- Las fotos en 3D, las de 360° y dos fotos juntas se siguen dibujando enteras, hasta 5K. Los efectos que deforman o repiten la foto (espejos,
+  caleidoscopios, ondas…) necesitan la foto entera: en una de 200 Mpx llegan al 25 %. En todos estos casos el botón dice «Máx. N %».
+- Los recuadros pequeños de recortar y de las máscaras con pincel no se amplían: siguen con su imagen reducida.

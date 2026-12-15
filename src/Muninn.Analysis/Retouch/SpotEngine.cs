@@ -34,6 +34,30 @@ public static class SpotEngine
         return new RgbImage(image.Width, image.Height, work);
     }
 
+    /// <summary>One piece of a stroke as it was painted.</summary>
+    /// <param name="Before">The whole picture before it (only to be read during the call).</param>
+    /// <param name="After">The whole picture after it (only to be read during the call).</param>
+    /// <param name="Alpha">How strong it is at each pixel of <paramref name="Box"/>, opacity included.</param>
+    /// <param name="Shift">Where its pixels came from; null when there was nothing to take them from, or it was filled by the model.</param>
+    public sealed record TracedPiece(Muninn.Core.Media.Full.PixelRect Box, byte[] Hole, float[] Alpha, double Feather, double Opacity, (double Dx, double Dy)? Shift, bool IsClone, bool Filled, byte[] Before, byte[] After);
+
+    /// <summary>
+    /// Paints the strokes over <paramref name="image"/> again as <see cref="Apply"/> did, telling each piece as it goes. The model is not run: what it filled is taken from
+    /// <paramref name="result"/>, the picture <see cref="Apply"/> made.
+    /// </summary>
+    public static void Trace(RgbImage image, RgbImage result, IReadOnlyList<SpotOp> ops, bool withModel, Action<TracedPiece> onPiece, CancellationToken ct = default)
+    {
+        var tracer = new Tracer((byte[])image.Data.Clone(), result.Data, withModel, onPiece);
+        var work = (byte[])image.Data.Clone();
+        foreach (var op in ops)
+        {
+            ct.ThrowIfCancellationRequested();
+            ApplyOne(work, image.Width, image.Height, op, null, ct, tracer);
+        }
+    }
+
+    private sealed record Tracer(byte[] Before, byte[] Result, bool WithModel, Action<TracedPiece> OnPiece);
+
     /// <summary>The brushed polyline in pixels, split into pieces no longer than <see cref="PieceLength"/> radii (consecutive pieces share their joint).</summary>
     public static List<List<(double X, double Y)>> Pieces(IReadOnlyList<(double X, double Y)> points, double radius)
     {
@@ -68,7 +92,7 @@ public static class SpotEngine
         return result;
     }
 
-    private static void ApplyOne(byte[] work, int w, int h, SpotOp op, IInpainter? inpainter, CancellationToken ct)
+    private static void ApplyOne(byte[] work, int w, int h, SpotOp op, IInpainter? inpainter, CancellationToken ct, Tracer? tracer = null)
     {
         var longSide = Math.Max(w, h);
         var radius = Math.Max(1.0, op.Radius * longSide);
@@ -90,11 +114,11 @@ public static class SpotEngine
         foreach (var piece in Pieces(points, radius))
         {
             ct.ThrowIfCancellationRequested();
-            ApplyPiece(work, w, h, piece, radius, feather, opacity, clone, shift, inpainter, ct);
+            ApplyPiece(work, w, h, piece, radius, feather, opacity, clone, shift, inpainter, ct, tracer);
         }
     }
 
-    private static void ApplyPiece(byte[] work, int w, int h, List<(double X, double Y)> piece, double radius, double feather, double opacity, bool clone, (double Dx, double Dy)? shift, IInpainter? inpainter, CancellationToken ct)
+    private static void ApplyPiece(byte[] work, int w, int h, List<(double X, double Y)> piece, double radius, double feather, double opacity, bool clone, (double Dx, double Dy)? shift, IInpainter? inpainter, CancellationToken ct, Tracer? tracer)
     {
         var pad = (int)Math.Ceiling(Math.Max(5, 0.7 * radius)) + 3;
         var minX = piece.Min(p => p.X) - radius;
@@ -123,22 +147,32 @@ public static class SpotEngine
         var alpha = MaskOps.FeatherAlpha(hole, bw, bh, feather);
         var boxLong = Math.Max(maxX - minX, maxY - minY);
         var result = new float[bw * bh * 3];
+        var large = shift is null && (inpainter is not null || tracer is { WithModel: true }) && boxLong >= LargeFraction * Math.Max(w, h);
+        var taken = shift;
 
         if (clone)
         {
             FillFromShift(work, w, h, x0, y0, bw, bh, shift!.Value.Dx, shift.Value.Dy, result);
         }
-        else if (shift is null && inpainter is not null && boxLong >= LargeFraction * Math.Max(w, h))
+        else if (large && inpainter is not null)
         {
             FillWithInpainter(work, w, h, x0, y0, bw, bh, hole, inpainter, result, ct);
         }
+        else if (large)
+        {
+            // what the model made is in the finished picture already, opacity and edge included
+            for (var y = 0; y < bh; y++)
+            {
+                Buffer.BlockCopy(tracer!.Result, (((y0 + y) * w) + x0) * 3, work, (((y0 + y) * w) + x0) * 3, bw * 3);
+            }
+        }
         else
         {
-            var offset = shift ?? FindSource(work, w, h, x0, y0, bw, bh, hole, radius);
-            HealFill(work, w, h, x0, y0, bw, bh, hole, offset, result, ct);
+            taken = shift ?? FindSource(work, w, h, x0, y0, bw, bh, hole, radius);
+            HealFill(work, w, h, x0, y0, bw, bh, hole, taken, result, ct);
         }
 
-        for (var y = 0; y < bh; y++)
+        for (var y = 0; y < bh && (!large || inpainter is not null); y++)
         {
             for (var x = 0; x < bw; x++)
             {
@@ -157,6 +191,18 @@ public static class SpotEngine
                     work[d + c] = (byte)Math.Clamp((int)MathF.Round(value), 0, 255);
                 }
             }
+        }
+
+        if (tracer is null)
+        {
+            return;
+        }
+
+        var box = new Muninn.Core.Media.Full.PixelRect(x0, y0, bw, bh);
+        tracer.OnPiece(new TracedPiece(box, hole, Array.ConvertAll(alpha, v => v * (float)opacity), feather, opacity, taken, clone, large, tracer.Before, work));
+        for (var y = y0; y <= y1; y++)
+        {
+            Buffer.BlockCopy(work, ((y * w) + x0) * 3, tracer.Before, ((y * w) + x0) * 3, bw * 3);
         }
     }
 

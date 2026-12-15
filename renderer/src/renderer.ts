@@ -1,4 +1,4 @@
-import type { FrameState, PlanClip, PlanOverlay, RenderPlan } from './plan.js';
+import type { FrameState, PhotoDetail, PlanClip, PlanOverlay, Rect, RenderPlan } from './plan.js';
 import { ensureFontFaces, ensureTextFonts, ensureFontsFor } from './fonts.js';
 import { drawTexts, FALLBACK_FONTS, textLayerKey } from './text.js';
 import { drawMapFrame, PALETTES } from './map/mapDraw.js';
@@ -20,6 +20,8 @@ import { brushMaskSize, maskLayer, developIsNeutral } from './develop.js';
 import { facesAt, FACE_GLSL, MAX_FACES, reframeCenterAt, styleCode } from './faceBlur.js';
 import { BACKDROP_GLSL, backdropMap } from './backdrop.js';
 import { geometryFit } from './geometry.js';
+import { DETAIL_SUFFIX, detailClip, detailClips, detailIndexAt, detailParts, photoSize, photoSourceGlsl } from './photoSource.js';
+import { VIEW_VERTEX_SHADER, type LiveDetail, type PhotoView } from './photoView.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, type Look, type PlanLut, type ResolvedLook } from './look.js';
 import { WeightedLru } from './lru.js';
 import { type ContextPrograms, programsOf } from './programs.js';
@@ -68,11 +70,12 @@ interface ClipTexture {
   video: boolean;
 }
 
-export const layerFs = (custom?: string | null): string => `#version 300 es
+export const layerFs = (custom?: string | null, detail = false): string => `#version 300 es
 precision highp float;
 precision highp sampler3D;
 uniform sampler2D uSrc;
-uniform sampler2D uBlur;
+uniform vec2 uTexSize;
+${photoSourceGlsl(detail)}uniform sampler2D uBlur;
 uniform vec4 uWindow;
 uniform float uSrcAspect;
 uniform float uOutAspect;
@@ -139,13 +142,13 @@ float faceCover(vec2 suv) {
 // A photo pixel with the look's local operations (denoise, sharpen, red-eye, dehaze) and tone applied.
 vec3 photo(vec2 suv) {
   vec2 tc = vec2(suv.x, 1.0 - suv.y);
-  vec3 c0 = texture(uSrc, tc).rgb;
+  vec3 c0 = srcTex(tc).rgb;
   float fw = uFaceCount > 0 ? faceCover(suv) : 0.0;
   if (uBlurFx > 0.0) {
     // Soft focus: five taps of a coarser level of the mip chain, from a slight softening to a haze.
     float l = gLod + uBlurFx * 5.5;
     vec2 px = exp2(l) / uTexSize * 0.7;
-    c0 = 0.2 * (textureLod(uSrc, tc, l).rgb + textureLod(uSrc, tc + vec2(px.x, px.y), l).rgb + textureLod(uSrc, tc + vec2(-px.x, px.y), l).rgb + textureLod(uSrc, tc + vec2(px.x, -px.y), l).rgb + textureLod(uSrc, tc + vec2(-px.x, -px.y), l).rgb);
+    c0 = 0.2 * (srcLod(tc, l).rgb + srcLod(tc + vec2(px.x, px.y), l).rgb + srcLod(tc + vec2(-px.x, px.y), l).rgb + srcLod(tc + vec2(px.x, -px.y), l).rgb + srcLod(tc + vec2(-px.x, -px.y), l).rgb);
   }
   float bd = 0.0;
   if (uLookOn != 0 && uBgOn != 0) {
@@ -163,21 +166,21 @@ vec3 photo(vec2 suv) {
   float scale = log2(uOutHeight / 1080.0);
   vec3 c = c0;
   if (uDenoise > 0.0) {
-    vec3 b = textureLod(uSrc, tc, gLod + 1.3).rgb;
+    vec3 b = srcLod(tc, gLod + 1.3).rgb;
     c = mix(c, b, uDenoise * (1.0 - fw) * (1.0 - bd) * (1.0 - smoothstep(0.015, 0.1, length(c - b))));
   }
   if (uSharpen > 0.0) {
-    vec3 b = textureLod(uSrc, tc, gLod + 1.0 + scale).rgb;
+    vec3 b = srcLod(tc, gLod + 1.0 + scale).rgb;
     c = clamp(c + uSharpen * 1.5 * (1.0 - fw) * (1.0 - bd) * (c - b), 0.0, 1.0);
   }
   if (uClarity != 0.0 || uTexture != 0.0) {
     float l0 = lkLuma(c);
     float dl = 0.0;
     if (uClarity != 0.0) {
-      dl += devLocalContrast(l0, lkLuma(devBlur(uSrc, tc, gLod + 4.2 + scale)), uClarity * 1.5, 1.0);
+      dl += devLocalContrast(l0, lkLuma(devBlur(tc, gLod + 4.2 + scale)), uClarity * 1.5, 1.0);
     }
     if (uTexture != 0.0) {
-      dl += devLocalContrast(l0, lkLuma(devBlur(uSrc, tc, gLod + 1.5 + scale)), uTexture * 1.2, 0.8);
+      dl += devLocalContrast(l0, lkLuma(devBlur(tc, gLod + 1.5 + scale)), uTexture * 1.2, 0.8);
     }
     c = clamp(c + dl, 0.0, 1.0);
   }
@@ -193,14 +196,14 @@ vec3 photo(vec2 suv) {
     }
   }
   if (uDehaze > 0.0) {
-    vec3 coarse = textureLod(uSrc, tc, gLod + 5.0 + scale).rgb;
+    vec3 coarse = srcLod(tc, gLod + 5.0 + scale).rgb;
     float dark = min(coarse.r, min(coarse.g, coarse.b));
     float t = clamp(1.0 - uDehaze * 0.85 * dark / 0.95, 0.25, 1.0);
     c = clamp((c - 0.95) / t + 0.95, 0.0, 1.0);
   }
   vec3 g = tone(c);
   if (uGlow > 0.0) {
-    vec3 wide = tone(textureLod(uSrc, tc, gLod + 4.6 + scale).rgb);
+    vec3 wide = tone(srcLod(tc, gLod + 4.6 + scale).rgb);
     g = mix(g, 1.0 - (1.0 - g) * (1.0 - wide), uGlow * 0.75);
   }
   if (uMaskCount > 0) {
@@ -266,7 +269,7 @@ void main() {
   if (uSplit > 0.0 && uMode != 3) {
     // Before / after: the left of the divider shows the photo as it was (no look at all), with a thin line on the divider.
     if (pt.x < uSplit) {
-      pic = texture(uSrc, vec2(suv0.x, 1.0 - suv0.y)).rgb;
+      pic = srcTex(vec2(suv0.x, 1.0 - suv0.y)).rgb;
       if (uMode != 0) {
         pic = mix(texture(uBlur, vec2(q.x, 1.0 - q.y)).rgb * uBgGain, pic, photoCover);
       }
@@ -304,6 +307,9 @@ void main() {
 }
 `;
 const LAYER_FS = layerFs();
+const LAYER_DETAIL_FS = layerFs(null, true);
+/** Texture unit of the sharp part of a photo (0 to 4 are the photo, the blurred backdrop, the LUT, the curve and the masks). */
+const DETAIL_UNIT = 7;
 
 // Cover-fit copy of the source into a small target (the mip chain of uSrc does the downsampling).
 export interface IntroStyle {
@@ -339,7 +345,8 @@ const COVER_FS = `#version 300 es
 precision highp float;
 precision highp sampler3D;
 uniform sampler2D uSrc;
-uniform float uSrcAspect;
+uniform vec2 uTexSize;
+${photoSourceGlsl()}uniform float uSrcAspect;
 uniform float uOutAspect;
 ${LOOK_GLSL}
 in vec2 _uv;
@@ -426,6 +433,11 @@ export function warmUp(gl: WebGL2RenderingContext): Promise<void> | null {
   return programsOf(gl).warm([LAYER_FS, COVER_FS, BLUR_FS, POST_FS, OVERLAY_FS].map((fs) => [VERTEX_SHADER, fs] as const));
 }
 
+/** The same for what `renderView` draws with (a part of one photo, enlarged): it is only compiled for who zooms into a photo. */
+export function warmUpView(gl: WebGL2RenderingContext): Promise<void> | null {
+  return programsOf(gl).warm([[VIEW_VERTEX_SHADER, LAYER_DETAIL_FS]]);
+}
+
 /** Compiles the shader of one transition without stopping the page; resolves when it is ready. An unknown one is told when it is drawn. */
 export function warmUpTransition(gl: WebGL2RenderingContext, name: string): Promise<void> | null {
   try {
@@ -433,6 +445,29 @@ export function warmUpTransition(gl: WebGL2RenderingContext, name: string): Prom
   } catch {
     return null;
   }
+}
+
+/** A part of the photo that no pixel falls in (there is no sharp part yet). */
+const NOWHERE = { x: 4, y: 4, w: 1, h: 1 };
+
+/**
+ * What of a box of the frame (0..1, from the bottom-left corner) falls in the view: the pixels of the picture it takes and which part of the box they
+ * are (both from the bottom-left corner). Null when none does.
+ */
+function viewOf(view: PhotoView, box: Region): { pixels: Region; uv: Region } | null {
+  const bottom = 1 - view.y - view.h;
+  const px = (v: number): number => Math.round(((v - view.x) / view.w) * view.width);
+  const py = (v: number): number => Math.round(((v - bottom) / view.h) * view.height);
+  const x0 = Math.max(0, px(box.x));
+  const y0 = Math.max(0, py(box.y));
+  const x1 = Math.min(view.width, px(box.x + box.w));
+  const y1 = Math.min(view.height, py(box.y + box.h));
+  if (x1 <= x0 || y1 <= y0) {
+    return null;
+  }
+  const u = (p: number): number => (view.x + (p / view.width) * view.w - box.x) / box.w;
+  const v = (p: number): number => (bottom + (p / view.height) * view.h - box.y) / box.h;
+  return { pixels: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, uv: { x: u(x0), y: v(y0), w: u(x1) - u(x0), h: v(y1) - v(y0) } };
 }
 
 const NEUTRAL_LOOK: ResolvedLook = resolveLook(null, null);
@@ -509,6 +544,7 @@ export class FrameRenderer {
   private readonly lutTextures = new Map<string, WebGLTexture>();
   private lookOverrides: { film?: Look | null; clips?: Record<string, Look | null> } | null = null;
   private cameraHold: string | null = null;
+  private detailProgram: WebGLProgram | null = null;
   /** Scratch targets of the blend from the clip of a motion photo to its still (made when the first one is drawn). */
   private motionFrom: Target | null = null;
   private motionTo: Target | null = null;
@@ -519,6 +555,11 @@ export class FrameRenderer {
   private stepCompare: { clip: string; before: Look | null; after: Look | null } | null = null;
   /** Scratch target of the «before» half of a step's comparison (made the first time it is needed). */
   private stepTarget: Target | null = null;
+  /** The part of the frame being drawn (`renderView`); null when the whole of it is. */
+  private view: PhotoView | null = null;
+  private viewTargets: (Target | null)[] = [null, null];
+  /** The sharp parts of the photos that the live preview made, by clip id. */
+  private photoDetails: ReadonlyMap<string, LiveDetail> = new Map();
   private readonly curveTextures = new WeakMap<Float32Array, WebGLTexture>();
   private readonly brushTextures = new Map<string, WebGLTexture>();
   private readonly backdropTextures = new Map<string, WebGLTexture>();
@@ -641,6 +682,47 @@ export class FrameRenderer {
     this.releaseText(state);
   }
 
+  /** Live preview: the size of the full photos behind the pictures of the plan and the sharp part of each, by clip id (the textures are the caller's). */
+  setPhotoDetails(details: ReadonlyMap<string, LiveDetail>): void {
+    this.photoDetails = details;
+  }
+
+  /**
+   * Draws a part of the frame of one photo scene, as if the whole frame were drawn at `view.frameWidth` x `view.frameHeight` (see `photoView.ts`).
+   * Two pictures of different parts can be kept at once (`slot`); `presentView` shows one.
+   */
+  async renderView(state: FrameState, media: MediaProvider, view: PhotoView, slot: 0 | 1 = 0): Promise<void> {
+    const layer = state.layers[0];
+    if (!layer) {
+      throw new Error('Frame without layers');
+    }
+    const gl = this.gl;
+    gl.bindVertexArray(this.vao);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+    this.frameTextures.clear();
+    let target = this.viewTargets[slot] ?? null;
+    if (!target || target.width !== view.width || target.height !== view.height) {
+      this.freeTarget(target);
+      target = this.viewTargets[slot] = this.target(view.width, view.height);
+    }
+    this.view = view;
+    try {
+      await this.drawLayer(layer.clip, layer.localFrame, target, media);
+    } finally {
+      this.view = null;
+    }
+  }
+
+  /** Copies what `renderView` drew to the canvas, which must have its size. */
+  presentView(slot: 0 | 1 = 0): void {
+    this.alive();
+    const target = this.viewTargets[slot];
+    if (target) {
+      this.blitToCanvas(target);
+    }
+  }
+
   /** How many textures each cache holds (diagnostics: the exporter logs it with `--frames`). */
   cacheSizes(): Record<string, number> {
     return {
@@ -658,10 +740,14 @@ export class FrameRenderer {
    */
   present(x = 0): void {
     this.alive();
+    this.blitToCanvas(this.output, x);
+  }
+
+  private blitToCanvas({ fbo, width, height }: Target, x = 0): void {
     const gl = this.gl;
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.output.fbo);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
-    gl.blitFramebuffer(0, 0, this.width, this.height, x, 0, x + this.width, this.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.blitFramebuffer(0, 0, width, height, x, 0, x + width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
@@ -743,18 +829,23 @@ export class FrameRenderer {
       return;
     }
     const step = this.stepCompare;
-    if (step && this.splitAt > 0 && !region && target.width === this.width && target.height === this.height && sceneIdOf(clip.id) === step.clip) {
+    if (step && this.splitAt > 0 && !region && (this.view !== null || (target.width === this.width && target.height === this.height)) && sceneIdOf(clip.id) === step.clip) {
       await this.drawStepCompare(clip, localFrame, target, media, step);
       return;
     }
     const tex = clip.depth3d && clip.kind === 'photo' && !clip.planet && !region ? await this.depth3dTexture(clip, localFrame, media) : await this.textureFor(clip, localFrame, media);
+    const detail = await this.detailTexture(clip, localFrame, media);
+    // With a sharp part the picture is computed for the whole photo at its own size; the texture is that photo reduced.
+    const live = this.liveDetail(clip);
+    const photo = live ? { width: live.photoWidth, height: live.photoHeight } : detail ? photoSize(clip, tex) : tex;
+    const view = this.view;
     const win = sceneIdOf(clip.id) === this.cameraHold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, localFrame, this.plan.fps.num / this.plan.fps.den);
-    const frameW = region?.w ?? this.width;
-    const frameH = region?.h ?? this.height;
+    const frameW = (region?.w ?? this.width) * (view ? view.frameWidth / this.width : 1);
+    const frameH = (region?.h ?? this.height) * (view ? view.frameHeight / this.height : 1);
     const look = this.lookFor(clip, frameW, frameH);
     const lookOn = !isNeutral(look) || (this.maskOverlayId !== null && look.dev.masks.some((m) => m.id === this.maskOverlayId));
     const outAspect = frameW / frameH;
-    const srcAspect = lookOn ? effectiveAspect(tex.width, tex.height, look) : tex.width / tex.height;
+    const srcAspect = lookOn ? effectiveAspect(photo.width, photo.height, look) : photo.width / photo.height;
     const rect = look.frame.rect;
     const innerAspect = look.frame.index >= 2 ? outAspect * ((rect[2] - rect[0]) / (rect[3] - rect[1])) : outAspect;
     const blur = clip.fit === 'contain-blur';
@@ -765,16 +856,34 @@ export class FrameRenderer {
     }
 
     this.bindTarget(target);
-    if (region) {
+    const part = view ? viewOf(view, region ? { x: region.x / this.width, y: region.y / this.height, w: region.w / this.width, h: region.h / this.height } : { x: 0, y: 0, w: 1, h: 1 }) : null;
+    if (view && !part) {
+      // this half of the diptych is off the screen
+      return;
+    }
+    if (part) {
+      gl.viewport(part.pixels.x, part.pixels.y, part.pixels.w, part.pixels.h);
+    } else if (region) {
       gl.viewport(region.x, region.y, region.w, region.h);
     }
-    const layerProgram = this.layerProgramFor(look);
+    // with the size of the full photo known but its sharp part still on its way, the same shader reads the reduced photo alone
+    const twoTextures = detail !== null || view !== null;
+    const layerProgram = this.layerProgramFor(look, twoTextures, view !== null);
     gl.useProgram(layerProgram);
+    if (part) {
+      gl.uniform4f(this.loc(layerProgram, 'uView'), part.uv.x, part.uv.y, part.uv.w, part.uv.h);
+    }
     this.bindTexture(0, tex.tex);
     this.bindTexture(1, needBlur ? this.blurA.tex : this.emptyBlur);
     const lutTex = look.lut && look.lutIntensity > 0 ? this.lutFor(look.lut) : null;
     this.bindLut(lutTex ?? this.emptyLut);
     gl.uniform1i(this.loc(layerProgram, 'uSrc'), 0);
+    if (twoTextures) {
+      const at = detail?.region ?? NOWHERE;
+      this.bindTexture(DETAIL_UNIT, detail?.texture.tex ?? this.emptyTexture);
+      gl.uniform1i(this.loc(layerProgram, 'uDetail'), DETAIL_UNIT);
+      gl.uniform4f(this.loc(layerProgram, 'uRegion'), at.x, at.y, at.w, at.h);
+    }
     gl.uniform1i(this.loc(layerProgram, 'uBlur'), 1);
     gl.uniform1i(this.loc(layerProgram, 'uLut'), 2);
     gl.uniform4f(this.loc(layerProgram, 'uWindow'), win.x, win.y, win.w, win.h);
@@ -805,7 +914,7 @@ export class FrameRenderer {
     gl.uniform3f(this.loc(layerProgram, 'uFrameColor'), look.frame.color[0], look.frame.color[1], look.frame.color[2]);
     gl.uniform1f(this.loc(layerProgram, 'uFrameRadius'), look.frame.radius);
     gl.uniform1f(this.loc(layerProgram, 'uFrameBlur'), look.frame.blurBackdrop ? 1 : 0);
-    this.setLookUniforms(layerProgram, look, tex, lutTex !== null, localFrame, outAspect);
+    this.setLookUniforms(layerProgram, look, photo, lutTex !== null, localFrame, outAspect);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (clip.miniMap && !region) {
       await this.drawMiniMap(clip, localFrame, target);
@@ -820,7 +929,11 @@ export class FrameRenderer {
     const gl = this.gl;
     const split = this.splitAt;
     const overrides = this.lookOverrides;
-    this.stepTarget ??= this.target(this.width, this.height);
+    if (this.stepTarget && (this.stepTarget.width !== target.width || this.stepTarget.height !== target.height)) {
+      this.freeTarget(this.stepTarget);
+      this.stepTarget = null;
+    }
+    this.stepTarget ??= this.target(target.width, target.height);
     const scratch = this.stepTarget;
     this.stepCompare = null;
     this.splitAt = 0;
@@ -834,18 +947,20 @@ export class FrameRenderer {
       this.stepCompare = step;
       this.splitAt = split;
     }
-    const x = Math.round(split * this.width);
+    const x = Math.min(target.width, Math.max(-2, Math.round((this.view ? (split - this.view.x) / this.view.w : split) * target.width)));
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, scratch.fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.fbo);
     if (x > 0) {
-      gl.blitFramebuffer(0, 0, x, this.height, 0, 0, x, this.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.blitFramebuffer(0, 0, x, target.height, 0, 0, x, target.height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
-    gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(Math.max(0, x - 1), 0, 2, this.height);
-    gl.clearColor(1, 1, 1, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.disable(gl.SCISSOR_TEST);
+    if (x > -2 && x - 1 < target.width) {
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(Math.max(0, x - 1), 0, 2, target.height);
+      gl.clearColor(1, 1, 1, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.disable(gl.SCISSOR_TEST);
+    }
     this.bindTarget(target);
   }
 
@@ -1183,7 +1298,7 @@ export class FrameRenderer {
     this.bindTexture(1, hasBg ? this.blurA.tex : this.emptyBlur);
     gl.uniform1i(this.loc(this.layerProgram, 'uSrc'), 0);
     gl.uniform1i(this.loc(this.layerProgram, 'uBlur'), 1);
-    gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), 0, 0, 1, 1);
+    gl.uniform4f(this.loc(this.layerProgram, 'uWindow'), this.view?.x ?? 0, this.view?.y ?? 0, this.view?.w ?? 1, this.view?.h ?? 1);
     gl.uniform1f(this.loc(this.layerProgram, 'uSrcAspect'), outAspect);
     gl.uniform1f(this.loc(this.layerProgram, 'uOutAspect'), outAspect);
     gl.uniform1i(this.loc(this.layerProgram, 'uMode'), 2);
@@ -2141,7 +2256,7 @@ export class FrameRenderer {
       }
     }
     const upcoming = this.plan.clips.filter((c) => c.startFrame > state.frame && c.startFrame <= horizon);
-    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c), ...depth3dClips(c)]));
+    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c), ...depth3dClips(c), ...detailClips({ ...c, detail: c.detail ? { ...c.detail, next: null } : null })]));
   }
 
   /** Live preview: frees the textures of every clip whose id is not in `keep` (after a seek, clips far from the playhead). */
@@ -2152,7 +2267,7 @@ export class FrameRenderer {
       const kept = new Set(keep);
       for (const clip of this.plan.clips) {
         if (keep.has(clip.id)) {
-          for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
+          for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip), ...detailClips(clip)]) {
             kept.add(owned.id);
           }
         }
@@ -2163,7 +2278,7 @@ export class FrameRenderer {
       media.retainOnly(kept);
     }
     for (const clip of this.plan.clips) {
-      for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
+      for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip), ...detailClips(clip)]) {
         const cell = this.clipTextures.get(owned.id);
         if (cell && !keep.has(clip.id)) {
           this.dropTexture(cell.tex);
@@ -2201,7 +2316,7 @@ export class FrameRenderer {
           this.dropTexture(mapTex);
           this.mapTextures.delete(clip.id);
         }
-        for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip)]) {
+        for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip), ...detailClips(clip)]) {
           const entry = this.clipTextures.get(owned.id);
           if (entry) {
             this.dropTexture(entry.tex);
@@ -2318,6 +2433,13 @@ export class FrameRenderer {
     return { fbo, tex, width, height };
   }
 
+  private freeTarget(target: Target | null): void {
+    if (target) {
+      this.dropTexture(target.tex);
+      this.dropFramebuffer(target.fbo);
+    }
+  }
+
   private bindTarget(target: Target): void {
     this.alive();
     const gl = this.gl;
@@ -2344,25 +2466,73 @@ export class FrameRenderer {
   }
 
   /** The layer shader; an imported image effect gets a variant of it with the user's code inside (compiled once). */
-  private layerProgramFor(look: ResolvedLook): WebGLProgram {
+  private layerProgramFor(look: ResolvedLook, detail: boolean, view = false): WebGLProgram {
+    const vs = view ? VIEW_VERTEX_SHADER : VERTEX_SHADER;
+    // The variant that reads two textures is only compiled for a film that has a scene with a sharp part.
+    const plain = (): WebGLProgram => (view ? this.program(vs, LAYER_DETAIL_FS, 'part of a photo') : detail ? (this.detailProgram ??= this.program(VERTEX_SHADER, LAYER_DETAIL_FS, 'layer with detail')) : this.layerProgram);
     if (!look.fxCustom) {
-      return this.layerProgram;
+      return plain();
     }
-    let program = this.customLayerPrograms.get(look.fxCustom);
+    const key = look.fxCustom + (detail ? DETAIL_SUFFIX : '') + (view ? '#view' : '');
+    let program = this.customLayerPrograms.get(key);
     if (!program) {
       const custom = customEffectFor(look.fxCustom);
       if (!custom) {
-        return this.layerProgram;
+        return plain();
       }
       try {
-        program = this.program(VERTEX_SHADER, layerFs(custom), `effect ${look.fxCustom}`);
+        program = this.program(vs, layerFs(custom, detail), `effect ${look.fxCustom}`);
       } catch (e) {
         console.warn(`The effect ${look.fxCustom} does not compile and is ignored:`, e);
-        program = this.layerProgram;
+        program = plain();
       }
-      this.customLayerPrograms.set(look.fxCustom, program);
+      this.customLayerPrograms.set(key, program);
     }
     return program;
+  }
+
+  /** What the live preview gave for a photo; only for a part of the frame: the whole frame never has more pixels than the reduced photo. */
+  private liveDetail(clip: PlanClip): LiveDetail | undefined {
+    return this.view ? this.photoDetails.get(clip.id) : undefined;
+  }
+
+  /** The sharp part of a scene's photo, or null when it has none (or it cannot be read: the scene is then drawn from the reduced photo alone). */
+  private async detailTexture(clip: PlanClip, localFrame: number, media: MediaProvider): Promise<{ texture: ClipTexture; region: Rect } | null> {
+    const live = this.liveDetail(clip);
+    if (live) {
+      return live.part ? { texture: { tex: live.part.tex, width: live.part.width, height: live.part.height, video: false }, region: live.part.region } : null;
+    }
+    if (!clip.detail || clip.kind !== 'photo' || clip.planet || clip.depth3d) {
+      return null;
+    }
+    const parts = detailParts(clip);
+    const index = detailIndexAt(clip, localFrame);
+    // the part that follows is read while this one is shown, and the ones before are not needed any more
+    parts.forEach((part, i) => {
+      const from = part.fromFrame ?? 0;
+      if (part.asset && from > localFrame && from - localFrame <= (2 * this.plan.fps.num) / this.plan.fps.den) {
+        media.prefetch?.([detailClip(clip, i)]);
+      }
+      const past = i < index ? this.clipTextures.get(detailClip(clip, i).id) : undefined;
+      if (past) {
+        const gone = detailClip(clip, i);
+        this.dropTexture(past.tex);
+        this.clipTextures.delete(gone.id);
+        this.textureLru.remove(gone.id);
+        media.release(gone);
+      }
+    });
+    if (index < 0) {
+      return null;
+    }
+    const pseudo = detailClip(clip, index);
+    try {
+      return { texture: await this.textureFor(pseudo, localFrame, media), region: (parts[index] as PhotoDetail).region };
+    } catch (e) {
+      this.alive();
+      this.warnOnce(pseudo.id, e);
+      return null;
+    }
   }
 
   private transitionProgram(name: string): WebGLProgram {

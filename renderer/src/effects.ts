@@ -93,10 +93,10 @@ uniform float uFxAmount;
 vec2 gE = vec2(0.5);
 
 float fxL(vec2 tc) {
-  return lkLuma(textureLod(uSrc, tc, gLod).rgb);
+  return lkLuma(srcLod(tc, gLod).rgb);
 }
 vec3 fxTap(vec2 tc) {
-  return tone(textureLod(uSrc, tc, gLod).rgb);
+  return tone(srcLod(tc, gLod).rgb);
 }
 // Size of one step of a neighbourhood effect: 1/720 of the picture height, so a thumbnail and the export draw the same strokes.
 vec2 fxStep() {
@@ -337,11 +337,11 @@ vec3 fxColor(vec3 g, vec2 tc) {
     float m = smoothstep(0.1, 0.42, abs(gE.y - 0.5));
     float lod = m * 3.6;
     vec2 px = exp2(gLod + lod) / uTexSize * 0.7;
-    vec3 s = tone(textureLod(uSrc, tc, gLod + lod).rgb) * 0.4;
-    s += tone(textureLod(uSrc, tc + vec2(px.x, 0.0), gLod + lod).rgb) * 0.15;
-    s += tone(textureLod(uSrc, tc - vec2(px.x, 0.0), gLod + lod).rgb) * 0.15;
-    s += tone(textureLod(uSrc, tc + vec2(0.0, px.y), gLod + lod).rgb) * 0.15;
-    s += tone(textureLod(uSrc, tc - vec2(0.0, px.y), gLod + lod).rgb) * 0.15;
+    vec3 s = tone(srcLod(tc, gLod + lod).rgb) * 0.4;
+    s += tone(srcLod(tc + vec2(px.x, 0.0), gLod + lod).rgb) * 0.15;
+    s += tone(srcLod(tc - vec2(px.x, 0.0), gLod + lod).rgb) * 0.15;
+    s += tone(srcLod(tc + vec2(0.0, px.y), gLod + lod).rgb) * 0.15;
+    s += tone(srcLod(tc - vec2(0.0, px.y), gLod + lod).rgb) * 0.15;
     float l = lkLuma(s);
     r = clamp(l + (s - l) * 1.35, 0.0, 1.0);
     r = (r - 0.5) * 1.1 + 0.5;
@@ -363,7 +363,7 @@ vec3 fxColor(vec3 g, vec2 tc) {
     }
     r = s / 11.0;
   } else if (uFx == 34) {
-    vec3 wide = tone(textureLod(uSrc, tc, gLod + 4.6).rgb);
+    vec3 wide = tone(srcLod(tc, gLod + 4.6).rgb);
     vec3 glow = 1.0 - (1.0 - g) * (1.0 - wide * 1.15);
     r = clamp(glow * 1.04 + 0.02, 0.0, 1.0);
     r = mix(vec3(lkLuma(r)), r, 1.1);
@@ -491,7 +491,7 @@ export function customEffectSource(userCode: string, params: ShaderParam[]): str
 ${decls}
 vec4 getColor(vec2 uv) {
   vec2 s = lookGeo(clamp(uv, 0.0, 1.0));
-  return vec4(tone(textureLod(uSrc, vec2(s.x, 1.0 - s.y), gLod).rgb), 1.0);
+  return vec4(tone(srcLod(vec2(s.x, 1.0 - s.y), gLod).rgb), 1.0);
 }
 ${body}
 #undef amount

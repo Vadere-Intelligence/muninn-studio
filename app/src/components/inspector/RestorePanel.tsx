@@ -31,7 +31,7 @@ export function PairWait({ aspect = 1.5, text }: { aspect?: number; text: string
 }
 
 /** Two pictures of the same photo with a draggable divider: the left side shows the original, the right side the restored one. */
-export function BeforeAfter({ before, after, afterLabel, aspect: known = 1.5 }: { before: string; after: string; afterLabel?: string; /** Width over height, when it is known before the pictures load. */ aspect?: number }): React.JSX.Element {
+export function BeforeAfter({ before, after, afterLabel, aspect: known = 1.5, beforeLayer, afterLayer }: { before: string; after: string; afterLabel?: string; /** What goes over each picture (its sharp pixels, when it is looked at closely); cut by the divider too. */ beforeLayer?: React.ReactNode; afterLayer?: React.ReactNode; /** Width over height, when it is known before the pictures load. */ aspect?: number }): React.JSX.Element {
   const { t } = useT();
   const [split, setSplit] = useState(0.5);
   const box = useRef<HTMLDivElement>(null);
@@ -69,7 +69,9 @@ export function BeforeAfter({ before, after, afterLabel, aspect: known = 1.5 }: 
       }}
     >
       <img src={fileUrl(after)} alt={afterLabel ?? t('tools.restore.afterDefault')} draggable={false} className="absolute inset-0 size-full object-contain" onLoad={(e) => setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight))} />
+      {afterLayer ? <div className="pointer-events-none absolute inset-0">{afterLayer}</div> : null}
       <img src={fileUrl(before)} alt={t('tools.restore.original')} draggable={false} className="absolute inset-0 size-full object-contain" style={{ clipPath: `inset(0 ${(1 - split) * 100}% 0 0)` }} />
+      {beforeLayer ? <div className="pointer-events-none absolute inset-0" style={{ clipPath: `inset(0 ${(1 - split) * 100}% 0 0)` }}>{beforeLayer}</div> : null}
       <SplitKnob at={split} />
       <span className="pointer-events-none absolute top-2 rounded-full bg-black/65 px-2 py-0.5 text-[11px] text-white" style={{ left: 8 }}>
         {t('tools.restore.before')}

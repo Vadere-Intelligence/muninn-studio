@@ -52,6 +52,8 @@ vi.mock('@/player/Player', () => ({
     setDevelopView(): void {}
     setCameraHold(): void {}
     setLookOverrides(): void {}
+    setPhotoView(): void {}
+    setPhotoDetails(): void {}
     setLooksEnabled(): void {}
     refreshTexts(): void {}
     refreshOverlays(): void {}

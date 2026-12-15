@@ -68,6 +68,24 @@ export interface PlanClip {
   pair?: PlanPair | null;
   /** A «Foto en 3D»: the camera moves a little and the foreground moves against the background. `asset` is the photo; the depth map and the background behind the foreground are here. */
   depth3d?: PlanDepth3d | null;
+  /** The part of a very big photo that the scene enlarges, sharper than `asset` (see `photoSource.ts`). Absent: `asset` has all the pixels the frame needs. */
+  detail?: PhotoDetail | null;
+}
+
+/** A part of the photo of a scene with more pixels than `asset`, which is the same photo, whole and reduced. Everything placed on the photo keeps counting on the whole of it. */
+export interface PhotoDetail {
+  /** Empty: the whole photo is enough from `fromFrame` on. */
+  asset: string;
+  width: number;
+  height: number;
+  /** Where the part sits: 0..1 of the whole upright photo, from its top-left corner. */
+  region: Rect;
+  /** Size of the whole photo the picture is computed for, in pixels (at least that of `asset`). */
+  photoWidth: number;
+  photoHeight: number;
+  /** First frame of the scene this part is for (absent: 0), and the part that takes over from its own first frame. A camera that closes in needs several, each sharper and smaller. */
+  fromFrame?: number;
+  next?: PhotoDetail | null;
 }
 
 /** The baked layers of a 3D photo (see `depth3d.ts`): depth image R = depth (near is bright), G = depth of the background layer, B = foreground opacity; background image RGBA. */
@@ -93,6 +111,7 @@ export interface PlanPair {
   look?: Look | null;
   faceBlur?: PlanFaceBlur | null;
   reframe?: PlanReframe | null;
+  detail?: PhotoDetail | null;
   leftWidth: number;
   rightWidth: number;
   gutter: number;
@@ -120,6 +139,7 @@ export function pairClip(clip: PlanClip): PlanClip {
     look: p.look ?? null,
     faceBlur: p.faceBlur ?? null,
     reframe: p.reframe ?? null,
+    detail: p.detail ?? null,
   };
 }
 
