@@ -67,7 +67,7 @@ public sealed class ModelFallbackTests : IDisposable
         var ex = Assert.Throws<ModelMissingException>(() => ModelLocator.Model("yunet.onnx"));
         Assert.IsAssignableFrom<FileNotFoundException>(ex);
         Assert.Equal("yunet.onnx", ex.ModelFile);
-        Assert.Contains("AI models", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("under Extras", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]

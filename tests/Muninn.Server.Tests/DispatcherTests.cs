@@ -221,6 +221,32 @@ public sealed class DispatcherTests : IDisposable
     }
 
     [Fact]
+    public async Task Opening_a_copy_with_the_photos_says_it_is_saved_without_them_from_then_on()
+    {
+        var photo = Path.Combine(_dir, "a.jpg");
+        File.WriteAllBytes(photo, new byte[1234]);
+        var clip = new Clip { Id = "c001", Kind = ClipKind.Photo, Source = photo, SourceWidth = 4000, SourceHeight = 3000, Duration = 4, Fit = FitMode.Cover };
+        var film = new Film { Id = "f1", Name = "Prueba", Tracks = new FilmTracks { Visual = new List<Clip> { clip } } };
+        var project = JsonNode.Parse(JsonSerializer.Serialize(new Project { Name = "Prueba", Films = new List<Film> { film } }, RpcJson.Options));
+        var copy = Path.Combine(_dir, "usb", "Viaje.muninn");
+        var save = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "project.save",
+            ["params"] = new JsonObject { ["path"] = copy, ["project"] = project!.DeepClone(), ["copy"] = true, ["includeMedia"] = true },
+        };
+        await _rpc.HandleLineAsync(save.ToJsonString());
+        File.Delete(photo);
+        await _rpc.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"project.open\",\"params\":{\"path\":" + JsonSerializer.Serialize(copy) + "}}");
+        var replies = Sent().Where(m => m["id"] is not null).OrderBy(m => m["id"]!.GetValue<int>()).ToList();
+        var notice = replies[1]["result"]!["notice"]!.GetValue<string>();
+        Assert.Contains("se han copiado en", notice, StringComparison.Ordinal);
+        Assert.Contains("se guarda sin ellos", notice, StringComparison.Ordinal);
+        Assert.False(replies[0]["result"]!["resultsLeftOut"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public async Task New_project_rejects_a_missing_folder_and_a_folder_without_media()
     {
         await _rpc.HandleLineAsync("""{"jsonrpc":"2.0","id":1,"method":"project.new","params":{"mediaFolder":"/no/such/folder","songs":["/a.mp3"]}}""");

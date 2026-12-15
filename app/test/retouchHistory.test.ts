@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { buildOp, DEFAULT_GROW } from '../src/components/inspector/EraseEditor';
+import { newMask } from '../src/lib/develop';
+import { makeSpot } from '../src/lib/retouch';
 import { setClipLooks } from '../src/lib/look';
 import {
   beforeAfter,
@@ -17,7 +21,7 @@ import {
   undoStep,
   type RetouchHistory,
 } from '../src/lib/retouchHistory';
-import type { Clip, Project } from '../src/lib/types';
+import type { Clip, Look, Project } from '../src/lib/types';
 
 const photo = (id: string, extra: Partial<Clip> = {}): Clip => ({ id, kind: 'photo', source: `${id}.jpg`, sourceWidth: 10, sourceHeight: 10, duration: 3, fit: 'cover', ...extra });
 
@@ -131,29 +135,36 @@ describe('retouch stack', () => {
 });
 
 describe('after a round trip through the server (R1-5)', () => {
-  // the look as the app builds it (nulls, its own key order) and as the server sends it back (no nulls, the order of the C# record)
-  const appErase = { erase: [{ id: 'e1', mask: { kind: 'brush', grow: null, points: [[0.1, 0.2]], radius: 0.05 }, quality: 'standard', seed: null }] };
-  const serverErase = { erase: [{ quality: 'standard', id: 'e1', mask: { radius: 0.05, kind: 'brush', points: [[0.1, 0.2]] } }] };
-  const appMask = { masks: [{ id: 'm1', kind: 'radial', cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.2, feather: 0.3, exposure: 0.4, invert: false, grow: null }] };
-  const serverMask = { masks: [{ kind: 'radial', id: 'm1', invert: false, cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.2, exposure: 0.4, feather: 0.3 }] };
-  const appSpots = { spots: [{ x: 0.1, y: 0.1, r: 0.01, source: null }] };
-  const serverSpots = { spots: [{ r: 0.01, y: 0.1, x: 0.1 }] };
-  const appFrame = { frame: { kind: 'polaroid', caption: null, color: '#fff' } };
-  const serverFrame = { frame: { color: '#fff', kind: 'polaroid' } };
+  // The look as the app's own builders make it (`buildOp`, `newMask`, `makeSpot`...) and the same look as the server sends it back: the server's half
+  // of tests/fixtures/look-roundtrip.json is written by Muninn.Core.Tests (`LookRoundTripTests`), so a field the server adds with a default value
+  // shows up here (R2-8).
+  const fixture = JSON.parse(readFileSync(new URL('../../tests/fixtures/look-roundtrip.json', import.meta.url), 'utf8')) as { app: Record<string, Look>; server: Record<string, Look> };
+  const sel = { points: [{ x: 0.4, y: 0.5, add: true }], box: null, strokes: [] };
+  const brush = { kind: 'heal' as const, radius: 0.02, feather: 0.5, opacity: 1 };
+  const built: Record<string, Look> = {
+    erase: { erase: [{ ...buildOp(sel, { width: 64, height: 32, mask: '100,20,1928' }, DEFAULT_GROW), id: 'e1' }] },
+    masks: { masks: [newMask('radial', []), newMask('linear', [newMask('radial', [])])] },
+    spots: { spots: [{ ...makeSpot(brush, [{ x: 0.2, y: 0.3 }, { x: 0.25, y: 0.3 }], null, 1.5)!, id: 's1' }] },
+    frame: { frame: { style: 'polaroid', color: null, size: null } },
+    crop: { crop: { x: 0.1, y: 0.05, w: 0.8, h: 0.9 }, rotate: 90, straighten: null },
+    redEye: { redEye: [{ x: 0.4, y: 0.3, r: 0.02 }] },
+    curve: { curve: { master: [{ x: 0, y: 0 }, { x: 0.5, y: 0.6 }, { x: 1, y: 1 }], red: null, green: null, blue: null } },
+    portrait: { portrait: { enabled: true, amount: 0.6, skin: null, eyes: null, teeth: null } },
+  };
 
-  it.each([
-    ['erase', appErase, serverErase],
-    ['masks', appMask, serverMask],
-    ['spots', appSpots, serverSpots],
-    ['frame', appFrame, serverFrame],
-  ])('a filter after reopening is «Filtro», not «Varios retoques», with %s already there', (_label, app, server) => {
-    const h = recordLook(empty, app as never, T0);
-    const next = recordLook(h, { ...(server as object), preset: 'sepia' } as never, T0 + 60_000);
+  it('the fixture is what the app builds today', () => {
+    expect(JSON.parse(JSON.stringify(built))).toEqual(fixture.app);
+  });
+
+  it.each(Object.keys(built))('a filter after reopening is «Filtro», not «Varios retoques», with %s already there', (name) => {
+    const h = recordLook(empty, fixture.app[name]!, T0);
+    const server = fixture.server[name]!;
+    const next = recordLook(h, { ...server, preset: 'sepia' }, T0 + 60_000);
     expect(next.steps).toHaveLength(2);
     expect(next.steps[1]!.kind).toBe('filter');
     expect(next.steps[1]!.params).toEqual({ preset: 'sepia' });
     // and the same look in the other shape is no step at all
-    expect(recordLook(h, server as never, T0 + 60_000)).toBe(h);
+    expect(recordLook(h, server, T0 + 60_000)).toBe(h);
   });
 });
 

@@ -16,12 +16,12 @@ git clone --depth 1 https://github.com/Vadere-Intelligence/muninn-studio.git
 cd muninn-studio
 ```
 
-Every script downloads pinned versions, checks each file against its SHA-256 and can be run again safely. Restart Muninn afterwards (or open
+Every script downloads pinned versions, checks each file against its SHA-256 (except GeoNames, which has no fixed file: see below) and can be run again safely. Restart Muninn afterwards (or open
 «Comprobar el equipo» again): it finds the extras by itself.
 
 ## Voice-over (Piper) and automatic subtitles (Whisper)
 
-Linux x86_64. Needs `curl`, `tar`, `cmake` and a C++ compiler (`sudo pacman -S base-devel cmake` on Arch, `sudo apt install build-essential cmake` on Debian/Ubuntu).
+Linux x86_64 only for now: on Windows and macOS the app says they are not available yet. Needs `curl`, `tar`, `cmake` and a C++ compiler (`sudo pacman -S base-devel cmake` on Arch, `sudo apt install build-essential cmake` on Debian/Ubuntu).
 
 ```sh
 bash tools/setup-audio.sh                     # Piper with two Spanish voices, whisper.cpp with the "small" model, RNNoise

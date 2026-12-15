@@ -48,6 +48,16 @@ test.describe('erase objects', () => {
     }
     await page.getByTestId('erase-run').click();
     await expect(page.getByTestId('erase-result')).toBeVisible({ timeout: 240000 });
+    // the result is looked at closely too (R1-24): its own zoom bar, the wheel zooms it and «Ajustar» goes back
+    const resultView = page.getByTestId('erase-result-viewport');
+    const resultBar = resultView.getByTestId('zoom-percent');
+    const fittedResult = (await resultBar.textContent()) ?? '';
+    const rb = (await resultView.boundingBox())!;
+    await page.mouse.move(rb.x + rb.width / 2, rb.y + rb.height / 2);
+    await page.mouse.wheel(0, -400);
+    await expect(resultBar).not.toHaveText(fittedResult);
+    await resultView.getByTestId('zoom-fit').click();
+    await expect(resultBar).toHaveText(fittedResult);
     for (const theme of ['light', 'dark'] as const) {
       await m.theme(theme);
       keep(await m.shot(`erase-compare-${theme}`, info), `erase-compare-${theme}.png`);

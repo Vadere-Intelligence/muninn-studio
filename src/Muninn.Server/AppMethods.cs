@@ -336,7 +336,7 @@ public sealed partial class AppMethods
             // a project cut short by a power failure or a full disk opens from its newest backup
             if (isPackage)
             {
-                package = ProjectPackage.Open(p.Path, _cacheDir);
+                package = ProjectPackage.Open(p.Path, _cacheDir, FilmsFolder());
                 loaded = new LoadedProject(package.Project, package.RecoveredFrom);
             }
             else
@@ -371,6 +371,17 @@ public sealed partial class AppMethods
         return Task.FromResult<object?>(reply);
     }
 
+    /// <summary>
+    /// Muninn's folder of films (the app's default place for a new film): where the photos of a copy are unpacked when the folder next to it cannot be
+    /// written or has no room.
+    /// </summary>
+    internal static string FilmsFolder()
+    {
+        return Environment.GetEnvironmentVariable("MUNINN_PROJECTS") is { Length: > 0 } dir
+            ? dir
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Muninn");
+    }
+
     /// <summary>What to tell the person after opening: a backup was used, files that moved were found, or the photos of a copy were unpacked.</summary>
     private static string? PackageNotice(string? recoveredFrom, LoadedPackage? package)
     {
@@ -383,6 +394,17 @@ public sealed partial class AppMethods
         if (package?.MediaFolder is { } folder)
         {
             lines.Add(Loc.T("server.package.unpacked", ("folder", folder)));
+        }
+
+        if (package is { KeptInside: > 0 })
+        {
+            lines.Add(Loc.T("server.package.keptInside", ("count", package.KeptInside)));
+        }
+
+        if (package is { IncludedMedia: true })
+        {
+            // ⚠️ A confirmar por Pedro: saving the photos and videos with every automatic save would write GB each time
+            lines.Add(Loc.T("server.package.mediaNotKept"));
         }
 
         if (package is { Relocated.Count: > 0 })
@@ -430,7 +452,7 @@ public sealed partial class AppMethods
             }
 
             long lastSent = -1;
-            ProjectPackage.Save(p.Project, p.Path, new PackageSaveOptions
+            var saved = ProjectPackage.Save(p.Project, p.Path, new PackageSaveOptions
             {
                 HistoryJson = history,
                 IncludeMedia = p.IncludeMedia,
@@ -448,12 +470,12 @@ public sealed partial class AppMethods
                     }
                 },
             });
-        }
-        else
-        {
-            p.Project.Save(p.Path);
+
+            // `resultsLeftOut`: an automatic save left objects removed from videos in the cache; the app packs them with its next full save
+            return Task.FromResult<object?>(new { path = Path.GetFullPath(p.Path), resultsLeftOut = saved.ResultsLeftOut });
         }
 
+        p.Project.Save(p.Path);
         return Task.FromResult<object?>(new { path = Path.GetFullPath(p.Path) });
     }
 

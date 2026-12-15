@@ -90,6 +90,19 @@ export function historyDue(path: string | null, lastSentAt: number | null, now: 
   return force || lastSentAt === null || now - lastSentAt >= HISTORY_SAVE_EVERY_MS;
 }
 
+/**
+ * Whether closing the film (or Ctrl+S) must write the whole `.muninn` although the project itself is on disk: the undo history has not gone yet, or
+ * an automatic save left objects removed from videos out of the file (`resultsLeftOut` of `project.save`; they wait in the cache, which is trimmed).
+ */
+export function fullSaveDue(path: string | null, dirty: boolean, historyStale: boolean, resultsLeftOut: boolean): boolean {
+  return isPackagePath(path) && !dirty && (historyStale || resultsLeftOut);
+}
+
+/** How far a copy «con las fotos y vídeos» has gone, 0..1, for `Progress` (which takes a fraction, not a percent: R2-5). */
+export function copyFraction(done: number, total: number): number {
+  return total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
+}
+
 /** Name of a saved copy: «Viaje» gives «Viaje (copia)», in the language of the app. */
 export function copyName(name: string, suffix: string): string {
   return `${name.trim() || 'Muninn'} (${suffix})`;
