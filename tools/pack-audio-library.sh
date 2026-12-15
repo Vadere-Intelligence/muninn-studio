@@ -40,8 +40,16 @@ for p in wanted:
     if p.startswith("/") or ".." in p.split("/") or "\\" in p:
         raise SystemExit("unsafe path in the manifest: " + p)
 
+# The app's zip reader (app/electron/zipExtract.ts) does not read zip64: fewer than 65 535 entries, under 4 GiB, each entry under 512 MiB.
+MAX_ENTRIES, MAX_ZIP, MAX_ENTRY = 20000, 4 * 1024**3 - 1, 512 * 1024**2
+if len(wanted) >= MAX_ENTRIES:
+    raise SystemExit(f"{len(wanted)} files: the app reads at most {MAX_ENTRIES} entries")
+for p in wanted:
+    if os.path.getsize(os.path.join(lib, p)) >= MAX_ENTRY:
+        raise SystemExit(f"{p} is over 512 MiB: the app refuses an entry that big")
+
 tmp = out + ".tmp"
-with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9, allowZip64=False) as z:
     for p in sorted(wanted):
         info = zipfile.ZipInfo(p, date_time=(1980, 1, 1, 0, 0, 0))
         info.external_attr = 0o100644 << 16
@@ -50,6 +58,9 @@ with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
         info.compress_type = zipfile.ZIP_STORED if p.endswith((".mp3", ".ogg", ".opus", ".m4a")) else zipfile.ZIP_DEFLATED
         with open(os.path.join(lib, p), "rb") as f:
             z.writestr(info, f.read())
+if os.path.getsize(tmp) > MAX_ZIP:
+    os.remove(tmp)
+    raise SystemExit("the zip is over 4 GiB: the app would need zip64, which it does not read")
 os.replace(tmp, out)
 
 h = hashlib.sha256()

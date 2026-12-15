@@ -42,7 +42,16 @@ module.exports = {
     synopsis: 'Photos, videos and music turned into a film',
     description: 'Photos, videos and music turned into a film',
     // The system menu shows the comment in the language of the session; English is the default.
-    desktop: { entry: { 'Comment[es]': 'Fotos, vídeos y música hechos película', GenericName: 'Film maker', 'GenericName[es]': 'Creador de películas' } },
+    desktop: {
+      entry: {
+        'Comment[es]': 'Fotos, vídeos y música hechos película',
+        GenericName: 'Film maker',
+        'GenericName[es]': 'Creador de películas',
+        // the same words as the launcher Muninn writes itself (desktopIntegration.ts, main.launcher.keywords)
+        Keywords: 'photos;videos;film;movie;slideshow;munnin;muninn;',
+        'Keywords[es]': 'fotos;vídeos;película;pase de diapositivas;presentación;munnin;muninn;',
+      },
+    },
   },
   win: { target: [{ target: 'nsis', arch: ['x64'] }], artifactName: 'Muninn-${version}-win-${arch}.${ext}', icon: path.join(__dirname, 'build', 'icons', 'icon.ico') },
   // Per-user install (no administrator rights), shortcuts on the desktop and in the start menu. The installer is built in English and Spanish:

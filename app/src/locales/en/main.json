@@ -79,5 +79,6 @@
   "main.launcher.no": "No, thanks",
   "main.launcher.failed": "Muninn couldn’t be added to the applications menu.",
   "main.launcher.genericName": "Film maker",
-  "main.launcher.comment": "Photos, videos and music turned into a film"
+  "main.launcher.comment": "Photos, videos and music turned into a film",
+  "main.launcher.keywords": "photos;videos;film;movie;slideshow;munnin;muninn;"
 }

@@ -1,18 +1,47 @@
 // Project files the system hands to Muninn: a double click on a `.muninn` (macOS sends `open-file`; Windows and Linux start the program with the
 // file as an argument, or pass it to the running one through `second-instance`).
 
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 /** A file Muninn opens as a film: a `.muninn` project or an old `.muninn.json`. */
 export function isProjectArgument(arg: string): boolean {
   const lower = arg.toLowerCase();
   return lower.endsWith('.muninn') || lower.endsWith('.muninn.json');
 }
 
-/** The project file among the arguments of the program (the last one wins), or null; switches and files that are not there are skipped. */
-export function projectFromArgs(argv: readonly string[], exists: (file: string) => boolean): string | null {
+/**
+ * The local path an argument names: a path as it is (a relative one taken from `cwd`, the folder the program was started in), or a `file://` URL
+ * turned into its path (GNOME, Thunar and Nemo pass URLs to a launcher with `%U`). Null for any other URL.
+ */
+export function argumentPath(arg: string, cwd?: string): string | null {
+  if (/^file:/i.test(arg)) {
+    try {
+      return fileURLToPath(arg);
+    } catch {
+      // a file URL of another computer (file://host/…) or a damaged one
+      return null;
+    }
+  }
+  if (/^[a-z][a-z0-9+.-]+:\/\//i.test(arg)) {
+    return null;
+  }
+  return cwd && !path.isAbsolute(arg) ? path.resolve(cwd, arg) : arg;
+}
+
+/**
+ * The project file among the arguments of the program (the last one wins), or null; switches and files that are not there are skipped. `cwd` is
+ * the folder the arguments are relative to (the one `second-instance` gives).
+ */
+export function projectFromArgs(argv: readonly string[], exists: (file: string) => boolean, cwd?: string): string | null {
   for (let i = argv.length - 1; i >= 1; i--) {
     const arg = argv[i]!;
-    if (!arg.startsWith('-') && isProjectArgument(arg) && exists(arg)) {
-      return arg;
+    if (arg.startsWith('-')) {
+      continue;
+    }
+    const file = argumentPath(arg, cwd);
+    if (file && isProjectArgument(file) && exists(file)) {
+      return file;
     }
   }
   return null;
