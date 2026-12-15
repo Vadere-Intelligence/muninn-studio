@@ -14,7 +14,12 @@ namespace Muninn.Core.Model;
 /// <param name="Modified">Last write time (UTC) when saved; given back to a copy unpacked from the package.</param>
 /// <param name="Fingerprint">Hash of the size and the first and last 64 KiB: finds the file again after it moved or was renamed.</param>
 /// <param name="Entry">Where a copy lives inside the package (<c>assets/…</c>, <c>media/…</c>), or null when only referred to.</param>
-public sealed record PackageFile(string Path, string? Relative, long Size, DateTime Modified, string Fingerprint, string? Entry);
+/// <param name="Cited">
+/// Other paths the project and its history name this file by: it was missing when the package was saved, and the film had been opened from another folder
+/// than the one <paramref name="Path"/> belongs to. Absolute, and also <c>./…</c> for those in the package's folder (the project text has them so).
+/// Null when they only use <paramref name="Path"/> (R4-1).
+/// </param>
+public sealed record PackageFile(string Path, string? Relative, long Size, DateTime Modified, string Fingerprint, string? Entry, IReadOnlyList<string>? Cited = null);
 
 /// <summary>A result that is slow to make again (an object removed from a video), kept in the package with the clip it belongs to.</summary>
 /// <param name="Ops">
@@ -272,27 +277,53 @@ public static class ProjectPackage
 
         // A file the project still cites but that is not on disk now (an unplugged disk, photos that did not fit when a copy was unpacked): its record
         // is kept, so it is found again by its fingerprint, and so is its copy inside the package, which may be the only one left. It is looked for by
-        // the path it had and by its path next to the package (R3-2): a package that was moved cites its files from its new folder, and the history
-        // that would still name the old place may have no step from before.
+        // the path it had, by the paths an earlier save wrote down for it, and by its path next to the package (R3-2): a package that was moved cites
+        // its files from its new folder, and the history that would still name the old place may have no step from before.
         var carried = new List<PackageFile>();
         if (previous is not null)
         {
+            var byCited = new Dictionary<string, PackageFile>(StringComparer.Ordinal);
             var byRelative = new Dictionary<string, PackageFile>(StringComparer.Ordinal);
             foreach (var file in previous.Files)
             {
+                foreach (var cited in CitedPaths(file, sourceDir))
+                {
+                    byCited.TryAdd(cited, file);
+                }
+
                 if (file.Relative is { Length: > 2 } relative && RelativeTarget(sourceDir, relative) is { } there)
                 {
                     byRelative.TryAdd(there, file);
                 }
             }
 
-            var taken = new HashSet<string>(StringComparer.Ordinal);
+            var missing = new List<(PackageFile Record, List<string> Names)>();
+            var taken = new Dictionary<string, List<string>>(StringComparer.Ordinal);
             foreach (var gone in distinct.Where(f => !File.Exists(f)))
             {
-                if ((known!.TryGetValue(gone, out var record) || byRelative.TryGetValue(gone, out record)) && taken.Add(record.Path))
+                if (known!.TryGetValue(gone, out var record) || byCited.TryGetValue(gone, out record) || byRelative.TryGetValue(gone, out record))
                 {
-                    carried.Add(record);
+                    if (!taken.TryGetValue(record.Path, out var names))
+                    {
+                        taken[record.Path] = names = [];
+                        missing.Add((record, names));
+                    }
+
+                    if (gone != record.Path)
+                    {
+                        names.Add(gone);
+                    }
                 }
+            }
+
+            // The record keeps the place the file had (it may come back there), and says which paths the project names it by: written in another folder,
+            // neither that place nor the path next to the package is one of them (R4-1). For the same reason its path next to the package is only
+            // kept in the same folder: in another one it would name a different file that happens to be called the same.
+            var sameFolder = SamePath(dir, sourceDir);
+            foreach (var (record, names) in missing)
+            {
+                var cited = names.Concat(names.Select(n => RelativeTo(dirRoot, n)).OfType<string>()).ToList();
+                carried.Add(record with { Relative = sameFolder ? record.Relative : RelativeTo(dirRoot, record.Path), Cited = cited.Count == 0 ? null : cited });
             }
         }
 
@@ -338,8 +369,7 @@ public static class ProjectPackage
                         var fingerprint = known is not null && known.TryGetValue(info.FullName, out var last) && last.Size == info.Length && last.Modified == info.LastWriteTimeUtc
                             ? last.Fingerprint
                             : Fingerprint(info.FullName);
-                        var relative = info.FullName.StartsWith(dirRoot, StringComparison.Ordinal) ? "./" + info.FullName[dirRoot.Length..].Replace(Path.DirectorySeparatorChar, '/') : null;
-                        files.Add(new PackageFile(info.FullName, relative, info.Length, info.LastWriteTimeUtc, fingerprint, entry));
+                        files.Add(new PackageFile(info.FullName, RelativeTo(dirRoot, info.FullName), info.Length, info.LastWriteTimeUtc, fingerprint, entry));
                     }
 
                     using var before = previous is null ? null : OpenPrevious(sourcePackage);
@@ -518,6 +548,7 @@ public static class ProjectPackage
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         var search = new FolderIndex(dir);
         var unpackedAssets = new HashSet<string>(StringComparer.Ordinal);
+        var citedAs = new List<(string Cited, string Found)>();
 
         foreach (var file in manifest.Files)
         {
@@ -592,7 +623,15 @@ public static class ProjectPackage
                 {
                     map[Path.GetFullPath(Path.Combine(dir, relative[2..].Replace('/', Path.DirectorySeparatorChar)))] = found;
                 }
+
+                citedAs.AddRange(CitedPaths(file, dir).Select(cited => (cited, found)));
             }
+        }
+
+        // the other paths the project names a file by, after the files that are really there (R4-1)
+        foreach (var (cited, found) in citedAs)
+        {
+            map.TryAdd(cited, found);
         }
 
         string Map(string value) => map.TryGetValue(value, out var to) ? to : value;
@@ -873,6 +912,30 @@ public static class ProjectPackage
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return null;
+        }
+    }
+
+    /// <summary>The path of a file next to the package (<c>./fotos/a.jpg</c>), or null when it is not in its folder (<paramref name="dirRoot"/> ends in a separator).</summary>
+    private static string? RelativeTo(string dirRoot, string file)
+    {
+        return file.StartsWith(dirRoot, StringComparison.Ordinal) ? "./" + file[dirRoot.Length..].Replace(Path.DirectorySeparatorChar, '/') : null;
+    }
+
+    /// <summary>The other paths the project names a file by (<see cref="PackageFile.Cited"/>), for a package in <paramref name="dir"/>; odd ones are left out.</summary>
+    private static IEnumerable<string> CitedPaths(PackageFile file, string dir)
+    {
+        foreach (var cited in file.Cited ?? [])
+        {
+            if (string.IsNullOrEmpty(cited))
+            {
+                continue;
+            }
+
+            var path = !cited.StartsWith("./", StringComparison.Ordinal) ? cited : PlainRelative(cited) ? RelativeTarget(dir, cited) : null;
+            if (path is not null)
+            {
+                yield return path;
+            }
         }
     }
 
