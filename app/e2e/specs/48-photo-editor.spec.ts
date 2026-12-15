@@ -45,6 +45,12 @@ test.describe('big photo editor', () => {
     await expect(page.getByRole('tab', { name: 'Historial' })).toBeVisible();
     await m.shot('photo-editor-open', info);
 
+    // the photo stands still: over the frame of a camera point the wheel and a drag change that frame, not the view, and how much of the photo the
+    // automatic frame covers depends on the photo
+    await page.getByRole('radio', { name: 'Quieta', exact: true }).click();
+    await m.settle();
+    await expect(page.getByTestId('camera-layer')).toHaveCount(0);
+
     // the wheel zooms where the pointer is; «Ajustar» and a double click go back
     const canvas = page.locator('canvas[aria-label="Vista previa de la película"]');
     // the photo is drawn at the size it is looked at, not the film's 960 px preview stretched (R1-3)

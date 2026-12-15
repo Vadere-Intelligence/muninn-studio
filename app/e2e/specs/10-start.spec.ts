@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { journey, Muninn } from '../lib/app';
+import { songName } from '../lib/media-tools';
 
 /** Start screen specifics: dropping a folder and songs, the check screen with missing parts, recent projects, theme switch. */
 const j = journey({ name: '10-start' });
@@ -27,7 +28,9 @@ test.describe('start screen', () => {
     await dropFiles(m, m.media.songs, { x: 900, y: 400 });
     await expect(m.page.getByRole('button', { name: /Crear película/ })).toBeEnabled({ timeout: 20000 });
     await m.shot('dropped-songs', info);
-    await expect(m.page.getByText(/Carefree|Gymnop/).first(), 'the dropped songs are listed by title').toBeVisible();
+    for (const song of m.media.songs) {
+      await expect(m.page.getByText(songName(song)).first(), 'the dropped songs are listed by title').toBeVisible();
+    }
   });
 
   test('songs dropped on the music panel or anywhere else join the music; a photo there gets a word', async ({}, info) => {

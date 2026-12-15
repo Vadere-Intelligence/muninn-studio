@@ -61,8 +61,8 @@ test.describe('create a project', () => {
     const scenes = await m.tiles().count();
     expect(scenes, 'a film with the 7 photos and the video').toBeGreaterThanOrEqual(5);
     expect(await m.duration()).toBeGreaterThan(10);
-    // the first scene is the opening slide with place and date
-    await expect(m.page.getByRole('button', { name: 'Portada con el título y la fecha' })).toBeVisible();
+    // the first scene is the opening slide with place and date; both come from the analysis, so a machine without its models has no slide
+    await expect(m.page.getByRole('button', { name: 'Portada con el título y la fecha' })).toHaveCount((await m.hasPhotoModels()) ? 1 : 0);
     // the project is written to disk by itself
     const project = m.project();
     expect(project.films[0].tracks.visual.length).toBeGreaterThanOrEqual(5);
