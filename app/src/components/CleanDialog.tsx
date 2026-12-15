@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Progress } from '@/components/ui/progress';
 import { Segmented } from '@/components/ui/segmented';
+import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { PanelShell, remainingText } from '@/components/ExportShell';
 import { timeText, type EstimateInput } from '@/lib/estimate';
@@ -15,6 +16,7 @@ import { useJobs, useKeepAwake } from '@/lib/jobs';
 import { isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent } from '@/lib/types';
 import { markBusy } from '@/lib/busy';
+import { useSlow } from '@/lib/slow';
 import { useT } from '@/lib/i18n';
 import { useServerCapabilities } from '@/lib/serverInfo';
 import { PowerOption } from '@/components/PowerOption';
@@ -78,6 +80,9 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
     }
   }, [canStabilize]);
   const [phase, setPhase] = useState<Phase>({ name: 'config' });
+  const [reading, setReading] = useState(false);
+  const slowRead = useSlow(reading);
+  const [stopping, setStopping] = useState(false);
   const call = useRef<{ cancel: () => void } | null>(null);
   const [, tick] = useState(0);
   const running = phase.name === 'running';
@@ -102,6 +107,7 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
     if (!path) {
       return;
     }
+    setReading(true);
     try {
       const info = await rpc<{ kind: 'photo' | 'video' | 'audio'; duration: number }>('media.info', { path }).promise;
       if (info.kind === 'photo') {
@@ -111,6 +117,8 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
       setPicked({ path, video: info.kind === 'video', seconds: info.duration });
     } catch (e) {
       toast.error(t('tools.clean.openFailed'), { description: friendlyError(e) });
+    } finally {
+      setReading(false);
     }
   };
 
@@ -127,6 +135,7 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
       return;
     }
     const started = Date.now();
+    setStopping(false);
     setPhase({ name: 'running', fraction: 0, stage: 'cleaning', started });
     const handle = rpc<{ path: string }>('media.clean', params, (p: ProgressEvent) => setPhase({ name: 'running', fraction: p.total > 0 ? p.done / p.total : 0, stage: p.stage, started }));
     call.current = handle;
@@ -160,8 +169,16 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
     return (
       <PanelShell
         footer={
-          <Button variant="ghost" onClick={() => call.current?.cancel()}>
-            {t('common.cancel')}
+          <Button
+            variant="ghost"
+            disabled={stopping}
+            onClick={() => {
+              setStopping(true);
+              call.current?.cancel();
+            }}
+          >
+            {stopping ? <Spinner /> : null}
+            {stopping ? t('misc.working.cancelling') : t('common.cancel')}
           </Button>
         }
       >
@@ -241,10 +258,10 @@ function CleanBody({ onClose, initial }: { onClose: () => void; initial?: Picked
       }
     >
       <div className="space-y-5">
-        <button type="button" onClick={() => void pick()} className="flex w-full items-center gap-3 rounded-lg bg-raised px-3 py-3 text-left hover:bg-border" data-testid="clean-pick">
-          {picked ? picked.video ? <FileVideo className="size-5 shrink-0 text-accent-text" /> : <FileAudio className="size-5 shrink-0 text-accent-text" /> : <Sparkles className="size-5 shrink-0 text-muted-foreground" />}
+        <button type="button" disabled={slowRead} aria-busy={slowRead} onClick={() => void pick()} className="flex w-full items-center gap-3 rounded-lg bg-raised px-3 py-3 text-left hover:bg-border" data-testid="clean-pick">
+          {slowRead ? <Spinner className="size-5 text-accent-text" /> : picked ? picked.video ? <FileVideo className="size-5 shrink-0 text-accent-text" /> : <FileAudio className="size-5 shrink-0 text-accent-text" /> : <Sparkles className="size-5 shrink-0 text-muted-foreground" />}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium">{picked ? baseName(picked.path) : t('tools.clean.pick')}</span>
+            <span className="block truncate text-sm font-medium">{slowRead ? t('tools.clean.opening') : picked ? baseName(picked.path) : t('tools.clean.pick')}</span>
             <span className="block text-xs text-muted-foreground">{picked ? t('tools.clean.pickedHint', { kind: picked.video ? t('tools.clean.kindVideo') : t('tools.clean.kindAudio'), time: clock(picked.seconds) }) : t('tools.clean.noFilmNeeded')}</span>
           </span>
         </button>

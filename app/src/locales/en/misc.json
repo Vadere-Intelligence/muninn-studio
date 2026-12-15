@@ -54,5 +54,7 @@
   "misc.camera.speed.fast": "Fast",
   "misc.camera.point.start": "Start",
   "misc.camera.point.end": "End",
-  "misc.camera.point.n": "Point {number}"
+  "misc.camera.point.n": "Point {number}",
+  "misc.app.savingFilm": "Saving the film…",
+  "misc.working.cancelling": "Cancelling…"
 }

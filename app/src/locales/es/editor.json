@@ -348,5 +348,6 @@
   "editor.projectFile.keptInside_other": "{count} fotos o vídeos siguen solo dentro de este fichero: cada guardado los vuelve a escribir. Libera espacio y vuelve a abrir la película para sacarlos.",
   "editor.projectFile.mediaNotInside": "Las fotos y vídeos ya no van dentro de este fichero: se usan desde donde están. Para llevarlo completo, guarda una copia con las fotos y vídeos.",
   "editor.toast.packageTitle": "Sobre el fichero de esta película",
-  "editor.toast.understood": "Entendido"
+  "editor.toast.understood": "Entendido",
+  "editor.toast.relinking": "Buscando los archivos…"
 }

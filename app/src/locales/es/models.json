@@ -95,5 +95,7 @@
   "models.openFolder": "Abrir carpeta",
   "models.changeFolder": "Cambiar…",
   "models.details": "Detalles",
-  "models.noneInstalled": "Todavía no hay ninguno instalado"
+  "models.noneInstalled": "Todavía no hay ninguno instalado",
+  "models.loading": "Mirando qué extras hay instalados…",
+  "models.removing": "Quitando…"
 }

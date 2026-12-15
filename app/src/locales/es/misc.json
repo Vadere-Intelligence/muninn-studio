@@ -54,5 +54,7 @@
   "misc.camera.speed.fast": "Rápido",
   "misc.camera.point.start": "Inicio",
   "misc.camera.point.end": "Final",
-  "misc.camera.point.n": "Punto {number}"
+  "misc.camera.point.n": "Punto {number}",
+  "misc.app.savingFilm": "Guardando la película…",
+  "misc.working.cancelling": "Cancelando…"
 }

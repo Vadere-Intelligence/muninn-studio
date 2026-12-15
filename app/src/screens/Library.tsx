@@ -15,6 +15,7 @@ import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Segmented } from '@/components/ui/segmented';
+import { Skeleton } from '@/components/ui/skeleton';
 import { baseName } from '@/lib/format';
 import { f, t, useT } from '@/lib/i18n';
 import {
@@ -23,9 +24,11 @@ import {
   asSmartFilter,
   cleanFilter,
   clickSelect,
+  keepRows,
   pruneSelection,
   scanLabel,
   shortPlace,
+  withRating,
   type LibAlbum,
   type LibDetail,
   type LibFacets,
@@ -39,9 +42,11 @@ import {
 import { useDevices, type DevicesScope } from '@/lib/devices';
 import { createFilm as stageMemory, useMemories, type Memory } from '@/lib/memories';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
+import { useSlow } from '@/lib/slow';
 import { useThemes } from '@/lib/themes';
 import type { Theme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
+import { runWorking } from '@/lib/working';
 import { ModelOffer } from '@/components/ModelOffer';
 
 interface Props {
@@ -53,6 +58,8 @@ interface Props {
   onNewFilm: (folder: string, count: number, theme?: string | null) => void;
 }
 
+/** While the library reads its folders the counts change with every look at them: what is on screen is asked for again no more often than this. */
+const SCAN_REFRESH_MS = 4000;
 const EMPTY_FACETS: LibFacets = { places: [], tags: [], years: [], people: [], albums: [] };
 const SORTS: { value: LibSort; key: 'library.sort.dateDesc' | 'library.sort.dateAsc' | 'library.sort.rating' | 'library.sort.name' }[] = [
   { value: 'date-desc', key: 'library.sort.dateDesc' },
@@ -68,12 +75,17 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
   const [filter, setFilter] = useState<LibFilter>({ sort: 'date-desc' });
   const [typed, setTyped] = useState('');
   const [result, setResult] = useState<LibQueryReply | null>(null);
+  /** The filter `result` answers: while it is another one, the grid is waiting. */
+  const [answered, setAnswered] = useState<string | null>(null);
   const [selection, setSelection] = useState<SelectionState>(EMPTY_SELECTION);
   const [detail, setDetail] = useState<LibDetail | null>(null);
   const [tick, setTick] = useState(0);
   const [scanning, setScanning] = useState(false);
   const [creating, setCreating] = useState(false);
   const lastCounts = useRef('');
+  const lastRefresh = useRef(0);
+  /** Stars on their way to the engine: the library is asked again when the last ones are written, so an answer never puts old stars back. */
+  const rating = useRef(0);
   const themes = useThemes();
   const memories = useMemories(tick);
   const [memoryBusy, setMemoryBusy] = useState<string | null>(null);
@@ -92,8 +104,11 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
         }
         setStatus(s);
         const sig = `${s.counts.items}|${s.counts.pending}|${s.counts.pendingAi}|${s.counts.people}|${s.folders.length}|${s.scan.running}`;
-        if (sig !== lastCounts.current) {
+        // a library with photos on screen is not asked for again with every step of a scan (the first photos and the end are shown at once)
+        const soon = s.scan.running && lastCounts.current !== '' && !lastCounts.current.startsWith('0|') && Date.now() - lastRefresh.current < SCAN_REFRESH_MS;
+        if (sig !== lastCounts.current && !soon) {
           lastCounts.current = sig;
+          lastRefresh.current = Date.now();
           refresh();
         }
       }).catch(() => undefined);
@@ -129,12 +144,19 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
     const call = rpc<LibQueryReply>('library.query', { filter: request });
     void call.promise
       .then((r) => {
-        if (alive) {
-          setResult(r);
+        // stars on their way: this answer may have the old ones, and the library is asked again when they are written
+        if (alive && rating.current === 0) {
+          setResult((old) => (old ? { ...r, items: keepRows(old.items, r.items) } : r));
+          setAnswered(requestKey);
           setSelection((s) => pruneSelection(s, r.items.map((i) => i.id)));
         }
       })
-      .catch((e) => !isCancelled(e) && alive && toast.error(t('library.error.search'), { description: errorMessage(e) }));
+      .catch((e) => {
+        if (!isCancelled(e) && alive) {
+          setAnswered(requestKey);
+          toast.error(t('library.error.search'), { description: errorMessage(e) });
+        }
+      });
     return () => {
       alive = false;
       call.cancel();
@@ -142,7 +164,10 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestKey, tick]);
 
-  const items = result?.items ?? [];
+  const waiting = useSlow(answered !== requestKey);
+  const opening = useSlow(status === null);
+
+  const items = useMemo(() => result?.items ?? [], [result]);
   const order = useMemo(() => items.map((i) => i.id), [items]);
   const selectedSet = useMemo(() => new Set(selection.ids), [selection.ids]);
   const selectedRows = useMemo(() => items.filter((i) => selectedSet.has(i.id)), [items, selectedSet]);
@@ -183,12 +208,28 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
 
   const run = useCallback(async (method: Parameters<typeof rpc>[0], params: unknown, title: string): Promise<boolean> => {
     try {
-      await rpc(method, params).promise;
+      await runWorking({ title: t('library.working.saving') }, () => rpc(method, params).promise);
       refresh();
       return true;
     } catch (e) {
       toast.error(title, { description: errorMessage(e) });
       return false;
+    }
+  }, [refresh]);
+
+  /** The stars show at once; the engine writes them meanwhile. */
+  const rate = useCallback(async (ids: number[], stars: number): Promise<void> => {
+    setResult((r) => (r ? { ...r, items: withRating(r.items, ids, stars) } : r));
+    rating.current++;
+    try {
+      await rpc('library.rate', { ids, rating: stars }).promise;
+    } catch (e) {
+      toast.error(t('library.error.rate'), { description: errorMessage(e) });
+    } finally {
+      rating.current--;
+      if (rating.current === 0) {
+        refresh();
+      }
     }
   }, [refresh]);
 
@@ -213,7 +254,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
       return;
     }
     try {
-      const r = await rpc<{ takeout?: { detected: boolean; zips: number } }>('library.addFolder', { path }).promise;
+      const r = await runWorking({ title: t('library.working.addFolder'), detail: baseName(path) }, () => rpc<{ takeout?: { detected: boolean; zips: number } }>('library.addFolder', { path }).promise);
       refresh();
       const takeout = r.takeout;
       if (takeout?.detected) {
@@ -236,6 +277,8 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
     }
   }, [run]);
 
+  const onClickItem = useCallback((id: number, mods: { shift: boolean; toggle: boolean }) => setSelection((s) => clickSelect(s, order, id, mods)), [order]);
+
   const ids = selection.ids;
   const createFilm = useCallback(async () => {
     if (ids.length === 0) {
@@ -244,7 +287,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
     setCreating(true);
     try {
       const name = album?.name ?? t('library.selectionName', { date: f.date(Date.now(), 'long') });
-      const r = await rpc<{ folder: string; count: number; devices?: number; aligned?: boolean }>('library.stage', { ids, name }).promise;
+      const r = await runWorking({ title: t('start.working.photos') }, () => rpc<{ folder: string; count: number; devices?: number; aligned?: boolean }>('library.stage', { ids, name }).promise);
       if (r.aligned) {
         toast(t('devices.auto'), { description: t('devices.auto.hint') });
         devices.reload();
@@ -261,7 +304,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
     async (m: Memory) => {
       setMemoryBusy(m.key);
       try {
-        const r = await stageMemory(m.key);
+        const r = await runWorking({ title: t('start.working.photos') }, () => stageMemory(m.key));
         if (r.aligned) {
           toast(t('devices.auto'), { description: t('devices.auto.hint') });
         }
@@ -356,7 +399,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
             onHidePerson={(id) => void run('library.hidePerson', { id }, t('library.error.hidePerson'))}
           />
         ) : (
-          <div />
+          <SidebarPlaceholder shown={opening} />
         )}
 
         <main className="flex min-h-0 min-w-0 flex-col gap-3">
@@ -421,7 +464,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
 
               <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground" aria-live="polite">
                 <span className="tabular" data-testid="library-count">
-                  {result ? (selection.ids.length > 0 ? t('library.results.ofTotal', { selected: selection.ids.length, total: t('library.results', { count: result.total }) }) : t('library.results', { count: result.total })) : t('library.results.searching')}
+                  {result && !waiting ? (selection.ids.length > 0 ? t('library.results.ofTotal', { selected: selection.ids.length, total: t('library.results', { count: result.total }) }) : t('library.results', { count: result.total })) : t('library.results.searching')}
                   {album ? t('library.results.inAlbum', { name: album.name }) : ''}
                 </span>
                 {result && result.understood.length > 0 ? <span>{t('library.results.understood', { parts: result.understood.join(' · ') })}</span> : null}
@@ -445,14 +488,15 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
               </div>
 
               <div className="min-h-0 flex-1">
-                {result && items.length === 0 ? (
+                {result && !waiting && items.length === 0 ? (
                   <EmptyResults filtered={filterCount > 0} onClear={clearFilters} text={filter.text} />
                 ) : (
                   <PhotoGrid
                     items={items}
                     selected={selectedSet}
                     resetKey={requestKey.replace(/"sort":"[^"]*"/, '')}
-                    onClickItem={(id, mods) => setSelection((s) => clickSelect(s, order, id, mods))}
+                    loading={waiting}
+                    onClickItem={onClickItem}
                     onClear={() => setSelection(EMPTY_SELECTION)}
                     onSelectAll={() => setSelection({ ids: order, anchor: order[0] ?? null })}
                   />
@@ -470,7 +514,7 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
             album={album}
             creating={creating}
             onClear={() => setSelection(EMPTY_SELECTION)}
-            onRate={(rating) => void run('library.rate', { ids, rating }, t('library.error.rate'))}
+            onRate={(stars) => void rate(ids, stars)}
             onAddTags={(tags) => void run('library.tag', { ids, add: tags }, t('library.error.tag'))}
             onRemoveTag={(tag) => void run('library.tag', { ids, remove: [tag] }, t('library.error.untag'))}
             onNamePerson={(id, name) => void run('library.namePerson', { id, name }, t('library.error.saveName')).then((ok) => ok && toast(t('library.personNamed', { name }), { description: t('library.personNamed.hint') }))}
@@ -492,6 +536,15 @@ export function Library({ theme, toggleTheme, onBack, onImport, onNewFilm }: Pro
           }}
         />
       ) : null}
+    </div>
+  );
+}
+
+/** The left column while the library opens: nothing at first, and grey rows where its own will be once it takes long. */
+function SidebarPlaceholder({ shown }: { shown: boolean }): React.JSX.Element {
+  return (
+    <div className="space-y-2 pr-2" aria-hidden="true">
+      {shown ? Array.from({ length: 9 }, (_, i) => <Skeleton key={i} className={cn('h-9', i % 3 === 1 && 'mt-6 w-1/2')} />) : null}
     </div>
   );
 }

@@ -71,6 +71,10 @@ export function queueReducer(state: QueueState, action: QueueAction): QueueState
     case 'start':
       return patch(state, action.id, (j) => (j.state === 'pending' ? { ...j, state: 'running', progress: 0, startedAt: action.now, error: undefined } : j));
     case 'progress':
+      // a step nobody can see (the bar shows whole percents) changes nothing
+      if (!state.jobs.some((j) => j.id === action.id && j.state === 'running' && Math.min(1, action.fraction) - j.progress >= 0.002)) {
+        return state;
+      }
       return patch(state, action.id, (j) => (j.state === 'running' ? { ...j, progress: Math.max(j.progress, Math.min(1, Math.max(0, action.fraction))) } : j));
     case 'finish':
       return { ...patch(state, action.id, (j) => ({ ...j, state: 'done', progress: 1, output: action.output ?? j.output, seconds: action.seconds })), batch: { ...state.batch, ran: state.batch.ran + 1 } };

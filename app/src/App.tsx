@@ -22,6 +22,7 @@ import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import { flushEditor } from '@/lib/session';
 import { WorkingOverlay } from '@/components/WorkingOverlay';
+import { runWorking } from '@/lib/working';
 import { useTheme } from '@/lib/theme';
 import type { BlankProjectRequest, EditReply, Loaded, NewProjectRequest, PreviewReply, Project, ProjectReply } from '@/lib/types';
 import { Check } from '@/screens/Check';
@@ -194,7 +195,7 @@ export function App(): React.JSX.Element {
 
   /** Leaves the editor (if it is open) only once its last edits are on disk; when they cannot be saved, asks first. */
   const leaveEditor = useCallback(async (): Promise<boolean> => {
-    if (await flushEditor()) {
+    if (await runWorking({ title: t('misc.app.savingFilm') }, flushEditor)) {
       return true;
     }
     return new Promise<boolean>((resolve) => {

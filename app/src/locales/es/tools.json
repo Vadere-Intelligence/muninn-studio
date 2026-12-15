@@ -429,5 +429,6 @@
   "tools.backdrop.bloom": "Luces brillantes",
   "tools.backdrop.nothingFound": "No se ha encontrado un sujeto claro en esta foto.",
   "tools.backdrop.failed": "No se ha podido desenfocar el fondo. {message}",
-  "tools.backdrop.working": "Buscando al sujeto"
+  "tools.backdrop.working": "Buscando al sujeto",
+  "tools.clean.opening": "Abriendo el archivo…"
 }

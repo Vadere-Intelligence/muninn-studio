@@ -7,6 +7,8 @@ import { useThumb } from '@/components/library/bits';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
 import { markBusy } from '@/lib/busy';
 import { baseName } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -35,7 +37,7 @@ function DeviceIcon({ kind }: { kind: ImportDevice['kind'] }): React.JSX.Element
 
 function Sample({ path }: { path: string }): React.JSX.Element {
   const url = useThumb(path, 240);
-  return url ? <img src={url} alt="" draggable={false} className="pop-in size-full object-cover" /> : <span className="breathe block size-full bg-raised" />;
+  return url ? <img src={url} alt="" draggable={false} className="pop-in size-full object-cover" /> : <Skeleton className="size-full rounded-none" />;
 }
 
 /** «Importar de la cámara o el móvil»: what is plugged in, what is new on it, and one button to bring it over. */
@@ -47,6 +49,7 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
   const [working, setWorking] = useState<{ device: string; progress: ServerProgress | null } | null>(null);
   const [done, setDone] = useState<{ device: string; result: ImportResult } | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const busy = useRef(false);
   busy.current = working !== null || scanning;
   /** The copy in progress, so it can be cancelled (and is, when the screen is left). */
@@ -99,6 +102,7 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
         copying.current = null;
         markBusy('import', null);
         setWorking(null);
+        setStopping(false);
         void look();
       }
     }
@@ -115,6 +119,7 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
   );
 
   const cancelImport = useCallback(() => {
+    setStopping(true);
     copying.current?.cancel();
   }, []);
 
@@ -187,7 +192,7 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
         </div>
 
         {info === null && looking ? (
-          <div className="breathe h-40 rounded-2xl bg-raised" aria-label={t('start.import.lookingLabel')} />
+          <DevicePlaceholder />
         ) : devices.length === 0 ? (
           <NoDevices />
         ) : (
@@ -234,8 +239,9 @@ export function Import({ theme, toggleTheme, onBack, onOpenLibrary, onNewFilm }:
                       <Progress label={t('start.import.progressLabel')} value={p && p.total > 0 ? p.done / p.total : 0.03} />
                       <div className="flex items-center justify-between gap-3">
                         <p className="min-w-0 truncate text-sm text-muted-foreground tabular">{p && p.total > 0 ? `${t('start.import.progress', { done: p.done, total: p.total })}${p.current ? ` · ${p.current}` : ''}` : t('start.import.preparing')}</p>
-                        <Button variant="outline" onClick={cancelImport}>
-                          {t('start.import.cancel')}
+                        <Button variant="outline" disabled={stopping} onClick={cancelImport}>
+                          {stopping ? <Spinner /> : null}
+                          {stopping ? t('misc.working.cancelling') : t('start.import.cancel')}
                         </Button>
                       </div>
                     </div>
@@ -281,6 +287,28 @@ function Finished({ result, onOpenLibrary, onNewFilm }: { result: ImportResult; 
   );
 }
 
+/** The card of a device while the plugged-in ones are looked for: its icon, name, button and row of pictures in grey. */
+function DevicePlaceholder(): React.JSX.Element {
+  const { t } = useT();
+  return (
+    <div role="status" aria-busy="true" aria-label={t('start.import.lookingLabel')} className="rounded-2xl border border-border bg-surface p-5">
+      <div className="flex items-center gap-4">
+        <Skeleton className="size-14 shrink-0 rounded-2xl" />
+        <div className="flex-1 space-y-2">
+          <Skeleton className="h-6 w-48" />
+          <Skeleton className="h-4 w-72 max-w-full" />
+        </div>
+        <Skeleton className="h-12 w-40" />
+      </div>
+      <div className="mt-4 flex gap-2 overflow-hidden">
+        {Array.from({ length: 8 }, (_, i) => (
+          <Skeleton key={i} className="size-[88px] shrink-0" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function NoDevices(): React.JSX.Element {
   const { t } = useT();
   return (
@@ -304,7 +332,15 @@ function NoDevices(): React.JSX.Element {
 function ScannerCard({ info, busy, onScan }: { info: ScannersReply | null; busy: boolean; onScan: () => void }): React.JSX.Element | null {
   const { t } = useT();
   if (!info) {
-    return <div className="breathe h-24 rounded-2xl bg-raised" aria-label={t('start.import.scanner.lookingLabel')} />;
+    return (
+      <div role="status" aria-busy="true" aria-label={t('start.import.scanner.lookingLabel')} className="flex items-center gap-4 rounded-2xl border border-border bg-surface p-5">
+        <Skeleton className="size-14 shrink-0 rounded-2xl" />
+        <div className="flex-1 space-y-2">
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      </div>
+    );
   }
   const supported = info.supported;
   const device = info.devices[0];
@@ -325,6 +361,7 @@ function ScannerCard({ info, busy, onScan }: { info: ScannersReply | null; busy:
       </div>
       {supported && device ? (
         <Button variant="outline" size="lg" onClick={onScan} disabled={busy}>
+          {busy ? <Spinner /> : null}
           {busy ? t('start.import.scanner.scanning') : t('start.import.scanner.scan')}
         </Button>
       ) : null}

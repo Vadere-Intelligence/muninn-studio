@@ -1,10 +1,12 @@
-import { AlertTriangle, Clock, Loader2, Minus, Plus, Smartphone, Undo2 } from 'lucide-react';
+import { AlertTriangle, Clock, Minus, Plus, Smartphone, Undo2 } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useThumb } from '@/components/library/bits';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
 import {
   alignDevices,
   applyClocks,
@@ -26,6 +28,7 @@ import {
 import { errorMessage, isCancelled, type CallHandle } from '@/lib/rpc';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { runWorking } from '@/lib/working';
 
 const HOUR = 3600;
 const MINUTE = 60;
@@ -43,7 +46,7 @@ interface Props {
 
 function Thumb({ path, className, alt = '' }: { path: string | null; className?: string; alt?: string }): React.JSX.Element {
   const url = useThumb(path, 240);
-  return url ? <img src={url} alt={alt} draggable={false} className={cn('pop-in size-full object-cover', className)} /> : <span className="breathe block size-full bg-raised" />;
+  return url ? <img src={url} alt={alt} draggable={false} className={cn('pop-in size-full object-cover', className)} /> : <Skeleton className="size-full rounded-none" />;
 }
 
 /** One side of a pair of matching photos (or a member of a same-moment group): the picture, and when and by whom it was taken. */
@@ -340,7 +343,7 @@ export function DevicesDialog({ open, onOpenChange, scope, summaries, onChanged 
     setSaving(true);
     try {
       const inputs = clockInputs(reply.devices.map((alignment) => ({ alignment, offsetSeconds: offsets[alignment.key] ?? 0 })), referenceKey);
-      await applyClocks(scope, inputs);
+      await runWorking({ title: t('library.working.saving') }, () => applyClocks(scope, inputs));
       toast(t('devices.saved'), { description: t('devices.saved.hint', { count: reply.devices.length }) });
       onChanged();
       onOpenChange(false);
@@ -354,7 +357,7 @@ export function DevicesDialog({ open, onOpenChange, scope, summaries, onChanged 
   const clear = async (): Promise<void> => {
     setSaving(true);
     try {
-      await resetClocks(devices.map((d) => d.key));
+      await runWorking({ title: t('library.working.saving') }, () => resetClocks(devices.map((d) => d.key)));
       toast(t('devices.cleared'));
       onChanged();
       onOpenChange(false);
@@ -380,7 +383,7 @@ export function DevicesDialog({ open, onOpenChange, scope, summaries, onChanged 
         <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-2" data-testid="devices-body">
           {phase === 'loading' ? (
             <div className="flex items-center gap-3 py-10 text-muted-foreground" role="status">
-              <Loader2 className="size-5 animate-spin" />
+              <Spinner className="size-5" />
               {t('devices.searching')}
             </div>
           ) : null}

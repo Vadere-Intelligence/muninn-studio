@@ -1,10 +1,11 @@
-import { CheckCircle2, Circle, Disc3, FolderOpen, ListPlus, Loader2, Printer, RefreshCw, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, Circle, Disc3, FolderOpen, ListPlus, Printer, RefreshCw, TriangleAlert } from 'lucide-react';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Segmented } from '@/components/ui/segmented';
+import { Spinner } from '@/components/ui/spinner';
 import { PowerOption } from '@/components/PowerOption';
 import { gigabytes, mediaProblem, type DiscImageKind, type Drive } from '@/lib/burn';
 import { timeText } from '@/lib/estimate';
@@ -16,6 +17,7 @@ import { baseName } from '@/lib/format';
 import { friendlyError } from '@/lib/errors';
 import { errorMessage, isCancelled, rpc } from '@/lib/rpc';
 import type { Progress as ProgressEvent } from '@/lib/types';
+import { useSlow } from '@/lib/slow';
 import { cn } from '@/lib/utils';
 
 interface Devices {
@@ -42,6 +44,9 @@ export function BurnPanel({ iso, kind, format, onClose, onBack, setBusy, onDone,
   const jobs = useJobs();
   const [devices, setDevices] = useState<Devices | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  /** The person asked to look again (the look every four seconds says nothing). */
+  const [looking, setLooking] = useState(false);
+  const slowLook = useSlow(looking);
   const [selected, setSelected] = useState<string | null>(null);
   const [speed, setSpeed] = useState<SpeedChoice>('0');
   const [isoBytes, setIsoBytes] = useState<number | null>(null);
@@ -50,7 +55,7 @@ export function BurnPanel({ iso, kind, format, onClose, onBack, setBusy, onDone,
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
 
   const refresh = useCallback(() => {
-    rpc<Devices>('burn.devices', {})
+    return rpc<Devices>('burn.devices', {})
       .promise.then((d) => {
         setDevices(d);
         setFailed(null);
@@ -59,9 +64,13 @@ export function BurnPanel({ iso, kind, format, onClose, onBack, setBusy, onDone,
       .catch((e: unknown) => setFailed(errorMessage(e)));
   }, []);
   useEffect(() => {
-    refresh();
+    void refresh();
     // A disc put in or taken out changes what is possible: look again every few seconds while the choice is open.
-    const timer = window.setInterval(() => phase.name === 'config' && refresh(), 4000);
+    const timer = window.setInterval(() => {
+      if (phase.name === 'config') {
+        void refresh();
+      }
+    }, 4000);
     return () => window.clearInterval(timer);
   }, [refresh, phase.name]);
   useEffect(() => {
@@ -226,8 +235,8 @@ export function BurnPanel({ iso, kind, format, onClose, onBack, setBusy, onDone,
 
       {failed ? <p className="text-sm text-destructive">{t('export.burn.drivesFailed', { message: failed })}</p> : null}
       {devices === null && !failed ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" /> {t('export.burn.searching')}
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner /> {t('export.burn.searching')}
         </p>
       ) : null}
 
@@ -276,8 +285,15 @@ export function BurnPanel({ iso, kind, format, onClose, onBack, setBusy, onDone,
               );
             })}
           </ul>
-          <Button variant="ghost" onClick={refresh}>
-            <RefreshCw /> {t('export.burn.lookAgain')}
+          <Button
+            variant="ghost"
+            disabled={slowLook}
+            onClick={() => {
+              setLooking(true);
+              void refresh().finally(() => setLooking(false));
+            }}
+          >
+            {slowLook ? <Spinner /> : <RefreshCw />} {t('export.burn.lookAgain')}
           </Button>
         </div>
       ) : null}
