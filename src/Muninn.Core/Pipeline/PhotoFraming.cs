@@ -15,8 +15,8 @@ public sealed record PhotoFraming(double Scale, Rect Region)
     private const int EdgeSamples = 12;
     private const int Moments = 48;
 
-    /// <summary>Same maths as the renderer (cover or contain, camera window, crop, turn, straighten, perspective), for a photo of <paramref name="width"/> x <paramref name="height"/>.</summary>
-    public static PhotoFraming Of(Clip clip, OutputSettings output, int width, int height, int frames, double fps)
+    /// <summary>Same maths as the renderer (cover or contain, camera window, crop, turn, straighten, perspective), for a photo of <paramref name="width"/> x <paramref name="height"/>; between two frames of the scene (both included), or all of it.</summary>
+    public static PhotoFraming Of(Clip clip, OutputSettings output, int width, int height, int frames, double fps, int from = 0, int? to = null)
     {
         if (clip.Pair is not null || clip.Id.EndsWith("#pair", StringComparison.Ordinal))
         {
@@ -57,7 +57,8 @@ public sealed record PhotoFraming(double Scale, Rect Region)
         var tightest = 1.0;
         for (var m = 0; m <= Moments; m++)
         {
-            var at = (int)Math.Round((double)m / Moments * Math.Max(0, frames - 1));
+            var last = Math.Min(to ?? int.MaxValue, Math.Max(0, frames - 1));
+            var at = from + (int)Math.Round((double)m / Moments * Math.Max(0, last - from));
             var q = camera is { } kb ? TimelineResolver.KenBurnsAt(kb, at, frames, fps) : new Rect(0, 0, 1, 1);
             tightest = Math.Min(tightest, Math.Min(q.W, q.H));
             for (var i = 0; i <= EdgeSamples; i++)
@@ -113,6 +114,14 @@ public static class PhotoScenes
     /// <summary>Most pixels of a sharp part: about 260 MB on the graphics card.</summary>
     internal const long MaxPartPixels = 48_000_000;
 
+    /// <summary>Most pixels of parts in memory while they are made.</summary>
+    private const long PartsAtOnce = 60_000_000;
+
+    /// <summary>A stretch of the scene whose part would have more than this many times the pixels of a frame is cut in two, each with a part of its own.</summary>
+    private const double MaxFrames = 2.5;
+
+    private const int ShortestStretch = 10;
+
     public sealed record Pictures(NormalizedAsset Asset, PhotoDetail? Detail);
 
     /// <summary>Scenes that bend or repeat the photo in ways the framing cannot tell keep the whole of it at the usual size.</summary>
@@ -155,35 +164,102 @@ public static class PhotoScenes
             return new Pictures(asset, null);
         }
 
-        return new Pictures(asset, await PartAsync(clip, output, framing.Region, w, h, Math.Min(1, (double)wanted / full), have, filmId, cacheDir, log, ct).ConfigureAwait(false));
+        return new Pictures(asset, await PartsAsync(clip, output, w, h, have, frames, fps, filmId, cacheDir, log, ct).ConfigureAwait(false));
     }
 
-    private static async Task<PhotoDetail?> PartAsync(Clip clip, OutputSettings output, Rect seen, int w, int h, double scale, int have, string filmId, string cacheDir, Action<string> log, CancellationToken ct)
+    /// <summary>A stretch of the scene and the part of the photo it is drawn from; no part when the whole photo is enough.</summary>
+    internal sealed record Stretch(int From, PixelRect Area, int Width, int Height, double Lost)
     {
-        // a little more than what is seen: the filters of the shader look around each pixel
-        var margin = (int)Math.Ceiling(24 / scale);
-        var area = FullPhoto.AreaOf(seen, w, h).Grow(margin, w, h);
-        scale = Math.Min(scale, Math.Min((double)MaxPartSide / Math.Max(area.W, area.H), Math.Sqrt((double)MaxPartPixels / ((long)area.W * area.H))));
-        if (scale * Math.Max(w, h) <= have * 1.05)
+        public bool Enough => Width == 0;
+    }
+
+    /// <summary>
+    /// Cuts the scene where the camera has moved so much that one picture cannot be both sharp enough for the closest moment and small: a camera that goes from the whole
+    /// photo to a corner gets a few parts, each with the pixels its own stretch shows.
+    /// </summary>
+    internal static List<Stretch> Stretches(Clip clip, OutputSettings output, int w, int h, int have, int frames, double fps)
+    {
+        var result = new List<Stretch>();
+        Cut(0, Math.Max(0, frames - 1));
+        // neighbours that need nothing are one
+        return result.Where((s, i) => i == 0 || !(s.Enough && result[i - 1].Enough)).ToList();
+
+        void Cut(int from, int to)
+        {
+            var framing = PhotoFraming.Of(clip, output, w, h, frames, fps, from, to);
+            var wanted = Math.Min(1, framing.Scale * Density);
+            if (wanted * Math.Max(w, h) <= have * 1.05)
+            {
+                result.Add(new Stretch(from, default, 0, 0, 1));
+                return;
+            }
+
+            // a little more than what is seen: the filters of the shader look around each pixel
+            var area = FullPhoto.AreaOf(framing.Region, w, h).Grow((int)Math.Ceiling(24 / wanted), w, h);
+            var pixels = area.W * wanted * area.H * wanted;
+            // the still of a motion photo counts its frames from where its clip ends: it keeps one part
+            if (pixels > MaxFrames * output.Width * output.Height && to - from >= 2 * ShortestStretch && clip.KenBurns is not null && clip.Motion is null)
+            {
+                var middle = (from + to) / 2;
+                Cut(from, middle);
+                Cut(middle + 1, to);
+                return;
+            }
+
+            var scale = Math.Min(wanted, Math.Min((double)MaxPartSide / Math.Max(area.W, area.H), Math.Sqrt((double)MaxPartPixels / ((long)area.W * area.H))));
+            result.Add(scale * Math.Max(w, h) <= have * 1.05
+                ? new Stretch(from, default, 0, 0, have / (wanted * Math.Max(w, h)))
+                : new Stretch(from, area, Math.Max(1, (int)Math.Round(area.W * scale)), Math.Max(1, (int)Math.Round(area.H * scale)), scale / wanted));
+        }
+    }
+
+    private static async Task<PhotoDetail?> PartsAsync(Clip clip, OutputSettings output, int w, int h, int have, int frames, double fps, string filmId, string cacheDir, Action<string> log, CancellationToken ct)
+    {
+        var stretches = Stretches(clip, output, w, h, have, frames, fps);
+        if (stretches.All(s => s.Enough))
         {
             return null;
         }
 
-        var (pw, ph) = (Math.Max(1, (int)Math.Round(area.W * scale)), Math.Max(1, (int)Math.Round(area.H * scale)));
-        var region = new Rect((double)area.X / w, (double)area.Y / h, (double)area.W / w, (double)area.H / h);
-        var key = PhotoNormalizer.CacheKey(clip.Source, string.Create(CultureInfo.InvariantCulture, $"{Version}|{area.X},{area.Y},{area.W},{area.H}|{pw}x{ph}|{(PhotoPipeline.Changes(clip) ? Path.GetFileName(PhotoPipeline.PreviewMarkerPath(clip, output, cacheDir)) : "plain")}"));
-        var file = Path.Combine(cacheDir, "photos-detail", key + ".png");
-        if (File.Exists(file))
+        var look = PhotoPipeline.Changes(clip) ? Path.GetFileName(PhotoPipeline.PreviewMarkerPath(clip, output, cacheDir)) : "plain";
+        var files = stretches.Select(s => s.Enough ? "" : Path.Combine(cacheDir, "photos-detail", PhotoNormalizer.CacheKey(clip.Source, string.Create(CultureInfo.InvariantCulture, $"{Version}|{s.Area.X},{s.Area.Y},{s.Area.W},{s.Area.H}|{s.Width}x{s.Height}|{look}")) + ".png")).ToList();
+        foreach (var file in files.Where(File.Exists))
         {
             Processing.CacheFile.Touch(file);
         }
-        else
+
+        var missing = Enumerable.Range(0, files.Count).Where(i => files[i].Length > 0 && !File.Exists(files[i])).ToList();
+        if (missing.Count > 0)
         {
-            log($"[{filmId}] {Path.GetFileName(clip.Source)}: {area.W}x{area.H} of its {w}x{h} pixels, for the part the camera enlarges");
-            var part = await FullPhoto.RegionAsync(clip, output, region, pw, ph, cacheDir, log, ct).ConfigureAwait(false);
-            await Task.Run(() => PhotoStream.SavePng(part.Pixels, file), ct).ConfigureAwait(false);
+            log($"[{filmId}] {Path.GetFileName(clip.Source)} ({w}x{h}): {missing.Count} part(s) at up to its own size, for what the camera enlarges");
+            await FullPhoto.RegionsAsync(
+                clip,
+                output,
+                missing.Select(i => (stretches[i].Area, stretches[i].Width, stretches[i].Height)).ToList(),
+                PartsAtOnce,
+                cacheDir,
+                log,
+                (i, pixels) => PhotoStream.SavePng(pixels, files[missing[i]], packed: false),
+                ct).ConfigureAwait(false);
         }
 
-        return new PhotoDetail { Asset = file, Width = pw, Height = ph, Region = region, PhotoWidth = w, PhotoHeight = h };
+        PhotoDetail? next = null;
+        for (var i = stretches.Count - 1; i >= 0; i--)
+        {
+            var s = stretches[i];
+            next = new PhotoDetail
+            {
+                Asset = files[i],
+                Width = s.Width,
+                Height = s.Height,
+                Region = s.Enough ? new Rect(0, 0, 1, 1) : new Rect((double)s.Area.X / w, (double)s.Area.Y / h, (double)s.Area.W / w, (double)s.Area.H / h),
+                PhotoWidth = w,
+                PhotoHeight = h,
+                FromFrame = s.From,
+                Next = next,
+            };
+        }
+
+        return next;
     }
 }

@@ -363,7 +363,14 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   }, []);
   const drawnPart = useRef<PhotoView | null>(null);
   const photoParts = useRef<PhotoZoom | null>(null);
-  photoParts.current ??= new PhotoZoom(setSharpening);
+  useLayoutEffect(() => {
+    const parts = new PhotoZoom(setSharpening);
+    photoParts.current = parts;
+    return () => {
+      parts.dispose();
+      photoParts.current = null;
+    };
+  }, []);
   const freeze = useRef(new PreviewFreeze());
   const [frozen, setFrozen] = useState(false);
   const lastTick = useRef(0);
@@ -1534,13 +1541,6 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   useEffect(() => {
     photoParts.current?.setScene(photoEdit && alone && detail?.files ? { plan: shownPlan, clipId: photoEdit, frame: photoFrame, hold: held, files: detail.files } : null);
   }, [photoEdit, alone, shownPlan, photoFrame, held, detail]);
-  useEffect(() => {
-    const parts = photoParts.current;
-    return () => {
-      parts?.dispose();
-      photoParts.current = null;
-    };
-  }, []);
   // Asked once per edit, after the server fitted it (a new `version`), and again when the photos it processes are ready (also a new version).
   const detailKey = detailRequestKey(photoEdit, !!photoClip, detailTarget, version);
   useEffect(() => {

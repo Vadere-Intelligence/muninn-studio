@@ -93,6 +93,40 @@ public static class FullPhoto
     }
 
     /// <summary>
+    /// Several parts of the finished photo, each at a size of its own, in as few passes over the file as their pixels allow (<paramref name="most"/> in memory at once).
+    /// <paramref name="done"/> gets each part, by its place in the list.
+    /// </summary>
+    public static async Task RegionsAsync(Clip clip, OutputSettings output, IReadOnlyList<(PixelRect Area, int Width, int Height)> parts, long most, string cacheDir, Action<string> log, Action<int, PhotoPixels> done, CancellationToken ct)
+    {
+        var photo = await PrepareAsync(clip, output, cacheDir, log, null, ct).ConfigureAwait(false);
+        await Task.Run(
+            () =>
+            {
+                for (var from = 0; from < parts.Count;)
+                {
+                    var to = from;
+                    long pixels = 0;
+                    while (to < parts.Count && (to == from || pixels + ((long)parts[to].Width * parts[to].Height) <= most))
+                    {
+                        pixels += (long)parts[to].Width * parts[to].Height;
+                        to++;
+                    }
+
+                    var sinks = parts.Skip(from).Take(to - from).Select(p => new PartSink(p.Area, photo.Width, photo.Height, p.Width, p.Height)).ToList();
+                    PhotoStream.Run(photo.Path, sinks, photo.Edit?.Pass(), 0, ct);
+                    for (var i = 0; i < sinks.Count; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        done(from + i, sinks[i].Result());
+                    }
+
+                    from = to;
+                }
+            },
+            ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// The places the look of a clip changed in the photo itself, finished and at the photo's own size, for an editor that already has the photo: removals, spots and what the
     /// portrait and the faces changed. A step that changes the whole photo (colour, style) gives all of it: ask for parts with <see cref="RegionAsync"/> instead.
     /// </summary>

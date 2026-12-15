@@ -55,13 +55,29 @@ export function photoSize(clip: PlanClip, texture: { width: number; height: numb
   return clip.detail ? { width: clip.detail.photoWidth, height: clip.detail.photoHeight } : { width: texture.width, height: texture.height };
 }
 
-/** The sharp part of a scene's photo as a clip of its own (textures are loaded, cached and freed by clip). */
-export function detailClip(clip: PlanClip): PlanClip {
-  const d = clip.detail as PhotoDetail;
-  return { id: clip.id + DETAIL_SUFFIX, kind: 'photo', asset: d.asset, assetWidth: d.width, assetHeight: d.height, startFrame: clip.startFrame, frames: clip.frames, fit: 'cover' };
+/** The sharp parts of a scene, in the order they are shown. */
+export function detailParts(clip: PlanClip): PhotoDetail[] {
+  const parts: PhotoDetail[] = [];
+  for (let d = clip.detail; d; d = d.next) {
+    parts.push(d);
+  }
+  return parts;
 }
 
-/** The same as a list (empty when the scene has none), for prefetching and freeing it with the scene. */
+/** Which of its sharp parts a scene shows at a frame of its own; -1 while the whole photo is enough. */
+export function detailIndexAt(clip: PlanClip, localFrame: number): number {
+  const parts = detailParts(clip);
+  const index = parts.findLastIndex((d) => (d.fromFrame ?? 0) <= localFrame);
+  return parts[index]?.asset ? index : -1;
+}
+
+/** A sharp part of a scene's photo as a clip of its own (textures are loaded, cached and freed by clip). */
+export function detailClip(clip: PlanClip, index = 0): PlanClip {
+  const d = detailParts(clip)[index] as PhotoDetail;
+  return { id: clip.id + DETAIL_SUFFIX + (index > 0 ? String(index) : ''), kind: 'photo', asset: d.asset, assetWidth: d.width, assetHeight: d.height, startFrame: clip.startFrame, frames: clip.frames, fit: 'cover' };
+}
+
+/** All of them (none when the photo of the scene has all the pixels it needs), for freeing them with the scene. */
 export function detailClips(clip: PlanClip): PlanClip[] {
-  return clip.detail ? [detailClip(clip)] : [];
+  return detailParts(clip).flatMap((d, i) => (d.asset ? [detailClip(clip, i)] : []));
 }

@@ -74,6 +74,7 @@ export interface PlanClip {
 
 /** A part of the photo of a scene with more pixels than `asset`, which is the same photo, whole and reduced. Everything placed on the photo keeps counting on the whole of it. */
 export interface PhotoDetail {
+  /** Empty: the whole photo is enough from `fromFrame` on. */
   asset: string;
   width: number;
   height: number;
@@ -82,6 +83,9 @@ export interface PhotoDetail {
   /** Size of the whole photo the picture is computed for, in pixels (at least that of `asset`). */
   photoWidth: number;
   photoHeight: number;
+  /** First frame of the scene this part is for (absent: 0), and the part that takes over from its own first frame. A camera that closes in needs several, each sharper and smaller. */
+  fromFrame?: number;
+  next?: PhotoDetail | null;
 }
 
 /** The baked layers of a 3D photo (see `depth3d.ts`): depth image R = depth (near is bright), G = depth of the background layer, B = foreground opacity; background image RGBA. */

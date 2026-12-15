@@ -112,6 +112,7 @@ public sealed record PlanClip
 /// </summary>
 public sealed record PhotoDetail
 {
+    /// <summary>The picture; empty when the whole photo is enough from <see cref="FromFrame"/> on.</summary>
     public required string Asset { get; init; }
     public required int Width { get; init; }
     public required int Height { get; init; }
@@ -122,6 +123,12 @@ public sealed record PhotoDetail
     /// <summary>Size of the whole photo the picture is computed for, in pixels.</summary>
     public required int PhotoWidth { get; init; }
     public required int PhotoHeight { get; init; }
+
+    /// <summary>First frame of the scene this part is for. A camera that goes from the whole photo to a corner of it needs several parts, each sharper and smaller than the one before.</summary>
+    public int FromFrame { get; init; }
+
+    /// <summary>The next part, from its own <see cref="FromFrame"/> on (null: this one lasts to the end of the scene).</summary>
+    public PhotoDetail? Next { get; init; }
 }
 
 /// <summary>

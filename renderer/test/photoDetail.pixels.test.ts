@@ -4,6 +4,8 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { PhotoDetail, PlanClip } from '../src/plan.js';
+import { detailClips, detailIndexAt } from '../src/photoSource.js';
 import { layerFs } from '../src/renderer.js';
 import { exporterReady, renderFrames, workDir, writePng } from './exporterFrames.js';
 
@@ -48,8 +50,8 @@ const camera = { from: { x: 0.15, y: 0.15, w: 0.4, h: 0.4 }, to: { x: 0.25, y: 0
 const CASES: Record<string, Record<string, unknown>> = {
   plain: {},
   far: { look: { clarity: 0.6, glow: 0.4, dehaze: 0.3, vignette: 0.4, sharpen: 0.4, denoise: 0.2 } },
-  backdrop: { fit: 'contain-blur' },
-  turned: { look: { rotate: 90, straighten: 3, crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } }, kenBurns: { from: { x: 0.3, y: 0.3, w: 0.35, h: 0.35 }, to: { x: 0.35, y: 0.35, w: 0.3, h: 0.3 }, easing: 'linear' } },
+  backdrop: { fit: 'contain-blur', kenBurns: { from: { x: 0.25, y: 0.2, w: 0.3, h: 0.3 }, to: { x: 0.3, y: 0.25, w: 0.2, h: 0.2 }, easing: 'linear' } },
+  turned: { look: { rotate: 90, straighten: 3, crop: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 } }, kenBurns: { from: { x: 0.52, y: 0, w: 0.3, h: 0.3 }, to: { x: 0.57, y: 0.03, w: 0.2, h: 0.2 }, easing: 'linear' } },
 };
 const KINDS = ['whole', 'detail', 'reduced'] as const;
 const FRAMES = [0, 19, 39];
@@ -115,4 +117,15 @@ describe('the sharp part of a big photo', () => {
       expect(difference(whole[last] as Uint8Array, soft[last] as Uint8Array)).toBeGreaterThan(10);
     });
   }
+});
+
+describe('the parts of a camera that closes in', () => {
+  const part = (asset: string, fromFrame: number, next: PhotoDetail | null): PhotoDetail => ({ asset, width: 10, height: 10, region: { x: 0, y: 0, w: 1, h: 1 }, photoWidth: 100, photoHeight: 100, fromFrame, next });
+  const scene = { id: 'c', detail: part('', 0, part('a.png', 20, part('b.png', 50, null))) } as unknown as PlanClip;
+
+  it('are shown one after the other, and none while the whole photo is enough', () => {
+    expect([0, 19, 20, 49, 50, 99].map((f) => detailIndexAt(scene, f))).toEqual([-1, -1, 1, 1, 2, 2]);
+    expect(detailClips(scene).map((c) => [c.id, c.asset])).toEqual([['c#detail1', 'a.png'], ['c#detail2', 'b.png']]);
+    expect(detailClips({ id: 'x' } as unknown as PlanClip)).toEqual([]);
+  });
 });

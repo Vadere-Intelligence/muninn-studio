@@ -1,4 +1,4 @@
-import type { FrameState, PlanClip, PlanOverlay, RenderPlan } from './plan.js';
+import type { FrameState, PhotoDetail, PlanClip, PlanOverlay, Rect, RenderPlan } from './plan.js';
 import { ensureFontFaces, ensureTextFonts, ensureFontsFor } from './fonts.js';
 import { drawTexts, FALLBACK_FONTS, textLayerKey } from './text.js';
 import { drawMapFrame, PALETTES } from './map/mapDraw.js';
@@ -20,7 +20,7 @@ import { brushMaskSize, maskLayer, developIsNeutral } from './develop.js';
 import { facesAt, FACE_GLSL, MAX_FACES, reframeCenterAt, styleCode } from './faceBlur.js';
 import { BACKDROP_GLSL, backdropMap } from './backdrop.js';
 import { geometryFit } from './geometry.js';
-import { DETAIL_SUFFIX, detailClip, detailClips, photoSize, photoSourceGlsl } from './photoSource.js';
+import { DETAIL_SUFFIX, detailClip, detailClips, detailIndexAt, detailParts, photoSize, photoSourceGlsl } from './photoSource.js';
 import { VIEW_VERTEX_SHADER, type LiveDetail, type PhotoView } from './photoView.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, type Look, type PlanLut, type ResolvedLook } from './look.js';
 import { WeightedLru } from './lru.js';
@@ -868,8 +868,8 @@ export class FrameRenderer {
     this.bindLut(lutTex ?? this.emptyLut);
     gl.uniform1i(this.loc(layerProgram, 'uSrc'), 0);
     if (twoTextures) {
-      const at = live?.part?.region ?? (detail ? clip.detail?.region : null) ?? NOWHERE;
-      this.bindTexture(DETAIL_UNIT, detail?.tex ?? this.emptyTexture);
+      const at = detail?.region ?? NOWHERE;
+      this.bindTexture(DETAIL_UNIT, detail?.texture.tex ?? this.emptyTexture);
       gl.uniform1i(this.loc(layerProgram, 'uDetail'), DETAIL_UNIT);
       gl.uniform4f(this.loc(layerProgram, 'uRegion'), at.x, at.y, at.w, at.h);
     }
@@ -2236,7 +2236,7 @@ export class FrameRenderer {
       }
     }
     const upcoming = this.plan.clips.filter((c) => c.startFrame > state.frame && c.startFrame <= horizon);
-    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c), ...depth3dClips(c), ...detailClips(c)]));
+    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c), ...depth3dClips(c), ...detailClips({ ...c, detail: c.detail ? { ...c.detail, next: null } : null })]));
   }
 
   /** Live preview: frees the textures of every clip whose id is not in `keep` (after a seek, clips far from the playhead). */
@@ -2477,17 +2477,37 @@ export class FrameRenderer {
   }
 
   /** The sharp part of a scene's photo, or null when it has none (or it cannot be read: the scene is then drawn from the reduced photo alone). */
-  private async detailTexture(clip: PlanClip, localFrame: number, media: MediaProvider): Promise<ClipTexture | null> {
+  private async detailTexture(clip: PlanClip, localFrame: number, media: MediaProvider): Promise<{ texture: ClipTexture; region: Rect } | null> {
     const live = this.liveDetail(clip);
     if (live) {
-      return live.part ? { tex: live.part.tex, width: live.part.width, height: live.part.height, video: false } : null;
+      return live.part ? { texture: { tex: live.part.tex, width: live.part.width, height: live.part.height, video: false }, region: live.part.region } : null;
     }
     if (!clip.detail || clip.kind !== 'photo' || clip.planet || clip.depth3d) {
       return null;
     }
-    const pseudo = detailClip(clip);
+    const parts = detailParts(clip);
+    const index = detailIndexAt(clip, localFrame);
+    // the part that follows is read while this one is shown, and the ones before are not needed any more
+    parts.forEach((part, i) => {
+      const from = part.fromFrame ?? 0;
+      if (part.asset && from > localFrame && from - localFrame <= (2 * this.plan.fps.num) / this.plan.fps.den) {
+        media.prefetch?.([detailClip(clip, i)]);
+      }
+      const past = i < index ? this.clipTextures.get(detailClip(clip, i).id) : undefined;
+      if (past) {
+        const gone = detailClip(clip, i);
+        this.dropTexture(past.tex);
+        this.clipTextures.delete(gone.id);
+        this.textureLru.remove(gone.id);
+        media.release(gone);
+      }
+    });
+    if (index < 0) {
+      return null;
+    }
+    const pseudo = detailClip(clip, index);
     try {
-      return await this.textureFor(pseudo, localFrame, media);
+      return { texture: await this.textureFor(pseudo, localFrame, media), region: (parts[index] as PhotoDetail).region };
     } catch (e) {
       this.alive();
       this.warnOnce(pseudo.id, e);
