@@ -8,6 +8,7 @@
     <AssemblyName>muninn-server</AssemblyName>
     <RootNamespace>Muninn.Server</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

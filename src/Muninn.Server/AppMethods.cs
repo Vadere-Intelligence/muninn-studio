@@ -171,6 +171,7 @@ public sealed partial class AppMethods
         rpc.Register("project.retime", Retime);
         rpc.Register("preview.prepare", PreparePreview);
         rpc.Register("preview.detail", PrepareDetail);
+        RegisterPhotoTiles(rpc);
         rpc.Register("preview.audio", WaitPreviewAudio);
         rpc.Register("preview.photos", WaitPreviewPhotos);
         rpc.Register("media.list", ListMedia);
@@ -548,7 +549,7 @@ public sealed partial class AppMethods
     /// <summary>
     /// The big photo editor: one photo alone, at the size it is looked at (the preview of the whole film is 960 pixels wide, with photos reduced to
     /// 1280). A film of just that scene (no titles, texts, stickers, intro or sound) with only its picture made at that size; the other scenes and the
-    /// videos keep their proxies. <c>{ plan }</c>.
+    /// videos keep their proxies. <c>{ plan, photos }</c>: <c>photos</c> has the full-size file behind each picture, for <c>photo.tiles</c>.
     /// </summary>
     private async Task<object?> PrepareDetail(RpcContext ctx)
     {
@@ -559,7 +560,7 @@ public sealed partial class AppMethods
         var alone = DetailFilm(film, clip);
         var width = Math.Clamp(p.Width, 320, MaxDetailWidth);
         var result = await PreviewBuilder.BuildAsync(alone, p.Project.Output, width, _cacheDir, null, ctx.Cancellation, deferAudio: true).ConfigureAwait(false);
-        return new { plan = result.Plan };
+        return new { plan = result.Plan, photos = DetailPhotos(alone.Tracks.Visual[0], p.Project.Output) };
     }
 
     /// <summary>A film of one scene as the big photo editor shows it: the photo with its look, crop, camera and companion, and nothing around it.</summary>
