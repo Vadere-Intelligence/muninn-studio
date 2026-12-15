@@ -252,7 +252,8 @@ export class Muninn {
 
   /**
    * Leaves the premiere of a film that was just made, if it is showing. While it plays the button is «Saltar»; its end screen has «Retocarla antes» instead, and
-   * the film can end between looking for a button and pressing it: press whichever is there until the premiere is gone.
+   * the film can end between looking for a button and pressing it: press whichever is there until the premiere is gone. Without a graphics card the first
+   * frames stop the page for half a minute, and a press waits for them.
    */
   private async leavePremiere(skip: string): Promise<void> {
     const leave = this.page.getByRole('button', { name: skip, exact: true }).or(this.page.getByRole('button', { name: /^(Retocarla antes|Touch it up first)$/ }));
@@ -261,10 +262,10 @@ export class Muninn {
     }
     await expect(async () => {
       if ((await leave.count()) > 0) {
-        await leave.first().click({ timeout: 2000 });
+        await leave.first().click({ timeout: 20000 });
       }
       await expect(leave).toHaveCount(0, { timeout: 1000 });
-    }, 'the premiere closes').toPass({ timeout: 30000 });
+    }, 'the premiere closes').toPass({ timeout: 180000 });
     await this.page.waitForTimeout(400);
   }
 
