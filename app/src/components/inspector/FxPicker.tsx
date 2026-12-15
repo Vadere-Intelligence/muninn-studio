@@ -1,8 +1,9 @@
 import { FileUp, Trash2 } from 'lucide-react';
 import { FX_BY_ID, FX_FAMILIES, FX_LIST, type FxDef, type Look } from 'muninn-renderer';
 import * as React from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { toast } from 'sonner';
+import { LookTile } from '@/components/inspector/LookTile';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import type { LookPreviewer } from '@/lib/lookPreview';
@@ -12,29 +13,6 @@ import { useT } from '@/lib/i18n';
 import { dataLabel } from '@/lib/dataLabels';
 
 const MINE = '__mine'; // internal id of the family of imported effects (its name comes from the catalogue)
-
-function FxTile({ label, look, previewer, selected, onPick, testId }: { label: string; look: Look | null; previewer: LookPreviewer; selected: boolean; onPick: () => void; testId?: string }): React.JSX.Element {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const ctx = canvas.current?.getContext('2d');
-    if (ctx) {
-      void previewer.draw(look, ctx);
-    }
-  }, [previewer, look]);
-  return (
-    <button
-      type="button"
-      onClick={onPick}
-      aria-pressed={selected}
-      aria-label={label}
-      data-testid={testId}
-      className={cn('group relative block overflow-hidden rounded-lg bg-raised outline-offset-2 transition-shadow', selected ? 'shadow-[0_0_0_2px_var(--accent)]' : 'hover:shadow-[0_0_0_1.5px_var(--muted-foreground)]')}
-    >
-      <canvas ref={canvas} width={168} height={94} className="block aspect-video w-full" />
-      <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/80 via-black/45 to-transparent px-1.5 pb-1 pt-4 text-left text-[11px] leading-tight text-white">{label}</span>
-    </button>
-  );
-}
 
 /** "Efectos de imagen": a family row and a grid of live thumbnails of the current photo, one amount slider, and the imported effects ("Mis efectos"). */
 export function FxPicker({ look, scope, previewer, onCommit, onLive }: { look: Look | null; scope: 'clip' | 'film'; previewer: LookPreviewer | null; onCommit: (patch: Partial<Look>) => void; onLive: (patch: Partial<Look>) => void }): React.JSX.Element {
@@ -78,9 +56,9 @@ export function FxPicker({ look, scope, previewer, onCommit, onLive }: { look: L
       </div>
       {previewer ? (
         <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('inspector.fx.effectsOf', { family: familyName(family) })}>
-          {family !== MINE || mine.length > 0 ? <FxTile label={t('inspector.fx.none')} look={null} previewer={previewer} selected={!current} onPick={() => onCommit({ fx: scope === 'clip' ? 'none' : null, fxAmount: null })} /> : null}
+          {family !== MINE || mine.length > 0 ? <LookTile label={t('inspector.fx.none')} look={null} previewer={previewer} selected={!current} onPick={() => onCommit({ fx: scope === 'clip' ? 'none' : null, fxAmount: null })} /> : null}
           {items.map((it) => (
-            <FxTile key={it.id} label={it.label} look={{ fx: it.id, fxAmount: it.amount }} previewer={previewer} selected={current === it.id} onPick={() => onCommit({ fx: it.id, fxAmount: it.amount })} testId={`fx-${it.id}`} />
+            <LookTile key={it.id} label={it.label} look={{ fx: it.id, fxAmount: it.amount }} previewer={previewer} selected={current === it.id} onPick={() => onCommit({ fx: it.id, fxAmount: it.amount })} testId={`fx-${it.id}`} />
           ))}
         </div>
       ) : null}

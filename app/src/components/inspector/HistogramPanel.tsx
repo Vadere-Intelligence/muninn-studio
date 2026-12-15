@@ -7,7 +7,7 @@ import { Switch } from '@/components/ui/switch';
 import { maskPictureLook } from '@/lib/develop';
 import { clippingView, computeHistogram, histogramSize, plotHeights, type Histogram } from '@/lib/histogram';
 import { useT } from '@/lib/i18n';
-import { LookPreviewer } from '@/lib/lookPreview';
+import { useLookPreviewer } from '@/lib/lookPreview';
 
 const W = 312;
 type Channel = 'rgb' | 'luma';
@@ -21,8 +21,7 @@ export function HistogramPanel({ thumb, luts, look, filmLook = null, aspect = 16
   // The whole picture in its own shape (no crop, turn or perspective), with the film-wide look under the photo's own, as the film shows it.
   const H = histogramSize(aspect, W).height;
   const whole = useMemo(() => maskPictureLook(look), [look]);
-  const previewer = useMemo(() => new LookPreviewer(thumb, luts, W, H), [thumb, luts, H]);
-  useEffect(() => () => previewer.dispose(), [previewer]);
+  const previewer = useLookPreviewer(thumb, luts, W, H);
   const source = useRef<HTMLCanvasElement>(null);
   const picture = useRef<HTMLCanvasElement>(null);
   const plot = useRef<HTMLCanvasElement>(null);
@@ -35,11 +34,11 @@ export function HistogramPanel({ thumb, luts, look, filmLook = null, aspect = 16
     let alive = true;
     const timer = setTimeout(() => {
       const ctx = source.current?.getContext('2d', { willReadFrequently: true });
-      if (!ctx) {
+      if (!ctx || !previewer) {
         return;
       }
-      void previewer.draw(whole, ctx, undefined, filmLook).then(() => {
-        if (!alive) {
+      void previewer.draw(whole, ctx, undefined, filmLook).then((drawn) => {
+        if (!alive || !drawn) {
           return;
         }
         const data = ctx.getImageData(0, 0, W, H).data;

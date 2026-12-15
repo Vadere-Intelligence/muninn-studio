@@ -99,6 +99,8 @@ async function phase(name, run) {
     const { profile } = await cdp.send('Profiler.stop');
     writeFileSync(path.join(outDir, `${tag}-${name}.cpuprofile`), JSON.stringify(profile));
   }
+  // the browser tells about a long task a moment after it ends
+  await page.waitForTimeout(120);
   const ui = await page.evaluate(() => ({ long: window.__long.slice(), contexts: window.__contexts }));
   const stalls = await app.evaluate(() => globalThis.__stalls.slice());
   report.phases[name] = { wallMs, ...extra, longTasks: ui.long.length, longestTaskMs: Math.round(Math.max(0, ...ui.long)), blockedMs: Math.round(ui.long.reduce((a, b) => a + b, 0)), webglPreviews: ui.contexts, mainStallMs: Math.round(Math.max(0, ...stalls)) };
@@ -167,6 +169,17 @@ async function drag(fromEnd = false) {
 }
 await phase('sliderDrag', () => drag());
 await phase('sliderSettle', saved);
+/** From letting go of the thumb to the film with the change being drawn. */
+await phase('sliderApplied', async () => {
+  const before = await page.evaluate(() => window.__muninn.duration());
+  await drag(true);
+  const t = performance.now();
+  await page.waitForFunction((d) => window.__muninn && window.__muninn.duration() !== d && window.__muninn.stats().framesDrawn > 0, before, { polling: 16 });
+  const appliedMs = Math.round(performance.now() - t);
+  const noticed = (await page.getByTestId('working-overlay').count()) > 0;
+  await saved();
+  return { appliedMs, noticed };
+});
 await phase('sliderTwoDrags', async () => {
   await drag(true);
   const second = await drag();
@@ -203,11 +216,15 @@ const tab = async (name) => {
   await page.waitForTimeout(700);
   return ms;
 };
+/** Until every filter of the panel has its picture (nothing to wait for in builds without skeletons). */
+const filled = () => page.waitForFunction(() => document.querySelectorAll('[data-testid="photo-editor"] [data-testid="skeleton"]').length === 0, null, { polling: 16, timeout: 60000 });
 const tabs = await page.locator('[data-testid="photo-editor"] [role="tab"]').allTextContents();
 for (const name of tabs.slice(1).concat(tabs[0])) {
   await phase(`tab:${name.trim()}`, async () => {
-    const times = [await tab(name.trim())];
-    return { firstMs: Math.round(times[0]) };
+    const t = performance.now();
+    const firstMs = Math.round(await tab(name.trim()));
+    await filled();
+    return { firstMs, filledWithinMs: Math.round(performance.now() - t) };
   });
 }
 await phase('tabRounds', async () => {

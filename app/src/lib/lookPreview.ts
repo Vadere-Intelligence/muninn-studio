@@ -1,34 +1,176 @@
-import { FrameRenderer, type FrameState, type Look, type MediaProvider, type PlanClip, type RenderPlan } from 'muninn-renderer';
+import { FrameRenderer, FX_BY_ID, warmUp, type FrameState, type Look, type MediaProvider, type PlanClip, type PlanLut, type RenderPlan } from 'muninn-renderer';
+import { useEffect, useMemo, useRef } from 'react';
 import { fileUrl } from './rpc';
 
-/**
- * Draws one thumbnail with different looks (the real renderer, so a tile shows what the film will show) into small 2D canvases.
- * One WebGL context for all the tiles; draws are queued so they never overlap.
- */
+// Small pictures of a photo with different looks (the filters, the effects, the crop, the histogram), drawn by the real renderer so a tile shows what
+// the film will show. All of them share one WebGL context and its compiled shaders, are drawn one at a time without filling the graphics card's queue
+// (the rest of the window is drawn by the same card) and the tiles already drawn are kept, so coming back to a panel shows it at once.
+
+type Luts = Record<string, PlanLut> | null | undefined;
+type View = { maskOverlay?: string | null; split?: number | null };
+
+export const TILE_W = 168;
+export const TILE_H = 94;
+/** Tiles kept (63 KB each). */
+const KEPT_TILES = 320;
+/** The most a drawing waits for the graphics card (a driver that never answers does not stop the tiles for ever). */
+const CARD_LIMIT_MS = 30000;
+/** How long the person must have been still before a tile nobody sees yet is drawn. */
+const QUIET_MS = 400;
+/** A card that takes longer than this per tile does not draw tiles in advance: what is on screen needs it. */
+const SLOW_TILE_MS = 60;
+
+interface Studio {
+  canvas: HTMLCanvasElement;
+  gl: WebGL2RenderingContext;
+  /** Drawn by the processor (no graphics card): nothing is drawn in advance. */
+  software: boolean;
+}
+let studio: Studio | null = null;
+
+function openStudio(): Studio | null {
+  if (studio && !studio.gl.isContextLost()) {
+    return studio;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = TILE_W;
+  canvas.height = TILE_H;
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
+  const info = gl?.getExtension('WEBGL_debug_renderer_info');
+  const card = gl ? String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)) : '';
+  studio = gl ? { canvas, gl, software: /llvmpipe|softpipe|swiftshader|software|basic render/i.test(card) } : null;
+  return studio;
+}
+
+interface Task {
+  wanted: () => boolean;
+  run: () => Promise<void>;
+  done: () => void;
+}
+/** What is on screen goes first; what is only being prepared waits. */
+const queues: { now: Task[]; later: Task[] } = { now: [], later: [] };
+let working = false;
+
+/** Resolves when the card has finished what it was given. */
+async function cardIdle(gl: WebGL2RenderingContext): Promise<void> {
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) {
+    return;
+  }
+  gl.flush();
+  const began = performance.now();
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 0));
+    const state = gl.isContextLost() ? gl.WAIT_FAILED : gl.clientWaitSync(fence, 0, 0);
+    if (state !== gl.TIMEOUT_EXPIRED || performance.now() - began > CARD_LIMIT_MS) {
+      break;
+    }
+  }
+  gl.deleteSync(fence);
+}
+
+let lastInput = 0;
+for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown'] as const) {
+  globalThis.addEventListener?.(type, () => (lastInput = performance.now()), { capture: true, passive: true });
+}
+/** Whether the card has shown itself too slow to draw what nobody sees yet, and the slow tiles in a row that say so (one alone may be compiling its shader). */
+let slowCard = false;
+let slowInARow = 0;
+const SLOW_IN_A_ROW = 3;
+
+async function next(): Promise<{ task: Task; ahead: boolean } | null> {
+  for (;;) {
+    const task = queues.now.shift();
+    if (task) {
+      return { task, ahead: false };
+    }
+    if (queues.later.length === 0) {
+      return null;
+    }
+    const still = performance.now() - lastInput;
+    if (still >= QUIET_MS || !queues.later[0]?.wanted()) {
+      return { task: queues.later.shift()!, ahead: true };
+    }
+    await new Promise((r) => setTimeout(r, Math.min(50, QUIET_MS - still)));
+  }
+}
+
+async function work(): Promise<void> {
+  if (working) {
+    return;
+  }
+  working = true;
+  try {
+    for (let turn = await next(); turn; turn = await next()) {
+      const { task, ahead } = turn;
+      if (task.wanted() && !(ahead && slowCard)) {
+        const began = performance.now();
+        try {
+          await task.run();
+        } catch {
+          // a tile that fails just stays blank
+        }
+        if (ahead) {
+          slowInARow = performance.now() - began > SLOW_TILE_MS ? slowInARow + 1 : 0;
+          slowCard = slowInARow >= SLOW_IN_A_ROW;
+        }
+      }
+      task.done();
+    }
+  } finally {
+    working = false;
+  }
+}
+
+const tiles = new Map<string, HTMLCanvasElement>();
+
+function keepTile(key: string, from: HTMLCanvasElement): HTMLCanvasElement {
+  const copy = document.createElement('canvas');
+  copy.width = from.width;
+  copy.height = from.height;
+  copy.getContext('2d')?.drawImage(from, 0, 0);
+  tiles.delete(key);
+  tiles.set(key, copy);
+  for (const oldest of tiles.keys()) {
+    if (tiles.size <= KEPT_TILES) {
+      break;
+    }
+    tiles.delete(oldest);
+  }
+  return copy;
+}
+
+/** What tells two sets of colour tables apart: every reply of the server brings new objects with the same contents. */
+export function lutsSignature(luts: Luts): string {
+  return Object.entries(luts ?? {})
+    .map(([name, lut]) => `${name}:${lut.size}:${lut.data.length}:${lut.data.slice(0, 64)}`)
+    .sort()
+    .join('|');
+}
+
+const newest = new WeakMap<CanvasRenderingContext2D, number>();
+let drawing = 0;
+
 export class LookPreviewer {
-  private readonly canvas: HTMLCanvasElement;
-  private renderer: FrameRenderer | null = null;
   private readonly clip: PlanClip;
   private readonly media: MediaProvider;
-  private queue: Promise<unknown> = Promise.resolve();
-  private disposed = false;
-  private gl: WebGL2RenderingContext | null = null;
+  private readonly luts: Luts;
+  private readonly signature: string;
+  private renderer: { gl: WebGL2RenderingContext; draw: FrameRenderer } | null = null;
+  private image: Promise<ImageBitmap> | null = null;
 
-  constructor(thumb: string, private readonly luts: RenderPlan['luts'] = null, private readonly W = 168, private readonly H = 94) {
-    this.canvas = document.createElement('canvas');
-    this.canvas.width = W;
-    this.canvas.height = H;
+  constructor(private readonly thumb: string, luts: Luts = null, private readonly W = TILE_W, private readonly H = TILE_H) {
+    this.luts = luts;
+    this.signature = lutsSignature(luts);
     this.clip = { id: 'a', kind: 'photo', asset: thumb, assetWidth: 240, assetHeight: 160, startFrame: 0, frames: 100, fit: 'cover', kenBurns: null };
-    let image: Promise<ImageBitmap> | null = null;
     this.media = {
       loadImage: () => {
-        image ??= (async () => {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          img.src = fileUrl(thumb);
-          await img.decode();
-          return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-        })();
+        const image = (this.image ??= this.load());
+        image.catch(() => {
+          if (this.image === image) {
+            this.image = null;
+          }
+        });
         return image;
       },
       getVideoFrame: () => Promise.reject(new Error('no video')),
@@ -36,53 +178,134 @@ export class LookPreviewer {
     };
   }
 
-  private ensure(): FrameRenderer | null {
-    if (this.renderer) {
-      return this.renderer;
-    }
-    const gl = this.canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
-    if (!gl) {
+  private async load(): Promise<ImageBitmap> {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = fileUrl(this.thumb);
+    await img.decode();
+    return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  }
+
+  private async ensure(): Promise<{ studio: Studio; draw: FrameRenderer } | null> {
+    const room = openStudio();
+    if (!room) {
       return null;
     }
-    this.gl = gl;
-    const plan: RenderPlan = { version: 1, filmId: 'look-preview', width: this.W, height: this.H, fps: { num: 25, den: 1 }, totalFrames: 100, duration: 4, fadeInFrames: 0, fadeOutFrames: 0, clips: [this.clip], transitions: [], titles: [], luts: this.luts };
-    this.renderer = new FrameRenderer(gl, plan);
-    return this.renderer;
+    if (this.renderer?.gl !== room.gl) {
+      await warmUp(room.gl);
+      const plan: RenderPlan = { version: 1, filmId: 'look-preview', width: this.W, height: this.H, fps: { num: 25, den: 1 }, totalFrames: 100, duration: 4, fadeInFrames: 0, fadeOutFrames: 0, clips: [this.clip], transitions: [], titles: [], luts: this.luts };
+      this.renderer = { gl: room.gl, draw: new FrameRenderer(room.gl, plan) };
+    }
+    return { studio: room, draw: this.renderer.draw };
   }
 
-  /** Draws the thumbnail with `look` (and, under it, the film-wide `film` look) into `target`. Resolves when it is on the canvas. */
-  draw(look: Look | null, target: CanvasRenderingContext2D, view?: { maskOverlay?: string | null; split?: number | null }, film: Look | null = null): Promise<void> {
-    const job = this.queue.then(async () => {
-      if (this.disposed) {
-        return;
-      }
-      const renderer = this.ensure();
-      if (!renderer) {
-        return;
-      }
-      renderer.setLookOverrides({ film, clips: { a: look } });
-      renderer.setDevelopView(view ?? {});
-      const state: FrameState = { frame: 0, layers: [{ clip: this.clip, localFrame: 12 }], transition: null, progress: 0, fade: 1, title: null, texts: [] };
-      try {
-        await renderer.renderFrame(state, this.media);
-        renderer.present();
-        target.drawImage(this.canvas, 0, 0, target.canvas.width, target.canvas.height);
-      } catch {
-        // a tile that fails just stays blank
+  /** The key a tile is kept under; null for what is not kept (big pictures, the divider, an imported effect whose code can change). */
+  private key(look: Look | null, view: View | undefined, film: Look | null): string | null {
+    if (this.W * this.H > TILE_W * TILE_H || view || [look, film].some((l) => l?.fx && l.fx !== 'none' && !FX_BY_ID.has(l.fx))) {
+      return null;
+    }
+    return JSON.stringify([this.thumb, this.W, this.H, look, film, look?.lut || film?.lut ? this.signature : '']);
+  }
+
+  /** Paints a tile that was drawn before; false when it has to be drawn. */
+  paintKept(look: Look | null, target: CanvasRenderingContext2D): boolean {
+    const key = this.key(look, undefined, null);
+    const kept = key === null ? undefined : tiles.get(key);
+    if (!key || !kept) {
+      return false;
+    }
+    tiles.delete(key);
+    tiles.set(key, kept);
+    // a drawing of another look still waiting for this canvas must not land on top
+    newest.set(target, ++drawing);
+    target.drawImage(kept, 0, 0, target.canvas.width, target.canvas.height);
+    return true;
+  }
+
+  /** Draws the photo with `look` (and, under it, the film-wide `film` look) into `target`. Resolves when it is on the canvas: false when a newer drawing took its place. */
+  draw(look: Look | null, target: CanvasRenderingContext2D, view?: View, film: Look | null = null): Promise<boolean> {
+    if (!view && !film && this.paintKept(look, target)) {
+      return Promise.resolve(true);
+    }
+    const mine = ++drawing;
+    newest.set(target, mine);
+    const wanted = (): boolean => newest.get(target) === mine && target.canvas.isConnected;
+    return this.enqueue('now', look, view, film, wanted, (from) => {
+      if (wanted()) {
+        target.drawImage(from, 0, 0, target.canvas.width, target.canvas.height);
       }
     });
-    this.queue = job.catch(() => undefined);
-    return job;
   }
 
+  /** Draws tiles nobody sees yet, when there is nothing else to draw, so the panel that shows them opens complete. */
+  prepare(looks: (Look | null)[], wanted: () => boolean): void {
+    if (slowCard || openStudio()?.software !== false) {
+      return;
+    }
+    for (const look of looks) {
+      const key = this.key(look, undefined, null);
+      if (key && !tiles.has(key)) {
+        void this.enqueue('later', look, undefined, null, () => wanted() && !tiles.has(key), () => undefined);
+      }
+    }
+  }
+
+  private enqueue(queue: 'now' | 'later', look: Look | null, view: View | undefined, film: Look | null, wanted: () => boolean, put: (from: HTMLCanvasElement) => void): Promise<boolean> {
+    return new Promise((resolve) => {
+      let drawn = false;
+      queues[queue].push({
+        wanted,
+        run: async () => {
+          const key = this.key(look, view, film);
+          const kept = key === null ? undefined : tiles.get(key);
+          if (kept) {
+            put(kept);
+            drawn = true;
+            return;
+          }
+          const ready = await this.ensure();
+          if (!ready) {
+            return;
+          }
+          const { draw, studio: room } = ready;
+          draw.setLookOverrides({ film, clips: { a: look } });
+          draw.setDevelopView(view ?? {});
+          const state: FrameState = { frame: 0, layers: [{ clip: this.clip, localFrame: 12 }], transition: null, progress: 0, fade: 1, title: null, texts: [] };
+          await draw.renderFrame(state, this.media);
+          // changing the size of the canvas and copying it stop the page until the card is done (seconds, if it is compiling): only once it is
+          await cardIdle(room.gl);
+          if (room.canvas.width !== this.W || room.canvas.height !== this.H) {
+            room.canvas.width = this.W;
+            room.canvas.height = this.H;
+          }
+          draw.present();
+          await cardIdle(room.gl);
+          put(key === null ? room.canvas : keepTile(key, room.canvas));
+          drawn = true;
+        },
+        done: () => resolve(drawn && wanted()),
+      });
+      void work();
+    });
+  }
+
+  /** Frees what it holds on the graphics card. It can still be used afterwards (it starts over). */
   dispose(): void {
-    this.disposed = true;
-    // Give the drawing context back at once (after the tile being drawn): the browser keeps only 16, and drops the oldest, maybe the preview's.
-    void this.queue.finally(() => {
-      if (this.gl && !this.gl.isContextLost()) {
-        this.gl.getExtension('WEBGL_lose_context')?.loseContext();
-      }
-      this.gl = null;
-    });
+    const renderer = this.renderer;
+    this.renderer = null;
+    renderer?.draw.dispose();
+    void this.image?.then((b) => b.close()).catch(() => undefined);
+    this.image = null;
   }
+}
+
+/** A previewer for as long as the photo and the colour tables stay the same (by content: each edit brings new objects). */
+export function useLookPreviewer(thumb: string | null, luts: Luts, W = TILE_W, H = TILE_H): LookPreviewer | null {
+  const signature = lutsSignature(luts);
+  const latest = useRef(luts);
+  latest.current = luts;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const previewer = useMemo(() => (thumb ? new LookPreviewer(thumb, latest.current, W, H) : null), [thumb, signature, W, H]);
+  useEffect(() => () => previewer?.dispose(), [previewer]);
+  return previewer;
 }

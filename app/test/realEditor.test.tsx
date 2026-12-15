@@ -13,6 +13,10 @@ import type { Clip, Loaded, Project } from '../src/lib/types';
 // real one, the film's reports its place with ticks and the detail's goes nowhere near the film's time (the editor does not listen to it).
 const players = vi.hoisted(() => [] as { plan: { filmId: string }; at: number; disposed: boolean }[]);
 vi.mock('@/player/Player', () => ({
+  PreviewSurface: class {
+    constructor(readonly canvas: unknown) {}
+    dispose(): void {}
+  },
   Player: class {
     at = 0;
     disposed = false;

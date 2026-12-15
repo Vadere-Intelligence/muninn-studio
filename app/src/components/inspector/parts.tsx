@@ -6,6 +6,7 @@ import { Slider } from '@/components/ui/slider';
 import { Tip } from '@/components/ui/tooltip';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { useWorkingKind } from '@/lib/working';
 
 /** The one look of a chosen option in a group of options (format, font, shape): 2 px accent border and a soft background. */
 export function choiceClass(on: boolean): string {
@@ -54,6 +55,18 @@ export function SecondsLock({
 }): React.JSX.Element {
   const { t, f } = useT();
   const [draft, setDraft] = React.useState<number | null>(null);
+  // Let go of, the thumb stays where it was left until the film has the new length: the old value came back for a moment and the thumb jumped twice.
+  const [sent, setSent] = React.useState(false);
+  // with the keys the slider says «committed» before it says «changed»
+  const sentValue = React.useRef<number | null>(null);
+  const applying = useWorkingKind('edit');
+  React.useEffect(() => {
+    if (sent && !applying) {
+      sentValue.current = null;
+      setSent(false);
+      setDraft(null);
+    }
+  }, [sent, applying]);
   const shown = draft ?? value;
   const secs = t('common.seconds_short', { value: f.number(shown, 1) });
   const valueText = locked || draft !== null ? secs : autoValue ? t('inspector.parts.autoValue', { value: secs }) : (autoLabel ?? t('inspector.parts.auto'));
@@ -67,11 +80,20 @@ export function SecondsLock({
           max={max}
           step={step}
           value={[Math.min(max, Math.max(min, shown))]}
-          onValueChange={([v]) => setDraft(v ?? null)}
+          onValueChange={([v]) => {
+            if (v !== undefined && v === sentValue.current) {
+              return;
+            }
+            sentValue.current = null;
+            setSent(false);
+            setDraft(v ?? null);
+          }}
           onValueCommit={([v]) => {
-            setDraft(null);
             if (v !== undefined) {
+              sentValue.current = v;
+              setDraft(v);
               onCommit(v);
+              setSent(true);
             }
           }}
           className={cn(!locked && draft === null ? 'opacity-70' : '')}

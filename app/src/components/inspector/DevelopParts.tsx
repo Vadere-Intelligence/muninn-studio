@@ -3,7 +3,7 @@ import * as React from 'react';
 import { useEffect, useMemo, useRef } from 'react';
 import { Slider } from '@/components/ui/slider';
 import { maskPictureLook } from '@/lib/develop';
-import { LookPreviewer } from '@/lib/lookPreview';
+import { useLookPreviewer } from '@/lib/lookPreview';
 import { cn } from '@/lib/utils';
 import { useT } from '@/lib/i18n';
 
@@ -42,14 +42,13 @@ const PW = 312;
 export function DevelopPicture({ thumb, luts, look, aspect, overlayId, onPointer, className, children, testId }: { thumb: string; luts: Record<string, PlanLut> | null | undefined; look: Look | null; aspect: number; overlayId?: string | null; onPointer?: (phase: PicturePhase, p: PicturePoint) => void; className?: string; children?: React.ReactNode; testId?: string }): React.JSX.Element {
   const canvas = useRef<HTMLCanvasElement>(null);
   const height = Math.max(40, Math.round(PW / aspect));
-  const previewer = useMemo(() => new LookPreviewer(thumb, luts, PW, height), [thumb, luts, height]);
-  useEffect(() => () => previewer.dispose(), [previewer]);
+  const previewer = useLookPreviewer(thumb, luts, PW, height);
   // The whole picture, as the masks see it: no crop, turn, straightening or perspective.
   const shown = useMemo<Look | null>(() => maskPictureLook(look), [look]);
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d', { willReadFrequently: true });
     if (ctx) {
-      void previewer.draw(shown, ctx, { maskOverlay: overlayId ?? null });
+      void previewer?.draw(shown, ctx, { maskOverlay: overlayId ?? null });
     }
   }, [previewer, shown, overlayId]);
 

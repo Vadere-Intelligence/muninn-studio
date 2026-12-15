@@ -67,6 +67,7 @@ import { runsPastMusic } from '@/lib/fitMusic';
 import { cn } from '@/lib/utils';
 import { t, useT } from '@/lib/i18n';
 import { useModelFeature } from '@/lib/modelFeatures';
+import { usePreparedLooks } from '@/lib/preparedLooks';
 import { dataLabel } from '@/lib/dataLabels';
 import { ModelOffer } from '@/components/ModelOffer';
 
@@ -114,6 +115,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
   const [picked, setPicked] = useState<{ id: string; mode: 'manual' } | null>(null);
   const [halfPick, setHalfPick] = useState<{ id: string; side: PairSide } | null>(null);
   const [tab, setTab] = useRememberedTab('clip', 'basic');
+  usePreparedLooks(ids.length === 1 && first && first.kind !== 'map' && first.kind !== 'collage' ? (preview.thumbnails[first.id] ?? null) : null);
   if (!first) {
     return null;
   }

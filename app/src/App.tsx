@@ -21,6 +21,7 @@ import { errorDetails, friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import { flushEditor } from '@/lib/session';
+import { WorkingOverlay } from '@/components/WorkingOverlay';
 import { useTheme } from '@/lib/theme';
 import type { BlankProjectRequest, EditReply, Loaded, NewProjectRequest, PreviewReply, Project, ProjectReply } from '@/lib/types';
 import { Check } from '@/screens/Check';
@@ -435,6 +436,7 @@ export function App(): React.JSX.Element {
       <CleanDialog />
       <AppSettings />
       </JobsProvider>
+      <WorkingOverlay />
       <Toaster theme={theme} />
       {closingShown ? <ClosingCard /> : null}
     </TooltipProvider>

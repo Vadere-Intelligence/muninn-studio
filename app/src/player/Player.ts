@@ -1,4 +1,4 @@
-import { FrameRenderer, describeFrame, type MediaProvider, type PlanClip, type RenderPlan } from 'muninn-renderer';
+import { FrameRenderer, RendererDisposedError, describeFrame, warmUp, type MediaProvider, type PlanClip, type RenderPlan } from 'muninn-renderer';
 import { t } from '@/lib/i18n';
 import { fileUrl } from '@/lib/rpc';
 import { frameAtTime } from './frames';
@@ -21,6 +21,8 @@ const VIDEO_READY_TIMEOUT_MS = 8000;
 /** Decodes the proxies of the plan: photos as bitmaps, videos as <video> elements that play along with the clock. */
 class PreviewMedia implements MediaProvider {
   private readonly images = new Map<string, Promise<ImageBitmap>>();
+  /** The file each picture was read from: the next player takes the ones it shows too (`takeFrom`). */
+  private readonly files = new Map<string, string>();
   private readonly videos = new Map<string, VideoSlot>();
   playing = false;
 
@@ -45,8 +47,26 @@ class PreviewMedia implements MediaProvider {
         }
       });
       this.images.set(clip.id, p);
+      this.files.set(clip.id, clip.asset);
     }
     return p;
+  }
+
+  /** After an edit most photos on screen are the same files: the pictures already decoded pass from the player that goes away to the new one. */
+  takeFrom(old: PreviewMedia, clips: PlanClip[]): void {
+    for (const c of clips) {
+      const image = old.images.get(c.id);
+      if (image && c.kind === 'photo' && old.files.get(c.id) === c.asset && !this.images.has(c.id)) {
+        this.images.set(c.id, image);
+        this.files.set(c.id, c.asset);
+        old.images.delete(c.id);
+        image.catch(() => {
+          if (this.images.get(c.id) === image) {
+            this.images.delete(c.id);
+          }
+        });
+      }
+    }
   }
 
   async loadMask(file: string): Promise<ImageBitmap> {
@@ -152,6 +172,7 @@ class PreviewMedia implements MediaProvider {
   }
 
   release(clip: PlanClip): void {
+    this.files.delete(clip.id);
     const v = this.videos.get(clip.id);
     if (v) {
       v.el.pause();
@@ -189,6 +210,31 @@ export interface PlayerEvents {
   onFrame?(frame: number): void;
   /** The graphics card dropped the drawing context: this player cannot draw any more (build a new one on a new canvas). */
   onContextLost?(): void;
+  /** The preview could not be started (its shaders do not compile on this machine). */
+  onError?(error: unknown): void;
+}
+
+/**
+ * The canvas of the preview and its graphics context. They outlive the players: a new player after every edit draws on the same context, so nothing
+ * is compiled again and no context is thrown away (the browser keeps 16, and the driver of some cards stalls while it frees one).
+ */
+export class PreviewSurface {
+  readonly gl: WebGL2RenderingContext;
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+    if (!gl) {
+      throw new Error(t('editor.player.noWebgl'));
+    }
+    this.gl = gl;
+  }
+
+  /** Gives the graphics context back. The canvas cannot be drawn on again. */
+  dispose(): void {
+    if (!this.gl.isContextLost()) {
+      this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  }
 }
 
 /**
@@ -201,7 +247,11 @@ export class Player {
   stats: PlayerStats = { fps: 0, dropped: 0, framesDrawn: 0 };
 
   private readonly gl: WebGL2RenderingContext;
-  private readonly renderer: FrameRenderer;
+  /** Null until the shaders are compiled (only the first player of a surface waits for them). */
+  private renderer: FrameRenderer | null = null;
+  /** What the editor asked of the picture (overrides, divider, camera hold): given to the renderer again when it is made. */
+  private readonly settings = new Map<string, (renderer: FrameRenderer) => void>();
+  private readonly canvas: HTMLCanvasElement;
   private readonly media: PreviewMedia;
   private audio: HTMLAudioElement | null;
   private audioPath: string | null;
@@ -225,24 +275,43 @@ export class Player {
   private readonly reported = new Set<string>();
 
   constructor(
-    private readonly canvas: HTMLCanvasElement,
+    surface: PreviewSurface,
     private readonly plan: RenderPlan,
     audioPath: string | null,
     private readonly events: PlayerEvents,
+    /** The player this one replaces, already disposed or about to be: what it has decoded is used again. */
+    previous: Player | null = null,
   ) {
+    const canvas = surface.canvas;
+    this.canvas = canvas;
     this.fps = plan.fps.num / plan.fps.den;
     this.totalFrames = plan.totalFrames;
     this.duration = plan.totalFrames / this.fps;
-    canvas.width = plan.width;
-    canvas.height = plan.height;
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
-    if (!gl) {
-      throw new Error(t('editor.player.noWebgl'));
+    // the same size is left alone: setting it clears the picture
+    if (canvas.width !== plan.width || canvas.height !== plan.height) {
+      canvas.width = plan.width;
+      canvas.height = plan.height;
     }
-    this.gl = gl;
+    this.gl = surface.gl;
     canvas.addEventListener('webglcontextlost', this.onContextLost);
-    this.renderer = new FrameRenderer(gl, plan);
     this.media = new PreviewMedia(this.fps);
+    if (previous) {
+      this.media.takeFrom(previous.media, plan.clips);
+    }
+    const compiling = warmUp(this.gl);
+    if (compiling) {
+      void compiling.then(() => {
+        try {
+          this.makeRenderer();
+        } catch (e) {
+          if (!this.disposed && !this.lost) {
+            this.events.onError?.(e);
+          }
+        }
+      });
+    } else {
+      this.makeRenderer();
+    }
     this.audioPath = audioPath;
     this.audio = audioPath ? new Audio() : null;
     if (this.audio && audioPath) {
@@ -251,6 +320,27 @@ export class Player {
       this.audio.addEventListener('ended', this.onAudioEnded);
     }
     this.raf = requestAnimationFrame(this.tick);
+    this.forced = true;
+  }
+
+  private makeRenderer(): void {
+    if (this.disposed || this.lost) {
+      return;
+    }
+    const renderer = new FrameRenderer(this.gl, this.plan);
+    for (const apply of this.settings.values()) {
+      apply(renderer);
+    }
+    this.renderer = renderer;
+    this.forced = true;
+  }
+
+  /** Something the renderer must know, now and whenever it is made. */
+  private tell(key: string, apply: (renderer: FrameRenderer) => void): void {
+    this.settings.set(key, apply);
+    if (this.renderer) {
+      apply(this.renderer);
+    }
     this.forced = true;
   }
 
@@ -302,31 +392,27 @@ export class Player {
 
   /** Live preview of a look being edited (a slider on the move): replaces the plan's looks until the next plan. */
   setLookOverrides(overrides: Parameters<FrameRenderer['setLookOverrides']>[0]): void {
-    this.renderer.setLookOverrides(overrides);
-    this.forced = true;
+    this.tell('setLookOverrides', (r) => r.setLookOverrides(overrides));
   }
 
   /** Shows a clip whole (no camera move) while its camera path is edited on the preview. Null goes back to the plan. */
   setCameraHold(clipId: string | null): void {
-    this.renderer.setCameraHold(clipId);
-    this.forced = true;
+    this.tell('setCameraHold', (r) => r.setCameraHold(clipId));
   }
 
   /** Hold to compare: false shows the photos without any look. */
   setLooksEnabled(on: boolean): void {
-    this.renderer.setLooksEnabled(on);
-    this.forced = true;
+    this.tell('setLooksEnabled', (r) => r.setLooksEnabled(on));
   }
 
   /** Editor helpers of the manual editing: red overlay over one local mask (by id) and the before / after divider (0..1 of the width, null = off). */
   setDevelopView(view: Parameters<FrameRenderer['setDevelopView']>[0]): void {
-    this.renderer.setDevelopView(view);
-    this.forced = true;
+    this.tell('setDevelopView', (r) => r.setDevelopView(view));
   }
 
   /** Redraws the current frame after the plan's texts were changed in place (live editing while dragging). */
   refreshTexts(): void {
-    this.renderer.invalidateText();
+    this.renderer?.invalidateText();
     this.forced = true;
   }
 
@@ -449,10 +535,10 @@ export class Player {
       this.audio.removeAttribute('src');
       this.audio.load();
     }
-    this.media.dispose();
-    if (!this.gl.isContextLost()) {
-      this.gl.getExtension('WEBGL_lose_context')?.loseContext();
-    }
+    this.renderer?.dispose();
+    this.renderer = null;
+    // a moment later: the player that replaces this one takes the pictures it shows too
+    window.setTimeout(() => this.media.dispose(), 0);
   }
 
   private clock(): number {
@@ -491,17 +577,17 @@ export class Player {
       }
     }
     const frame = frameAtTime(this.time, this.fps, this.totalFrames);
-    if ((frame !== this.lastFrame || this.forced) && !this.rendering && !this.lost) {
+    if ((frame !== this.lastFrame || this.forced) && !this.rendering && !this.lost && this.renderer) {
       this.forced = false;
       if (this.playing && this.lastFrame >= 0 && frame > this.lastFrame + 1) {
         this.stats.dropped += frame - this.lastFrame - 1;
       }
-      void this.draw(frame);
+      void this.draw(frame, this.renderer);
     }
     this.events.onTick(this.time, this.playing);
   };
 
-  private async draw(frame: number): Promise<void> {
+  private async draw(frame: number, renderer: FrameRenderer): Promise<void> {
     if (this.plan.clips.length === 0) {
       // a film made by hand with no scenes yet: nothing to draw (the editor shows how to add them over the preview)
       this.lastFrame = frame;
@@ -509,11 +595,11 @@ export class Player {
     }
     this.rendering = true;
     try {
-      await this.renderer.renderFrame(describeFrame(this.plan, frame), this.media);
+      await renderer.renderFrame(describeFrame(this.plan, frame), this.media);
       if (this.disposed || this.lost) {
         return;
       }
-      this.renderer.present();
+      renderer.present();
       this.lastFrame = frame;
       const now0 = performance.now();
       if (this.forcedRetain || now0 - this.lastRetain > 1500) {
@@ -521,7 +607,7 @@ export class Player {
         this.lastRetain = now0;
         const from = frame - Math.round(this.fps);
         const to = frame + Math.round(this.fps * 4);
-        this.renderer.retainOnly(new Set(this.plan.clips.filter((c) => c.startFrame + c.frames > from && c.startFrame < to).map((c) => c.id)), this.media);
+        renderer.retainOnly(new Set(this.plan.clips.filter((c) => c.startFrame + c.frames > from && c.startFrame < to).map((c) => c.id)), this.media);
       }
       this.events.onFrame?.(frame);
       this.stats.framesDrawn++;
@@ -535,6 +621,9 @@ export class Player {
         }
       }
     } catch (e) {
+      if (e instanceof RendererDisposedError) {
+        return;
+      }
       const text = e instanceof Error ? e.message : String(e);
       if (!this.disposed && !this.lost && !this.reported.has(text)) {
         this.reported.add(text);

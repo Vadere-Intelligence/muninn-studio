@@ -60,11 +60,11 @@ import type { Theme } from '@/lib/theme';
 import type { AddMediaReply, Clip, KenBurns, Loaded, Project, ProjectReply, Rect, Song, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { noticeMustStay } from '@/lib/projectFile';
-import { currentDetail, type DetailPicture, detailRequestKey, PlanKeys, previewCanvasKey, seekFilm } from '@/lib/detailPreview';
+import { currentDetail, type DetailPicture, detailRequestKey, seekFilm } from '@/lib/detailPreview';
 import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
 import { useSplitView } from '@/lib/splitView';
 import { stepFrameTime } from '@/player/frames';
-import { Player, type PlayerStats } from '@/player/Player';
+import { Player, PreviewSurface, type PlayerStats } from '@/player/Player';
 
 interface Props {
   loaded: Loaded;
@@ -263,8 +263,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [detail, setDetail] = useState<DetailPicture<RenderPlan> | null>(null);
   const [photoEdit, setPhotoEdit] = useState<string | null>(null);
   const shownPlan = currentDetail(detail, photoEdit, session.version) ?? plan;
-  // every plan drawn gets a canvas of its own: a player let go of lets go of its canvas's graphics context too (R2-1)
-  const planKeys = useRef(new PlanKeys()).current;
+  // the canvas and its graphics context outlive the players (one per plan drawn): only a lost context gets a new canvas (R2-1)
+  const surfaceRef = useRef<PreviewSurface | null>(null);
+  const lastPlayer = useRef<Player | null>(null);
   /** The mask overlay, divider and step compared shown over the preview (kept here so a new player gets them too). */
   const developView = useRef<Parameters<Player['setDevelopView']>[0]>({});
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -417,7 +418,15 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     // the photo alone of the big editor: no sound, and the playhead of the film stays where it was
     const alone = shownPlan !== plan;
     try {
-      player = new Player(canvas, shownPlan, alone ? null : audioRef.current, {
+      if (surfaceRef.current?.canvas !== canvas) {
+        surfaceRef.current = new PreviewSurface(canvas);
+        lastPlayer.current = null;
+      }
+      player = new Player(surfaceRef.current, shownPlan, alone ? null : audioRef.current, {
+        onError: (e) => {
+          setError(e instanceof Error ? e.message : String(e));
+          setGlLost((g) => (g === 'recovering' ? 'failed' : g));
+        },
         onContextLost: () => {
           freeze.current.reset();
           setFrozen(false);
@@ -473,7 +482,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             freeze.current.markCaptured(now);
           }
         },
-      });
+      }, lastPlayer.current);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       // a preview that cannot be rebuilt after a loss is not «recovering» any more
@@ -481,6 +490,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       return;
     }
     playerRef.current = player;
+    lastPlayer.current = player;
     player.setMuted(mutedRef.current);
     player.setDevelopView(developView.current);
     if (!freeze.current.planReady(shownPlan.clips.length)) {
@@ -520,6 +530,19 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }
     };
   }, [plan, shownPlan, version, glEpoch]);
+
+  // The graphics context goes back when its canvas does: the editor closes, or a lost context gets a new canvas.
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    return () => {
+      const surface = surfaceRef.current;
+      window.setTimeout(() => {
+        if (surface && surface.canvas === canvas && !canvas.isConnected) {
+          surface.dispose();
+        }
+      }, 0);
+    };
+  }, [glEpoch]);
 
   // A new preview that never draws does not keep the old frame on screen for ever.
   useEffect(() => {
@@ -1976,7 +1999,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               <div className="group relative" style={{ width: fit.width, height: fit.height, transform: photoEdit ? photoZoom.transform : undefined, transformOrigin: 'center' }}>
                 <canvas ref={glowRef} width={32} height={18} aria-hidden="true" className={cn('pointer-events-none absolute -inset-[8%] -z-10 h-[116%] w-[116%] rounded-[48px] blur-[56px] saturate-150 transition-opacity', (view !== 'normal' || photoEdit) && 'hidden')} style={{ opacity: 'var(--glow-opacity)' }} />
                 <canvas
-                  key={previewCanvasKey(version, glEpoch, planKeys, plan, shownPlan)}
+                  key={glEpoch}
                   ref={canvasRef}
                   onClick={photoEdit ? undefined : toggle}
                   onDoubleClick={() => {

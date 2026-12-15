@@ -9,6 +9,7 @@ import { t } from './i18n';
 import { useModelFeature } from './modelFeatures';
 import { errorMessage, isCancelled, rpc, type CallHandle } from './rpc';
 import { createStemRunner, type StemRunner, type StemWork } from './stemRuns';
+import { beginWorking } from './working';
 import type { EditReply, Loaded, PreviewReply, Project, Timing } from './types';
 
 export type SaveState = 'saved' | 'working' | 'saving' | 'error';
@@ -425,6 +426,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     running.current?.cancel();
     running.current = null;
     setSaveState('working');
+    // ends when the film with the change is on screen (saving it goes on quietly), and when a newer edit takes over
+    const notice = beginWorking({ title: t('common.applyingChange') }, 'edit');
     const t0 = performance.now();
     const next = historyRef.current.present;
     const step = pending.current ?? { kind: 'none' };
@@ -458,6 +461,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       setVersion((v) => v + 1);
       watchPhotos(fresh);
       followAudio(audioPending);
+      notice.end();
       const t2 = performance.now();
       try {
         await persist(project, mine);
@@ -482,6 +486,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       setSaveState('error');
       toast.error(t('editor.session.changeFailed'), { description: errorMessage(e) });
     } finally {
+      notice.end();
       if (activeSettle.current === mine) {
         activeSettle.current = 0;
       }
