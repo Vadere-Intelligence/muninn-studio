@@ -4,6 +4,8 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { PhotoDetail, PlanClip } from '../src/plan.js';
+import { detailClips, detailIndexAt } from '../src/photoSource.js';
 import { layerFs } from '../src/renderer.js';
 import { exporterReady, renderFrames, workDir, writePng } from './exporterFrames.js';
 
@@ -115,4 +117,15 @@ describe('the sharp part of a big photo', () => {
       expect(difference(whole[last] as Uint8Array, soft[last] as Uint8Array)).toBeGreaterThan(10);
     });
   }
+});
+
+describe('the parts of a camera that closes in', () => {
+  const part = (asset: string, fromFrame: number, next: PhotoDetail | null): PhotoDetail => ({ asset, width: 10, height: 10, region: { x: 0, y: 0, w: 1, h: 1 }, photoWidth: 100, photoHeight: 100, fromFrame, next });
+  const scene = { id: 'c', detail: part('', 0, part('a.png', 20, part('b.png', 50, null))) } as unknown as PlanClip;
+
+  it('are shown one after the other, and none while the whole photo is enough', () => {
+    expect([0, 19, 20, 49, 50, 99].map((f) => detailIndexAt(scene, f))).toEqual([-1, -1, 1, 1, 2, 2]);
+    expect(detailClips(scene).map((c) => [c.id, c.asset])).toEqual([['c#detail1', 'a.png'], ['c#detail2', 'b.png']]);
+    expect(detailClips({ id: 'x' } as unknown as PlanClip)).toEqual([]);
+  });
 });

@@ -29,5 +29,5 @@ export { getTransition, registerTransition } from './transitionLibrary.js';
 export * from './particles.js';
 export { naturalSeconds, cameraPathAt, SECONDS_PER_UNIT } from './kenburns.js';
 export { setRendererLocale, rendererLocale, type RendererLocale } from './locale.js';
-export { DETAIL_SUFFIX, detailClip, detailClips, photoSize, photoSourceGlsl } from './photoSource.js';
+export { DETAIL_SUFFIX, detailClip, detailClips, detailIndexAt, detailParts, photoSize, photoSourceGlsl } from './photoSource.js';
 export { depth3dCamera, depth3dClips, depth3dBackgroundClip, depth3dDepthClip, DEPTH3D_BACKGROUND_SUFFIX, DEPTH3D_DEPTH_SUFFIX, DEPTH3D_MAX_SHIFT, type Depth3dCamera } from './depth3d.js';

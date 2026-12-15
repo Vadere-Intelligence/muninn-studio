@@ -278,7 +278,8 @@ public static class PhotoStream
     }
 
     /// <summary>Writes pixels as a lossless PNG (no alpha), under a temporary name first.</summary>
-    public static void SavePng(PhotoPixels pixels, string path)
+    /// <param name="packed">False: as they are, several times faster to write and to read, for files that do not last.</param>
+    public static void SavePng(PhotoPixels pixels, string path, bool packed = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var partial = Processing.CacheFile.TempPath(path);
@@ -291,7 +292,7 @@ public static class PhotoStream
                 {
                     using var map = new SKPixmap(info, (nint)p, info.RowBytes);
                     using var file = new SKFileWStream(partial);
-                    if (!map.Encode(file, new SKPngEncoderOptions(SKPngEncoderFilterFlags.Sub, 1)))
+                    if (!map.Encode(file, packed ? new SKPngEncoderOptions(SKPngEncoderFilterFlags.Sub, 1) : new SKPngEncoderOptions(SKPngEncoderFilterFlags.NoFilters, 0)))
                     {
                         throw new IOException($"The picture could not be written: {path}");
                     }

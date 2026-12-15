@@ -19,7 +19,7 @@ namespace Muninn.Analysis.Erase;
 /// </summary>
 public sealed class PhotoDetailer : IPhotoDetailer
 {
-    private const string Version = "pd1";
+    private const string Version = "pd2";
 
     /// <summary>Side of the grid the look-alike search runs at.</summary>
     private const int GridSide = 384;
@@ -219,6 +219,7 @@ public sealed class PhotoDetailer : IPhotoDetailer
         public void Paint(PhotoTiles photo, double kx, double ky, CancellationToken ct)
         {
             var full = Full(photo, kx, ky);
+            var gains = Texture is { } texture ? Gains(photo, texture, kx, ky) : [];
             var pixels = new uint[full.W * full.H];
             var changed = new bool[pixels.Length];
             Parallel.For(0, full.H, new ParallelOptions { MaxDegreeOfParallelism = PhotoStream.Threads, CancellationToken = ct }, row =>
@@ -269,7 +270,7 @@ public sealed class PhotoDetailer : IPhotoDetailer
                     }
                     else if (Texture is { } t)
                     {
-                        FromAround(photo, t, x, y, gx, gy, kx, ky, source, fine);
+                        FromAround(photo, t, gains, x, y, gx, gy, kx, ky, source, fine);
                     }
 
                     var result = 0xFF000000u;
@@ -286,7 +287,48 @@ public sealed class PhotoDetailer : IPhotoDetailer
             photo.Put(full, pixels, changed);
         }
 
-        private static void FromAround(PhotoTiles photo, Texture t, int x, int y, double gx, double gy, double kx, double ky, Span<float> source, Span<float> fine)
+        /// <summary>
+        /// The reduced photo cannot tell a smooth place from one with a pattern finer than its pixels, so a stamp of the pattern could land in the middle of a plain fill. The places
+        /// whose fine detail is far above what most of the hole gets are turned down to it (a hole in the middle of the pattern gets it whole: it is then what most of it gets).
+        /// </summary>
+        private static Dictionary<int, float> Gains(PhotoTiles photo, Texture t, double kx, double ky)
+        {
+            var cell = (double)t.Window.Side / t.Grid;
+            var strength = new Dictionary<int, float>();
+            Span<float> reduced = stackalloc float[3];
+            foreach (var source in t.Field.Where(f => f >= 0).Distinct())
+            {
+                double sum = 0;
+                var n = 0;
+                for (var j = 0; j < 4; j++)
+                {
+                    for (var i = 0; i < 4; i++)
+                    {
+                        var gx = t.Window.X + (((source % t.Grid) + ((i + 0.5) / 4)) * cell) - 0.5;
+                        var gy = t.Window.Y + (((source / t.Grid) + ((j + 0.5) / 4)) * cell) - 0.5;
+                        if (photo.Get((int)((gx + 0.5) * kx), (int)((gy + 0.5) * ky)) is { } pixel)
+                        {
+                            t.Reduced.Read(gx, gy, reduced);
+                            sum += Math.Abs(((pixel >> 8) & 255) - reduced[1]);
+                            n++;
+                        }
+                    }
+                }
+
+                strength[source] = n == 0 ? 0 : (float)(sum / n);
+            }
+
+            if (strength.Count == 0)
+            {
+                return [];
+            }
+
+            var used = t.Field.Where(f => f >= 0).Select(f => strength[f]).Order().ToArray();
+            var limit = (2.2f * used[(int)(used.Length * 0.75)]) + 2;
+            return strength.ToDictionary(e => e.Key, e => e.Value > limit ? limit / e.Value : 1);
+        }
+
+        private static void FromAround(PhotoTiles photo, Texture t, Dictionary<int, float> gains, int x, int y, double gx, double gy, double kx, double ky, Span<float> source, Span<float> fine)
         {
             var cell = (double)t.Window.Side / t.Grid;
             var cx = Math.Clamp((int)((gx + 0.5 - t.Window.X) / cell), 0, t.Grid - 1);
@@ -303,7 +345,7 @@ public sealed class PhotoDetailer : IPhotoDetailer
                 if (mx >= 0 && my >= 0 && mx < t.Window.Side && my < t.Window.Side && t.Mask[(my * t.Window.Side) + mx] == 0 && photo.Get(x + dx, y + dy) is { } there)
                 {
                     t.Reduced.Read(sx, sy, source);
-                    Fine(there, source, Math.Max(LeastTrust, t.Trust[i]), fine);
+                    Fine(there, source, Math.Max(LeastTrust, t.Trust[i]) * gains.GetValueOrDefault(t.Field[i], 1), fine);
                 }
             }
         }
