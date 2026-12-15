@@ -166,8 +166,11 @@ export class Muninn {
   // ---------- dialogs (native pickers are replaced by values the test sets) ----------
 
   private async installDialogs(): Promise<void> {
-    await this.app.evaluate(({ dialog }) => {
+    await this.app.evaluate(({ dialog, shell }) => {
       const g = globalThis as any;
+      // The real browser must not open: it is not what is tried, and it keeps the pipes of the app, so Playwright waited for ever for the app to close.
+      g.__opened = [];
+      shell.openExternal = (async (url: string) => void g.__opened.push(url)) as any;
       g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', shader: '', gpx: '', saveDir: '', savePrefix: '', saveAs: '', messages: [], answer: 1, asked: 0 };
       // Questions (e.g. "close anyway?" with work in progress): answered with `answer` (1 = the second button) and remembered.
       dialog.showMessageBox = (async (_w: unknown, options: any) => {
@@ -212,6 +215,11 @@ export class Muninn {
 
   async setDialogs(v: Partial<{ folder: string; songs: string[]; pick: string[]; iso: string; project: string; lut: string; shader: string; gpx: string; saveDir: string; savePrefix: string; saveAs: string; answer: number }>): Promise<void> {
     await this.app.evaluate((_e, patch) => Object.assign((globalThis as any).__dlg, patch), v);
+  }
+
+  /** The web pages the app has asked the system to open. */
+  async openedPages(): Promise<string[]> {
+    return this.app.evaluate(() => (globalThis as any).__opened);
   }
 
   /** How many times the app has asked for files or a folder: a change means it already has the answer of that moment. */

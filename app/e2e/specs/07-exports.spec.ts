@@ -130,6 +130,7 @@ test.describe('MP4 profiles', () => {
 
   test('YouTube 4K: 2160p at -14 LUFS', async () => {
     const file = await j.m().exportMp4(/YouTube 4K/, 'youtube');
+    expect(await j.m().openedPages(), 'the page to upload it opens').toEqual(['https://www.youtube.com/upload']);
     const p = probe(file);
     expect(p.video).toMatchObject({ width: 3840, height: 2160 });
     const lufs = loudness(file)!;
