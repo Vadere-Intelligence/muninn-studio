@@ -124,12 +124,17 @@ export class PhotoZoom {
           (info) => {
             if (this.sharp === sharp) {
               sharp.info = info;
+              this.player?.setPhotoDetails(this.details());
               this.update();
             }
           },
           () => undefined,
         );
       }
+    }
+    if (scene) {
+      // the editor opened again on the same photo: its sharp part is still on the card, and the player, made before this is known, has not been told
+      this.player?.setPhotoDetails(this.details());
     }
     this.update();
   }

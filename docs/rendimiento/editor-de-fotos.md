@@ -184,8 +184,20 @@ La 1.1.1 y la rama `cierre/ronda-1` en `e9e46c2`, por turnos en el mismo equipo,
 | Memoria máxima del motor, editor grande | 621-630 MB | 607-613 MB |
 
 - La memoria de la aplicación es la suma de la residente de sus procesos: lo que comparten se cuenta varias veces.
-- **Las fotos 3:2 paraban la ventana al abrir el editor.** Reducidas a 1536 de ancho miden 1024 de alto, una potencia de dos, y Mesa compila el sombreador otra
-  vez para esa clase de textura. Sin tarjeta se piden un poco más anchas (`detailWidth`). ⚠️ Deducido del código y de las esperas de la CI, sin medirlo aparte.
+
+### Abrir el editor grande
+
+Tiempo hasta que la ventana responde al primer clic, con `app/scripts/perf-open-editor.mjs` en un servidor de GitHub sin tarjeta, versiones alternadas y 3 veces cada una:
+
+| Ventana y foto | 1.1.1 | `26d00a3` | `cierre/ronda-1` |
+| --- | --- | --- | --- |
+| 1920 × 1080, foto 3:2 | 12,1-12,9 s | 12,0-13,3 s | 0,07-0,08 s |
+| 1920 × 1080, foto 4:3 | 0,06-0,07 s | 0,06-0,07 s | 0,07 s |
+| 1280 × 720, foto 3:2 | 13,4-14,2 s | 13,5-14,6 s | 0,06 s |
+| 1280 × 720, foto 4:3 | 13,4-13,6 s | 13,6-14,0 s | 0,06-0,08 s |
+
+Pasaba en cada apertura, también con los sombreadores ya guardados en el disco. Mesa compila el sombreador otra vez cuando un lado de una textura es potencia de dos: la
+foto 3:2 reducida a 1536 × 1024, o el fondo desenfocado de un fotograma de 1024 (64 de ancho). Sin tarjeta se pide un ancho que no da ninguna (`detailWidth`).
 
 ## Repetir las medidas
 

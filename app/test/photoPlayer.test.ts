@@ -117,3 +117,26 @@ describe('closing the big editor', () => {
     expect(told[0]).toBe('photo prepare');
   });
 });
+
+describe('opening the big editor again', () => {
+  it('tells the new player what is already known of the photo', async () => {
+    vi.stubGlobal('muninn', { call: async () => ({ width: 4608, height: 3072, tile: 512, levels: 2, files: [] }), cancel: () => undefined, onEvent: () => () => undefined });
+    const details: (readonly string[])[] = [];
+    const player = (): ZoomedPlayer => ({ setPhotoView: () => undefined, setPhotoDetails: (d) => void details.push([...d].map(([id, v]) => `${id} ${v.photoWidth}x${v.photoHeight}`)), preparePhotoView: () => undefined, photoPartBusy: false });
+    const clip = { id: 'a', kind: 'photo', asset: '/a.jpg', assetWidth: 1280, assetHeight: 853, startFrame: 0, frames: 100, fit: 'cover' } as PlanClip;
+    const scene = { plan: { width: 1536, height: 864, fps: { num: 25, den: 1 }, look: null, clips: [clip] } as unknown as RenderPlan, clipId: 'a', frame: 0, hold: false, files: { a: { path: '/p/a.jpg' } } };
+    const zoom = new PhotoZoom(() => undefined);
+    zoom.attach(player(), null);
+    zoom.setScene(scene);
+    await until(() => details.at(-1)?.[0] === 'a 4608x3072');
+    // closed: the player of the film, and then no photo
+    zoom.attach(player(), null, false);
+    zoom.setScene(null);
+    // and open again: the player comes first, as in the editor
+    details.length = 0;
+    zoom.attach(player(), null);
+    zoom.setScene(scene);
+    expect(details.at(-1)).toEqual(['a 4608x3072']);
+    vi.unstubAllGlobals();
+  });
+});
