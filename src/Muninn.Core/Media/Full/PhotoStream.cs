@@ -197,21 +197,35 @@ public static class PhotoStream
             skipped += step;
         }
 
+        // One strip is worked on while the next one is decoded: the decoder uses a single thread and is most of the time.
         var buffer = new byte[target.RowBytes * StripRows];
-        for (var row = first; row < last; row += StripRows)
+        var other = last - first > StripRows ? new byte[buffer.Length] : buffer;
+        var work = Task.CompletedTask;
+        try
         {
-            ct.ThrowIfCancellationRequested();
-            var rows = Math.Min(StripRows, last - row);
-            unsafe
+            for (var row = first; row < last; row += StripRows)
             {
-                fixed (byte* p = buffer)
+                ct.ThrowIfCancellationRequested();
+                var rows = Math.Min(StripRows, last - row);
+                unsafe
                 {
-                    // a damaged file ends early: what is missing keeps the colour the decoder gives it, as a whole decode does
-                    codec.GetScanlines((nint)p, rows, target.RowBytes);
+                    fixed (byte* p = buffer)
+                    {
+                        // a damaged file ends early: what is missing keeps the colour the decoder gives it, as a whole decode does
+                        codec.GetScanlines((nint)p, rows, target.RowBytes);
+                    }
                 }
-            }
 
-            Hand(new PhotoStrip(buffer, target.Width, row, rows, map), sinks, edit, ct);
+                work.GetAwaiter().GetResult();
+                var strip = new PhotoStrip(buffer, target.Width, row, rows, map);
+                work = Task.Run(() => Hand(strip, sinks, edit, ct), CancellationToken.None);
+                (buffer, other) = (other, buffer);
+            }
+        }
+        finally
+        {
+            // nobody may go on using the strip or the sinks after this returns, whatever ended it
+            work.GetAwaiter().GetResult();
         }
     }
 

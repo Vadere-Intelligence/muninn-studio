@@ -100,21 +100,21 @@ El contenedor no tiene los modelos. Se midió con respuestas simuladas de 0,6 a 
 ## Lo que empeora
 
 - Rellenar las 27 miniaturas de transiciones tarda más en total (4,8 s frente a 0,8-2,2 s) al dibujarse una a una por turnos. A cambio la lista aparece
-  antes. ⚠️ Sin confirmar cuánto se nota con una tarjeta gráfica.
+  antes. Corregido en parte después de la 1.1.1, y medido con tarjeta gráfica: ver [Primer uso](primer-uso.md).
 - El histograma, el recorte y las fotos de máscaras tardan algo más en rellenarse, sin bloquear la página.
 
 ## Sin verificar
 
 - Un equipo con tarjeta gráfica, y en particular el de Pedro.
 - Los modelos de IA reales y los vídeos.
-- El primer trazo de una máscara con pincel tarda 18-19 s en las dos versiones en el contenedor. ⚠️ Se supone que es el procesador compilando el
-  sombreador; no está confirmado.
+- El primer trazo de una máscara con pincel tarda 18-19 s en las dos versiones en el contenedor: el procesador compila otra vez el sombreador. La causa y
+  el arreglo, en [Primer uso](primer-uso.md).
 - `SearchHandlesAnEmptyLibraryAndRejectsAnUnknownScope` (servidor) falla en este Mac: necesita el modelo de texto CLIP y la CI la excluye.
 
 # Fotos muy grandes (200 Mpx), 1.1.2
 
 Medido el 2026-12-15 con `app/scripts/perf-big-photo.mjs` y una foto JPEG de 16320 × 12240 (72 MB, con líneas de un píxel hechas por
-`app/scripts/make-big-photo.mjs`): la 1.1.1 («antes», 3 veces) y esta rama («después», 2 veces), con la caché vacía en cada vez. Es la página de la
+`app/scripts/make-big-photo.mjs`): la 1.1.1 («antes») y la rama en `23ae0b2` («después»), 3 veces cada una y con la caché vacía en cada vez. Es la página de la
 aplicación en un Chromium sin ventana en un Mac mini M4 de 16 GB, con su tarjeta gráfica (`perf-bridge.mjs`), a 1920 × 1080 y densidad 1. No hay
 proceso principal de Electron ni pantalla de verdad. «Detalle» es lo que queda del contraste de las líneas de un píxel en la captura: 1 es todo, 0 nada.
 
@@ -122,24 +122,24 @@ proceso principal de Electron ni pantalla de verdad. «Detalle» es lo que queda
 | --- | --- | --- |
 | Editor grande: botón de tamaño real | «Máx. 24 %» | «100 %» |
 | Editor grande: detalle al máximo del botón | 0 | 1 |
-| Editor grande: hasta verla nítida al 100 %, la primera vez | nunca | 0,87-0,93 s |
+| Editor grande: hasta verla nítida al 100 %, la primera vez | nunca | 1,02-1,21 s |
 | Editor grande: lo que se dibuja al 100 % | 5120 × 2880 (toda la foto) | 2233 × 1513 (lo visible y un margen) |
 | Desplazarse: fotogramas por segundo / el más lento | 59 / 67 ms | 60 / 17 ms |
 | Desplazarse: paradas de la página | 85-143 ms | 0 |
-| Desplazarse: nítida otra vez al soltar | nunca | en la primera captura (menos de 45 ms) |
+| Desplazarse: nítida otra vez al soltar | nunca | en la primera captura (menos de 52 ms) |
 | Ampliar y reducir: fotogramas por segundo / el más lento | 60 / 17 ms | 60 / 17 ms |
 | «Borrar objetos»: imagen que se ve | 1600 × 1200 (10 % de la foto) | la foto, por trozos |
 | «Borrar objetos»: el «100 %» | un 10 % real | un 100 % real |
-| «Borrar objetos»: detalle / hasta verla nítida | 0 / nunca | 1 / 0,17-0,18 s (la foto ya estaba en trozos) |
+| «Borrar objetos»: detalle / hasta verla nítida | 0 / nunca | 1 / 0,18-0,19 s (la foto ya estaba en trozos) |
 | «Borrar objetos»: desplazarse y pintar, fotogramas por segundo / el más lento | 60 / 17 ms | 60 / 17 ms |
-| Pincel: del movimiento al segundo fotograma, mediana / máximo | 50 / 57-58 ms | 50 / 56-58 ms |
-| Memoria máxima de la página | 540-641 MB | 396-405 MB |
-| Memoria máxima del proceso de la tarjeta | 277-297 MB | 174-181 MB |
-| Memoria máxima del motor, editor grande | 481-543 MB | 435-441 MB |
-| Memoria máxima del motor, «Borrar objetos» | 234-242 MB | 512-523 MB |
+| Pincel: del movimiento al segundo fotograma, mediana / máximo | 50 / 57-58 ms | 50-51 / 55-85 ms |
+| Memoria máxima de la página | 540-641 MB | 337-401 MB |
+| Memoria máxima del proceso de la tarjeta | 277-297 MB | 138-159 MB |
+| Memoria máxima del motor, editor grande | 481-543 MB | 332-340 MB |
+| Memoria máxima del motor, «Borrar objetos» | 234-242 MB | 268-408 MB |
 | Trozos de esta foto en disco | — | 61 MB |
 
-Lo que no podía empeorar, con 200 fotos corrientes y las dos versiones por turnos, 3 veces cada una en el mismo equipo (`perf-first-use.mjs`):
+Lo que no podía empeorar, con 200 fotos corrientes y las dos versiones por turnos, 3 veces cada una en el mismo equipo (`perf-first-use.mjs`; la rama, en `f2105cc`, anterior a los últimos cambios):
 
 | | 1.1.1 | Esta rama |
 | --- | --- | --- |
@@ -149,6 +149,46 @@ Lo que no podía empeorar, con 200 fotos corrientes y las dos versiones por turn
 Los 50 ms del pincel son el paso de la sonda (dos fotogramas más la llamada), iguales en las dos versiones: no miden lo que se siente por debajo de eso.
 La memoria del proceso de la tarjeta es la residente del proceso; en un Mac la memoria de la tarjeta es la misma del equipo. El motor guarda la memoria
 de cortar la foto hasta que el sistema la pide: por eso sigue alta al pasar a «Borrar objetos».
+
+## Sin tarjeta gráfica
+
+La aplicación de Electron en un servidor de GitHub con 4 núcleos, donde todo lo dibuja el procesador (Mesa llvmpipe), a 1920 × 1080: la 1.1.1 y la rama en
+`23ae0b2` por turnos, con la misma foto. 4 veces cada una; el tiempo hasta verla nítida y la memoria de la aplicación, solo 2.
+
+| | Antes | Después |
+| --- | --- | --- |
+| Editor grande: hasta verla nítida al 100 %, la primera vez | nunca | **64-66 s** |
+| Desplazarse: fotogramas por segundo / el más lento | 27-29 / 467-500 ms | 49 / 133-183 ms |
+| Desplazarse: paradas de la página | 968-1162 ms | 504-574 ms |
+| Desplazarse: nítida otra vez al soltar | nunca | 0,21-0,44 s |
+| Ampliar y reducir: fotogramas por segundo / el más lento | 59-60 / 33 ms | 60 / 17-33 ms |
+| «Borrar objetos»: desplazarse, fotogramas por segundo / el más lento | 14-19 / 100 ms | 13-14 / 100-150 ms |
+| «Borrar objetos»: pintar, fotogramas por segundo / el más lento | 13-15 / 100-117 ms | 14-15 / 100 ms |
+| Pincel: del movimiento al segundo fotograma, mediana / máximo | 100-101 / 156-192 ms | 85-100 / 101-110 ms |
+| Memoria máxima de la aplicación sin el motor, editor grande | 2018-2120 MB | 1573-1680 MB |
+| Memoria máxima de la aplicación sin el motor, «Borrar objetos» | 1384-1445 MB | 1392-1476 MB |
+| Memoria máxima del motor, editor grande | 605-636 MB | 314-343 MB |
+| Memoria máxima del motor, «Borrar objetos» | 343-416 MB | 308-315 MB |
+
+- Los 64-66 s son casi todos, se supone, del procesador compilando el sombreador que dibuja una zona (⚠️ sin medir por separado). Pasa una vez por
+  apertura; mientras, se ve la foto reducida y el aviso «Afinando la foto…».
+- La memoria de la aplicación es la suma de la residente de sus procesos: lo que comparten se cuenta varias veces.
+- ⚠️ **«Borrar objetos» no sale nítido aquí en `23ae0b2`:** los trozos llegan, pero medio píxel desplazados, y las líneas de un píxel se quedan en gris.
+  En el Mac salen bien. Está pasado al arreglo de la ronda 1.
+
+## Repetir las medidas
+
+Con tarjeta, en un Mac, con `dotnet`, `cjpeg` y el Chromium de Playwright, y la versión ya compilada (`npm run app:build`):
+
+```bash
+node app/scripts/make-big-photo.mjs ~/grande.jpg
+MUNINN_PERF_APP=/ruta/a/la/version/app node app/scripts/perf-big-photo.mjs --host chromium --photo ~/grande.jpg --cache /tmp/cache-fotos --out out/medidas --tag final-1
+```
+
+`--cache` se borra al empezar. Sin tarjeta, en Linux, la misma orden sin `--host`, dentro de `xvfb-run -a -s "-screen 0 1920x1080x24"` y con
+`LIBGL_ALWAYS_SOFTWARE=1`. En GitHub lo hace entero la rama temporal `cierre/fotos-medidas-tmp`: se cambia el `ref` de `nueva` en
+`.github/workflows/medidas.yml` por el SHA completo de la versión y se empuja. Ese flujo añade a la sonda el interruptor `--disable-gpu-watchdog`, 45 s de
+paciencia en vez de 5 y la memoria de todos los procesos de Electron.
 
 ## Cómo funciona
 

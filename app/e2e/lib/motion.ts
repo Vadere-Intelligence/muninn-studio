@@ -23,13 +23,14 @@ function ff(args: string[]): void {
 /** Colour of the block that crosses the clip: pure cyan, which no photo and no part of the interface uses. */
 export const BLOCK_RGB: [number, number, number] = [0, 255, 255];
 
-/** A 3 s clip made from a photo, with a cyan block that crosses it and a tone (so the sound can be heard in the film). Photo and clip share their framing. */
+/** A 3 s clip made from a photo, with a cyan block that crosses it and a tone (so the sound can be heard in the film). Photo and clip share their framing; the clip is a little darker, because
+ * where the file does not say which moment is the photo Muninn looks for the frame that is most like it and ends the clip there, and which one that is depends on the photo. */
 export function makeClip(photo: string, out: string): { width: number; height: number } {
   ff([
     '-loop', '1', '-framerate', '15', '-t', '3', '-i', photo,
     '-f', 'lavfi', '-i', 'color=c=0x00ffff:s=140x140:r=15',
     '-f', 'lavfi', '-t', '3', '-i', 'sine=f=440',
-    '-filter_complex', "[0]scale=960:-2[bg];[bg][1]overlay=x='30+t*260':y='H*0.5-70+40*sin(t*5)':shortest=1,format=yuv420p[v]",
+    '-filter_complex', "[0]scale=960:-2,eq=brightness=-0.15[bg];[bg][1]overlay=x='30+t*260':y='H*0.5-70+40*sin(t*5)':shortest=1,format=yuv420p[v]",
     '-map', '[v]', '-map', '2:a', '-c:v', 'libx264', '-g', '15', '-c:a', 'aac', '-b:a', '96k', '-t', '3', '-movflags', '+faststart', out,
   ]);
   const r = spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', out], { encoding: 'utf8' });

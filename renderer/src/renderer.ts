@@ -652,6 +652,8 @@ export class FrameRenderer {
       const style = state.layers.find((l) => l.clip.map)?.clip.map?.style ?? 'classic';
       await ensureTextFonts([PALETTES[style]?.fontLabel ?? 'Plus Jakarta Sans', PALETTES[style]?.fontTitle ?? 'Plus Jakarta Sans']);
     }
+    // the fonts may take a moment, and this renderer may have been replaced meanwhile: the context is the next one's by then
+    this.alive();
     const gl = this.gl;
     gl.bindVertexArray(this.vao);
     gl.disable(gl.BLEND);

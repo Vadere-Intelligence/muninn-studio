@@ -4,6 +4,11 @@ using Xunit;
 
 namespace Muninn.Core.Tests;
 
+/// <summary>Alone: the memory it counts is the one of the whole process, with what other tests running at once would add.</summary>
+[CollectionDefinition(nameof(PhotoStreamTests), DisableParallelization = true)]
+public sealed class PhotoStreamCollection;
+
+[Collection(nameof(PhotoStreamTests))]
 public sealed class PhotoStreamTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "muninn-stream-" + Guid.NewGuid().ToString("N"));

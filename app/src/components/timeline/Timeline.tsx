@@ -231,7 +231,7 @@ const SceneBlock = memo(function SceneBlock({
         role="button"
         tabIndex={0}
         aria-pressed={selected}
-        aria-label={t(clip?.kind === 'video' ? 'timeline.sceneVideo' : 'timeline.scene', { n: span.index + 1, seconds: seconds1(span.visible) })}
+        aria-label={clip ? t(clip.kind === 'video' ? 'timeline.sceneVideo' : 'timeline.scene', { n: span.index + 1, seconds: seconds1(span.visible) }) : t('timeline.cover')}
         data-scene={span.id}
         onPointerDown={(e) => onDown(e, span)}
         className={cn(

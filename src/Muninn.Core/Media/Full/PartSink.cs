@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 
@@ -28,6 +30,10 @@ public sealed class PartSink : IStripSink
     private (int Start, float[] Weights)[] _rows = [];
     private readonly SortedDictionary<int, float[]> _open = [];
     private readonly Stack<float[]> _free = new();
+
+    // reused by every strip: an array for each row would be hundreds of megabytes for the collector to clear while the photo goes by
+    private float[][] _narrow = [];
+    private readonly ConcurrentBag<Vector128<float>[]> _wide = [];
     private int _next;
 
     /// <param name="area">The part, in pixels of the upright photo.</param>
@@ -127,13 +133,17 @@ public sealed class PartSink : IStripSink
         }
 
         var options = new ParallelOptions { MaxDegreeOfParallelism = PhotoStream.Threads, CancellationToken = ct };
-        var narrow = new float[to - from][];
-        Parallel.For(from, to, options, y =>
+        if (_narrow.Length < to - from)
         {
-            var row = new float[_outW * 4];
-            Across(strip.Rgba.AsSpan((y - strip.FirstRow) * stride, stride), row);
-            narrow[y - from] = row;
-        });
+            _narrow = Enumerable.Range(0, to - from).Select(_ => new float[_outW * 4]).ToArray();
+        }
+
+        var narrow = _narrow;
+        Parallel.For(from, to, options, () => _wide.TryTake(out var kept) ? kept : new Vector128<float>[_rect.W], (y, _, wide) =>
+        {
+            Across(strip.Rgba.AsSpan((y - strip.FirstRow) * stride, stride), wide, narrow[y - from]);
+            return wide;
+        }, _wide.Add);
 
         while (_next < _outH && _rows[_next].Start < to)
         {
@@ -159,14 +169,15 @@ public sealed class PartSink : IStripSink
         }
     }
 
-    private void Across(ReadOnlySpan<byte> row, float[] result)
+    // compiled at its best from the first call: the first photo of a session would otherwise be reduced with slow code
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void Across(ReadOnlySpan<byte> row, Vector128<float>[] pixels, float[] result)
     {
         var first = _rect.X;
-        var pixels = new Vector128<float>[_rect.W];
-        for (var i = 0; i < pixels.Length; i++)
+        var packed = MemoryMarshal.Cast<byte, uint>(row).Slice(first, pixels.Length);
+        for (var i = 0; i < packed.Length; i++)
         {
-            var at = (first + i) * 4;
-            pixels[i] = Vector128.Create(row[at], row[at + 1], (float)row[at + 2], 255f);
+            pixels[i] = Vector128.ConvertToSingle(Vector128.WidenLower(Vector128.WidenLower(Vector128.CreateScalarUnsafe(packed[i]).AsByte())).AsInt32());
         }
 
         var target = MemoryMarshal.Cast<float, Vector128<float>>(result.AsSpan());
@@ -184,6 +195,7 @@ public sealed class PartSink : IStripSink
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void Add(float[] row, float weight, float[] sum)
     {
         var a = MemoryMarshal.Cast<float, Vector<float>>(row);
@@ -199,6 +211,7 @@ public sealed class PartSink : IStripSink
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void Finish(int j, float[] sum)
     {
         var at = j * _outW * 4;

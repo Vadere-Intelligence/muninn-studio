@@ -581,6 +581,9 @@ public sealed partial class AppMethods
             Intro = null,
             AutoText = new AutoTextSettings(),
             Map = new MapSettings(),
+            // the film fades in and out, the photo alone must not: a short scene was always dark in the editor, and its light was judged on that
+            FadeIn = 0,
+            FadeOut = 0,
         };
     }
 

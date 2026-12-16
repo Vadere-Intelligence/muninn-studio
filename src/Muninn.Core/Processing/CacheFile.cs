@@ -19,17 +19,27 @@ public static class CacheFile
     /// <summary>
     /// Atomic publication of a finished temporary file. Two writers of the same cache entry can finish together; on Windows the second move then fails
     /// (access denied or sharing violation) while the first file is being replaced or read. A cache entry is the same content whoever made it, so when
-    /// the output already exists the loser's copy is dropped instead of failing the caller.
+    /// the output already exists the loser's copy is dropped instead of failing the caller. Windows also refuses to move a file just written while
+    /// something else (an antivirus, the indexer) is looking at it: that lasts an instant, so it is tried again for a couple of seconds.
     /// </summary>
     public static void Commit(string partial, string output)
     {
-        try
+        for (var wait = 10; ; wait *= 2)
         {
-            File.Move(partial, output, overwrite: true);
-        }
-        catch (Exception ex) when ((ex is UnauthorizedAccessException || ex is IOException) && File.Exists(output))
-        {
-            DeleteQuietly(partial);
+            try
+            {
+                File.Move(partial, output, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when ((ex is UnauthorizedAccessException || ex is IOException) && File.Exists(output))
+            {
+                DeleteQuietly(partial);
+                return;
+            }
+            catch (Exception ex) when ((ex is UnauthorizedAccessException || ex is IOException) && OperatingSystem.IsWindows() && wait <= 1280 && File.Exists(partial))
+            {
+                Thread.Sleep(wait);
+            }
         }
     }
 

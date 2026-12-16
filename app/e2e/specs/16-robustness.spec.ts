@@ -297,7 +297,13 @@ test.describe('robustness', () => {
     // the first one is on its way as soon as its file is chosen (a quick opening shows no notice: there is nothing on screen to wait for)
     await expect.poll(() => m.timesAsked(), { timeout: 15000, intervals: [10] }).toBe(asked + 1);
     await m.setDialogs({ project: second });
-    await m.page.keyboard.press('Control+o');
+    // while the notice of the last save is up the window takes no keys: press until the second is asked for
+    await expect(async () => {
+      if ((await m.timesAsked()) < asked + 2) {
+        await m.page.keyboard.press('Control+o');
+      }
+      expect(await m.timesAsked()).toBeGreaterThanOrEqual(asked + 2);
+    }).toPass({ timeout: 30000, intervals: [100] });
     await m.waitEditor(240000);
     await m.settle();
     await expect(titleButton(m)).toContainText('SECOND-PROJECT', { timeout: 20000 });
