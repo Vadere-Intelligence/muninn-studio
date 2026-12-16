@@ -84,7 +84,8 @@ Una pasada suelta con la máquina más libre y casi el mismo código dio 4,7 y 5
 1. **El shader de las fotos se compilaba varias veces.** Sin tarjeta, Mesa compila el shader otra vez para cada clase de textura que se le conecta (formato, filtro, mipmaps, tamaño potencia de
    dos), y este tarda unos 10 s. Donde una escena no tenía fondo desenfocado, tabla de color, pincel o sujeto se conectaba un relleno de otra clase. Ahora los
    rellenos son negros y de la misma clase que los de verdad (`renderer/src/renderer.ts`, `emptyBlur`). En un banco con solo el renderer, abrir una foto con fondo, otra sin él y un filtro en otro contexto
-   cuesta 15 + 17 + 12,7 s en la 1.1.1 y 9,7 s + 15 ms + 11 ms en la rama. El primer trazo de una máscara pagaba lo mismo; está corregido, pero ⚠️ sin medir.
+   cuesta 15 + 17 + 12,7 s en la 1.1.1 y 9,7 s + 15 ms + 11 ms en la rama. El primer trazo de una máscara pasa de 9,1 s a 51 ms
+   en el mismo banco (una pasada de cada).
 2. **Una miniatura por cada fotograma de la ventana.** La 1.1.1 esperaba a la tarjeta después de cada una, y sin tarjeta cada espera incluye repintar la ventana. Ahora van por tiras, que crecen mientras
    el turno sea corto (`TileStrip` en `lib/lookPreview.ts`: 50 ms por turno con tarjeta, 200 sin ella).
 3. **Los bloques grises repintaban la ventana al respirar.** Sin tarjeta se quedan quietos.
@@ -101,6 +102,12 @@ node app/scripts/perf-compare.mjs --open proyecto.muninn.json --runs 5 --app 1.1
 ```
 
 Deja la tabla en `out/review/perf/compare.md`. Con `--host chromium` mide la página sin ventana (solo en un Mac con el Chromium de Playwright) y con `--cold`, en Linux, cada pasada empieza sin shaders guardados.
+
+## Comprobado
+
+- Pruebas de píxeles del renderer con GL en el contenedor, un fichero cada vez: 376 pasan y 1 falla en la rama; 375 y 1 en la 1.1.1. Es el mismo fallo en las dos (`pair.pixels`, la junta de la pareja). Todas a la vez con la
+  máquina cargada fallan 21: es la carga, no el código.
+- El ahorro entre un contexto y otro depende de que Mesa haya escrito ya el shader en su caché. En una pasada del banco con mucha carga no llegó a tiempo y lo volvió a compilar.
 
 ## Sin verificar
 
