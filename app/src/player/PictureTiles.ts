@@ -9,6 +9,8 @@ import { placeInside } from './placeCanvas';
 // painted when the gesture rests or leaves the part, and takes its place once it is complete.
 
 const REST_MS = 90;
+/** The same where the processor draws: each step of a gesture takes it about 80 ms, and the photo would be taken for still between one and the next. */
+const SOFTWARE_REST_MS = 400;
 const TILES_PER_FRAME = 2;
 
 /** A part of the photo that the server made again (an object removed, a retouch), at full size. */
@@ -101,7 +103,7 @@ export class PictureTiles {
         }
       }
       this.update();
-    }, REST_MS);
+    }, this.software() ? SOFTWARE_REST_MS : REST_MS);
   }
 
   dispose(): void {

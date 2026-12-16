@@ -27,7 +27,7 @@ async function sharp(software: boolean): Promise<PictureTiles> {
   tiles.setZoom(at(0));
   tiles.setPhoto('/p/a.jpg', []);
   await vi.waitFor(() => expect(seen()).toBe(true), { timeout: 3000 });
-  await wait(150);
+  await wait(software ? 450 : 150);
   return tiles;
 }
 
@@ -35,17 +35,18 @@ it('without a graphics card only the plain picture moves, and the pixels of the 
   const tiles = await sharp(true);
   for (let x = 1; x <= 5; x++) {
     tiles.setZoom(at(x * 10));
+    // the next step of the hand comes late: the window is drawn some twelve times per second
+    await wait(120);
     expect(seen()).toBe(false);
-    await wait(20);
   }
-  await wait(120);
+  await wait(400);
   expect(seen()).toBe(true);
   // the photo lined up with the screen is not a gesture: nothing flickers
   tiles.setZoom(at(50.4));
   expect(seen()).toBe(true);
   tiles.setZoom(at(50.4, 4.5));
   expect(seen()).toBe(false);
-  await wait(120);
+  await wait(500);
   expect(seen()).toBe(true);
   tiles.dispose();
 });
