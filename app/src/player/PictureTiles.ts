@@ -89,10 +89,13 @@ export class PictureTiles {
     const b = zoom.view;
     this.zoom = zoom;
     // less than a pixel is the photo being lined up with the screen (`align`), not a gesture
-    if (a && this.shown && !this.moving && (a.scale !== b.scale || Math.abs(a.x - b.x) >= 1 || Math.abs(a.y - b.y) >= 1) && this.software()) {
+    if (a && !this.moving && (a.scale !== b.scale || Math.abs(a.x - b.x) >= 1 || Math.abs(a.y - b.y) >= 1) && this.software()) {
       this.moving = true;
       this.layer('transform');
-      this.shown.canvas.style.visibility = 'hidden';
+      // (tiles that arrive from now on wait for the rest too)
+      if (this.shown) {
+        this.shown.canvas.style.visibility = 'hidden';
+      }
     }
     window.clearTimeout(this.rest);
     this.rest = window.setTimeout(() => {
@@ -178,7 +181,8 @@ export class PictureTiles {
   private align({ view, fitted }: ZoomState, dpr: number): void {
     // only when one pixel of the photo takes a whole number of pixels of the screen is there something to line up
     const per = this.info ? (fitted.w * view.scale * dpr) / this.info.width : 0;
-    if (!this.nudge || per < 0.5 || Math.abs(per - Math.round(per)) > 1e-4) {
+    // while it moves there is nothing to line up yet, and the rest that brings the tiles back has to come
+    if (!this.nudge || this.moving || per < 0.5 || Math.abs(per - Math.round(per)) > 1e-4) {
       return;
     }
     const box = this.canvases[0].parentElement?.getBoundingClientRect();

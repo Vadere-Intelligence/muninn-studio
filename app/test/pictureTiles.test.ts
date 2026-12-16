@@ -65,6 +65,55 @@ it('with one, they are never taken away', async () => {
   tiles.dispose();
 });
 
+for (const software of [true, false]) {
+  it(`a retouch that arrives while the photo moves, half a pixel off, does not leave it blurred (${software ? 'without' : 'with'} a graphics card)`, async () => {
+    // 100 %: a pixel of the photo takes one of the screen
+    const full = at(0, 4608 / 900);
+    let now = full;
+    let left = 0;
+    box.getBoundingClientRect = () => new DOMRect(left, 0, 4608, 3072);
+    const move = (x: number): void => {
+      now = { ...full, view: { ...full.view, x } };
+      left = x;
+      tiles.setZoom(now);
+    };
+    const tiles: PictureTiles = new PictureTiles(canvases, () => undefined, (dx) => move(now.view.x + dx), () => software);
+    tiles.setZoom(now);
+    tiles.setPhoto('/p/a.jpg', []);
+    await vi.waitFor(() => expect(seen()).toBe(true), { timeout: 3000 });
+    await wait(500);
+    move(-1300.5);
+    expect(seen()).toBe(!software);
+    await wait(100);
+    tiles.setPhoto('/p/a.jpg', [{ path: '/r/1.png', region: { x: 0.1, y: 0.1, w: 0.1, h: 0.1 } }]);
+    await wait(1200);
+    expect(seen()).toBe(true);
+    expect(box.style.willChange).toBe('');
+    expect(Number.isInteger(left)).toBe(true);
+    tiles.dispose();
+  });
+}
+
+it('without a graphics card, the tiles that arrive in the middle of a gesture wait for the rest', async () => {
+  vi.stubGlobal('fetch', async () => {
+    await wait(350);
+    return { ok: true, blob: async () => ({}) };
+  });
+  const tiles = new PictureTiles(canvases, () => undefined, undefined, () => true);
+  tiles.setZoom(at(0));
+  tiles.setPhoto('/p/a.jpg', []);
+  // at rest for long enough to ask for them
+  await wait(60);
+  for (let x = 1; x <= 12; x++) {
+    tiles.setZoom(at(x * 10));
+    await wait(100);
+    expect(seen()).toBe(false);
+  }
+  await vi.waitFor(() => expect(seen()).toBe(true), { timeout: 3000 });
+  expect(box.style.willChange).toBe('');
+  tiles.dispose();
+});
+
 it('a photo with a side that is a power of two is read a pixel smaller there, and any other as it is', () => {
   expect(unevenSize(2048, 1536)).toMatchObject({ resizeWidth: 2047, resizeHeight: 1536 });
   expect(unevenSize(1024, 1024)).toMatchObject({ resizeWidth: 1023, resizeHeight: 1023 });
