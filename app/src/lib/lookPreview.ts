@@ -44,6 +44,11 @@ function openStudio(): Studio | null {
   return studio;
 }
 
+/** Whether this computer draws with the processor: there is no graphics card, or its driver does not work. */
+export function drawnBySoftware(): boolean {
+  return openStudio()?.software ?? false;
+}
+
 interface Task {
   /** Does not wait the moment after a press (see `AFTER_PRESS_MS`). */
   atOnce: boolean;

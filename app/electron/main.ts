@@ -1007,7 +1007,7 @@ function createWindow(): void {
       sandbox: true,
       webSecurity: true,
       backgroundThrottling: false,
-      additionalArguments: debugHooks ? ['--muninn-debug-hooks'] : [],
+      additionalArguments: [...(debugHooks ? ['--muninn-debug-hooks'] : []), ...(process.env.MUNINN_PHOTO_PARTS === '1' ? ['--muninn-photo-parts'] : [])],
     },
   });
   if (saved?.maximized) {

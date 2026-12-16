@@ -11,7 +11,8 @@ import { journey, type Muninn } from '../lib/app';
  */
 const W = 4608;
 const H = 3072;
-const j = journey({ name: '50-big-photo', width: 1280, height: 800 });
+// drawn by parts whatever draws it: without a graphics card, as in the CI, the app does not do it on its own
+const j = journey({ name: '50-big-photo', width: 1280, height: 800, env: { MUNINN_PHOTO_PARTS: '1' } });
 
 interface Box {
   x: number;

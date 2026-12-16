@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DetailTexture } from '../src/detailTexture.js';
 import { FrameRenderer, type MediaProvider } from '../src/renderer.js';
 import type { FrameState, PlanClip, RenderPlan } from '../src/plan.js';
 
@@ -10,8 +11,8 @@ interface Texture {
   filters: Record<string, string>;
 }
 
-/** Photo, blurred backdrop, colour table, curve, brushes and subject: the units of the layer shader. */
-const SAMPLERS = ['0:TEXTURE_2D', '1:TEXTURE_2D', '2:TEXTURE_3D', '3:TEXTURE_2D', '4:TEXTURE_2D_ARRAY', '5:TEXTURE_2D'];
+/** Photo, blurred backdrop, colour table, curve, brushes, subject and the sharp part of the photo: the units of the layer shader. */
+const SAMPLERS = ['0:TEXTURE_2D', '1:TEXTURE_2D', '2:TEXTURE_3D', '3:TEXTURE_2D', '4:TEXTURE_2D_ARRAY', '5:TEXTURE_2D', '7:TEXTURE_2D'];
 
 /** A graphics card that only remembers what each texture is made of, and which ones are connected when the layer shader draws. */
 function recordingCard() {
@@ -89,6 +90,23 @@ describe('what the layer shader is given where a scene lacks something', () => {
     for (const later of draws.slice(1)) {
       expect(kind(later as never)).toEqual(kind(draws[0] as never));
     }
+  });
+
+  it('also where the sharp part of a photo is still on its way', async () => {
+    const { gl, draws } = recordingCard();
+    const clip = photo('a', 'cover');
+    const renderer = new FrameRenderer(gl, film([clip]));
+    const media = pictures();
+    const view = { x: 0.4, y: 0.4, w: 0.2, h: 0.2, frameWidth: 4800, frameHeight: 2700, width: 960, height: 540 };
+    renderer.setPhotoDetails(new Map([['a', { photoWidth: 4800, photoHeight: 3200, part: null }]]));
+    await renderer.renderView(frame(clip), media, view);
+    const part = new DetailTexture(gl, 1500, 1100);
+    part.finish();
+    renderer.setPhotoDetails(new Map([['a', { photoWidth: 4800, photoHeight: 3200, part: { tex: part.tex, width: 1500, height: 1100, region: { x: 0.3, y: 0.3, w: 0.4, h: 0.4 } } }]]));
+    await renderer.renderView(frame(clip), media, view);
+    const sharp = draws.map((d) => (d as unknown as Record<string, Texture>)['7:TEXTURE_2D']!);
+    expect(sharp.map((t) => t.size)).toEqual([[3, 3], [1500, 1100]]);
+    expect(kind(draws[0] as never)).toEqual(kind(draws[1] as never));
   });
 });
 

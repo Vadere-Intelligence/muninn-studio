@@ -92,6 +92,7 @@ const api: MuninnApi = {
     remove: (p) => ipcRenderer.invoke('recent:remove', p),
   },
   debugHooks: process.argv.includes('--muninn-debug-hooks'),
+  photoParts: process.argv.includes('--muninn-photo-parts'),
   onCloseRequest: (handler) => {
     const listener = (_event: unknown, token: string): void => {
       // while the last save runs, the window is told every couple of seconds that it is still at it (it may take long: R3-7)
