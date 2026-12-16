@@ -137,6 +137,6 @@ Si la mezcla no admite una ganancia fija (picos o rango de volumen demasiado alt
 * **El diagnóstico de gráficos podía parar la ventana al abrir una película** (9,1 s en una de cuatro aperturas en el contenedor). Arreglado al integrar: el nombre de la tarjeta
   se pregunta desde un worker, que puede esperar sin parar la página.
 * **La primera vez que se eligen varias escenas** la ventana tarda de 8 a 9 s en dibujar en el contenedor: se compilan los shaders de los filtros. La página ya no se bloquea, pero
-  sin tarjeta gráfica el dibujo espera. La segunda vez son unos 100 ms. En un ordenador con tarjeta no está medido; es de la zona de fotos.
+  sin tarjeta gráfica el dibujo espera. La segunda vez son unos 100 ms. Corregido después de la 1.1.1 y medido con tarjeta: ver [Primer uso](primer-uso.md).
 * **Si a la máquina le falta la tipografía del menú de disco**, Muninn dice «Falta una foto o un vídeo de la película». El mensaje es engañoso; no se ha tocado.
 * Sin medir: modelos de IA, grabadora, descargas reales, tarjeta gráfica de verdad y bibliotecas de miles de fotos.
