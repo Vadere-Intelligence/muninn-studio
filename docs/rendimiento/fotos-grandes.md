@@ -45,7 +45,7 @@ Memoria: pico del proceso entero, con los modelos dentro.
 | Color | 6,7 s | 6,5 s | 1,0 s por zona | 2422 MB | 3143 MB |
 | Estilo | 5,4 s | 5,4 s | 0,9 s por zona | 875 MB | 1134 MB |
 
-Con una sola ejecución, diferencias de uno o dos segundos no dicen nada. Los picos de más de 2 GB son de los modelos y ya estaban. Leer una zona de una foto sin
+Esta tabla es anterior al arreglo de «La primera vista previa, por etapas», que acorta todos los pasos. Con una sola ejecución, diferencias de uno o dos segundos no dicen nada. Los picos de más de 2 GB son de los modelos y ya estaban. Leer una zona de una foto sin
 cambios usa unos 270 MB de proceso, y la foto entera de 200 Mpx con sus cambios se recorre en 1 a 2,6 s.
 
 ## ¿Sigue fluida la aplicación mientras calcula?
@@ -55,16 +55,37 @@ al mover un deslizador. Cinco rondas alternadas de 1.1.1 y de la rama, con el Ma
 
 | Qué | 1.1.1 (mediana; mínimo-máximo) | Rama |
 | --- | --- | --- |
-| Vista previa de dos manchas, primera vez en esa foto | 3,5 s (3,4-5,1) | 4,2 s (3,5-6,5) |
-| Vista previa de retrato, primera vez en esa foto | 7,7 s (7,0-9,6) | 8,9 s (6,2-11,2) |
+| Vista previa de dos manchas, primera vez en esa foto (antes del arreglo) | 3,5 s (3,4-5,1) | 4,2 s (3,5-6,5) |
+| Vista previa de retrato, primera vez en esa foto (antes del arreglo) | 7,7 s (7,0-9,6) | 8,9 s (6,2-11,2) |
 | Después, dos manchas a resolución original | no existía | 0,7 s (0,6-1,0) |
 | Después, retrato a resolución original | no existía | 1,8 s (1,6-2,4) |
 | Respuesta a otra llamada mientras calcula a resolución original | no existía | 1-3 ms de mediana, 8 ms la peor |
 | Respuesta a otra llamada mientras hace la vista previa | 2-3 ms, 29 ms la peor | 2-3 ms, 13 ms la peor |
 | Contestar a una cancelación pedida a los 300 ms | no existía | 6-10 ms |
 
-⚠️ **La primera vista previa sale algo más lenta**: entre 0,6 y 1,2 s de mediana, sobre 3,5 y 7,7 s. Los márgenes se solapan (una de las cinco rondas de retrato salió más
-rápida) y la causa no está aislada; el cambio en ese camino es el filtro con el que se reduce la foto a 3840.
+La primera vista previa salía entre 0,6 y 1,2 s más lenta en esa medida. La causa se buscó por etapas y está corregida: ver el apartado siguiente.
+
+## La primera vista previa, por etapas (2026-12-16)
+
+Motor directo, proceso nuevo y caché vacía en cada medida, cinco rondas alternadas con el Mac reservado. Medianas en milisegundos, 1.1.1 → rama.
+
+| Etapa | 200 Mpx | 24 Mpx | 12 Mpx |
+| --- | --- | --- | --- |
+| Reducir la foto a 3840 (leer, filtrar y guardar) | 1132 → 1101 | 570 → 500 | 514 → 474 |
+| Manchas: calcular y guardar el resultado | 5461 → 555 | 2601 → 497 | 2777 → 478 |
+| Retrato: ídem | 5488 → 764 | 2733 → 706 | 3330 → 768 |
+| **Vista previa de manchas, entera** | **7038 → 2028** | **3544 → 1372** | **3651 → 1324** |
+| **Vista previa de retrato, entera** | **7180 → 2192** | **3706 → 1624** | **4265 → 1670** |
+
+Las etapas de leer y guardar las dos imágenes de muestra no cambian (unos 150 y 40 ms cada una). No había trabajo para la resolución original antes de responder.
+
+- **Causa 1: reducir la foto.** El filtro nuevo esperaba a que cada franja estuviera descodificada y reservaba memoria por fila: unos 0,3 s más con 200 Mpx. Ahora filtra
+  una franja mientras se descodifica la siguiente y reutiliza sus búferes.
+- **Causa 2: guardar el resultado.** Casi todo el tiempo de un paso era comprimir su PNG al máximo, también en la 1.1.1, y la foto reducida de ahora conserva más grano y se
+  comprime peor. Se guarda con compresión rápida, igual de exacta; el fichero ocupa algo más.
+- **Memoria de Color y Caras.** La subida de la primera tabla era de la medida: incluía, en el mismo proceso, el trabajo a resolución original, y el pico residente cambia de una
+  ejecución a otra. Con el paso solo, la huella es de 2057 → 2032 MB en Color y 1506 → 1496 MB en Caras (mediana de tres). Componer después una zona a resolución original
+  suma unos 220 MB en Color y 25 MB en Caras. El pico es de los modelos.
 
 ## La exportación
 

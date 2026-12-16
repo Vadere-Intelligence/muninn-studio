@@ -112,6 +112,10 @@ public sealed class FaceRestorer : IPhotoRestorer, IDisposable
         return PhotoNormalizer.ReadPngSize(output);
     }
 
+    /// <summary>
+    /// A lossless PNG, packed the quick way: the results of the steps are made anew or thrown away with the cache, and packing one of 11 MP as tightly as a PNG goes took
+    /// longer than the step itself.
+    /// </summary>
     public static void SavePng(RgbImage image, string path)
     {
         var rgba = new byte[image.Width * image.Height * 4];
@@ -123,12 +127,7 @@ public sealed class FaceRestorer : IPhotoRestorer, IDisposable
             rgba[d + 3] = 255;
         }
 
-        using var bitmap = new SKBitmap(new SKImageInfo(image.Width, image.Height, SKColorType.Rgba8888, SKAlphaType.Opaque));
-        Marshal.Copy(rgba, 0, bitmap.GetPixels(), rgba.Length);
-        using var snapshot = SKImage.FromBitmap(bitmap);
-        using var encoded = snapshot.Encode(SKEncodedImageFormat.Png, 100);
-        using var file = File.Create(path);
-        encoded.SaveTo(file);
+        Muninn.Core.Media.Full.PhotoStream.SavePng(new Muninn.Core.Media.Full.PhotoPixels(image.Width, image.Height, rgba), path);
     }
 
     public static void SaveJpeg(RgbImage image, string path, int quality = 90)
