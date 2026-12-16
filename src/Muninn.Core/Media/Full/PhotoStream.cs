@@ -277,9 +277,11 @@ public static class PhotoStream
         return false;
     }
 
-    /// <summary>Writes pixels as a lossless PNG (no alpha), under a temporary name first.</summary>
-    /// <param name="packed">False: as they are, several times faster to write and to read, for files that do not last.</param>
-    public static void SavePng(PhotoPixels pixels, string path, bool packed = true)
+    /// <summary>
+    /// Writes pixels as a lossless PNG (no alpha), under a temporary name first. Lightly packed: a part of 4800 x 2700 takes 24 MB instead of 39 and a quarter of a second more,
+    /// and a 4K film has one for each scene whose camera moves.
+    /// </summary>
+    public static void SavePng(PhotoPixels pixels, string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var partial = Processing.CacheFile.TempPath(path);
@@ -294,7 +296,7 @@ public static class PhotoStream
                     // not a file opened by Skia: on Windows it cannot write in a folder whose name has accents
                     using var disk = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
                     using var file = new SKManagedWStream(disk);
-                    if (!map.Encode(file, packed ? new SKPngEncoderOptions(SKPngEncoderFilterFlags.Sub, 1) : new SKPngEncoderOptions(SKPngEncoderFilterFlags.NoFilters, 0)))
+                    if (!map.Encode(file, new SKPngEncoderOptions(SKPngEncoderFilterFlags.Sub, 1)))
                     {
                         throw new IOException($"The picture could not be written: {path}");
                     }

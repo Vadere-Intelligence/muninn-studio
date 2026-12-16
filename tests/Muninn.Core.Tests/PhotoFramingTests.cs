@@ -117,6 +117,7 @@ public sealed class PhotoFramingTests : IDisposable
 
         Assert.NotNull(last);
         Assert.True(last.Width >= last.Region.W * w * 0.99, "the closest part has the photo's own pixels");
+        Assert.True(new FileInfo(last.Asset).Length < last.Width * last.Height * 3L / 2, "the part is packed: a 4K film has one for each scene");
         var part = PhotoStream.Read(last.Asset, new(0, 0, last.Width, last.Height), last.Width, last.Height);
         var row = part.Height / 2 * part.Width * 4;
         Assert.InRange(Enumerable.Range(0, 200).Average(i => Math.Abs(part.Rgba[row + (i * 4)] - part.Rgba[row + (i * 4) + 4])), 150, 255);
