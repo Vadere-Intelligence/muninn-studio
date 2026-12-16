@@ -747,6 +747,12 @@ export class FrameRenderer {
     const gl = this.gl;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    if (x === 0) {
+      // once a frame is on the screen the browser owes the canvas a clearing, and pays it with the next drawing but not with a copy: asked for here, or it
+      // comes after the copy and leaves the canvas black
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
     gl.blitFramebuffer(0, 0, width, height, x, 0, x + width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }

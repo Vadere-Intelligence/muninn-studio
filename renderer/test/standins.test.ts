@@ -20,6 +20,7 @@ function recordingCard() {
   let program: { source: string } | null = null;
   const draws: Record<number, Texture>[] = [];
   const freed: Texture[] = [];
+  const calls: string[] = [];
   const at = (target: string): Texture => {
     const tex = bound.get(`${unit}:${target}`)!;
     tex.target = target;
@@ -41,6 +42,10 @@ function recordingCard() {
     activeTexture: (u: number) => void (unit = u),
     bindTexture: (target: string, tex: Texture) => void bound.set(`${unit}:${target}`, tex),
     texImage2D: (target: string, _level: number, format: string, w: number, h: number) => void Object.assign(at(target), { size: [w, h], format }),
+    texStorage2D: (target: string, levels: number, format: string, w: number, h: number) => void Object.assign(at(target), { size: [w, h], format, mipmaps: levels > 1 }),
+    texSubImage2D: () => undefined,
+    clear: () => void calls.push('clear'),
+    blitFramebuffer: () => void calls.push('copy'),
     deleteTexture: (tex: Texture) => void freed.push(tex),
     texImage3D: (target: string, _level: number, format: string, w: number, h: number, d: number) => void Object.assign(at(target), { size: [w, h, d], format }),
     texParameteri: (target: string, name: string, value: string) => void (at(target).filters[name] = value),
@@ -54,7 +59,7 @@ function recordingCard() {
   const gl = new Proxy(known, {
     get: (target, key) => (typeof key !== 'string' || key in target ? target[key as string] : /^[A-Z0-9_]+$/.test(key) ? key : () => (/^create|^get/.test(key) ? {} : undefined)),
   }) as unknown as WebGL2RenderingContext;
-  return { gl, draws, freed };
+  return { gl, draws, freed, calls };
 }
 
 const photo = (id: string, fit: PlanClip['fit']): PlanClip => ({ id, kind: 'photo', asset: `/${id}.jpg`, assetWidth: 960, assetHeight: 640, startFrame: 0, frames: 100, fit, kenBurns: null });
@@ -116,5 +121,24 @@ describe('a scene that is over', () => {
       expect(released.sort()).toEqual(loaded);
       expect(freed.filter((t) => t.size.join() === '1500,1100')).toHaveLength(2);
     }
+  });
+});
+
+describe('putting a frame on the canvas', () => {
+  it('clears it before copying: the clearing the browser owes after showing a frame would come later and leave it black', async () => {
+    const { gl, calls } = recordingCard();
+    const clip = photo('a', 'cover');
+    const renderer = new FrameRenderer(gl, film([clip]));
+    await renderer.renderFrame(frame(clip), pictures());
+    await renderer.renderView(frame(clip), pictures(), { x: 0, y: 0, w: 1, h: 1, frameWidth: 960, frameHeight: 540, width: 960, height: 540 });
+    calls.length = 0;
+    renderer.present();
+    renderer.presentView();
+    expect(calls).toEqual(['clear', 'copy', 'clear', 'copy']);
+    // several small pictures side by side: only the first one
+    calls.length = 0;
+    renderer.present(0);
+    renderer.present(168);
+    expect(calls).toEqual(['clear', 'copy', 'copy']);
   });
 });
