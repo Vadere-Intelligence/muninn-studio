@@ -160,7 +160,8 @@ test.describe('start screen: music, empty folder, recents', () => {
           // the suggestions replaced the fixed proposal: let Muninn choose
           await pick.click();
           await expect(create).toBeEnabled({ timeout: 20000 });
-          await expect(m.page.getByRole('button', { pressed: true, name: /^Quitar / }).first()).toBeVisible({ timeout: 20000 });
+          // the songs that fit the photos need not be of the mood of the style, whose list is the one below: the suggestions say they are in
+          await expect(m.page.getByRole('button', { name: /ya está añadida/ }).first()).toBeVisible({ timeout: 20000 });
         }
 
         // listening to one
