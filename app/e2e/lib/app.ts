@@ -582,11 +582,12 @@ export function newestFile(dir: string, prefix = '', ext = ''): string {
 
 /**
  * Registers the beforeAll/afterAll/afterEach of a journey: one app per spec file, shared by its serial tests.
- * `setup` runs once after launch (e.g. open the base project).
+ * `setup` runs once after launch (e.g. open the base project). `apart`: no test needs what another one did, so the ones after a failure run too (with the
+ * app opened and set up again).
  */
-export function journey(opts: LaunchOptions, setup?: (m: Muninn) => Promise<void>): { m: () => Muninn } {
+export function journey(opts: LaunchOptions & { apart?: boolean }, setup?: (m: Muninn) => Promise<void>): { m: () => Muninn } {
   let current: Muninn | null = null;
-  test.describe.configure({ mode: 'serial' });
+  test.describe.configure({ mode: opts.apart ? 'default' : 'serial' });
   test.beforeAll(async () => {
     current = await Muninn.launch(opts);
     if (setup) {
