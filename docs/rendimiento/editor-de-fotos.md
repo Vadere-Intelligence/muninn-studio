@@ -199,6 +199,27 @@ Tiempo hasta que la ventana responde al primer clic, con `app/scripts/perf-open-
 Pasaba en cada apertura, también con los sombreadores ya guardados en el disco. Mesa compila el sombreador otra vez cuando un lado de una textura es potencia de dos: la
 foto 3:2 reducida a 1536 × 1024, o el fondo desenfocado de un fotograma de 1024 (64 de ancho). Sin tarjeta se pide un ancho que no da ninguna (`detailWidth`).
 
+Una foto que no se reduce y ya tiene un lado así (2048 × 1536) paraba la ventana al ampliar: 14,3-15,0 s en la 1.1.1 y en `fcab822`. Sin tarjeta se lee con un píxel menos en
+ese lado (`unevenSize` en `Player.ts`): 0,27-0,28 s. Tres veces cada versión, alternadas en el mismo equipo.
+
+### Mover la foto en «Borrar objetos»
+
+Sin tarjeta, mientras se desplaza o se amplía solo se mueve la foto reducida, en una capa propia, y los trozos nítidos vuelven al parar (`PictureTiles`; también el pincel
+corrector y los ojos rojos, que no se han medido aparte). Foto de 4608 × 3072 a tamaño real, 6 pasadas de cada versión alternadas en dos equipos:
+
+| | 1.1.1 | Rama |
+| --- | --- | --- |
+| Desplazarse: fotogramas por segundo | 9,6-10,7 | 8,7-9,9 |
+| Desplazarse: el más lento | 150-167 ms | 150 ms |
+| Desplazarse: fotogramas de más de 150 ms | 4-13 | 0-1 |
+| Ampliar y reducir: fotogramas por segundo | 21,2-21,8 | 22,0-22,3 |
+| Ampliar y reducir: el más lento | 167 ms | 133-150 ms |
+| Nítida al parar | no | sí |
+
+- Antes de este cambio (`fcab822`), en otro equipo: desplazarse 11,8-13,0 frente a 13,7-14,1 de la 1.1.1, y ampliar 16,8-18,8 frente a 29,5-31,1.
+- Al desplazarse queda cerca de un 8 % menos de fotogramas. No son los trozos: quitándolos del todo la diferencia es parecida. ⚠️ La causa está sin averiguar; la rama mueve la
+  foto a su tamaño real y la 1.1.1, al 90 %.
+
 ## Repetir las medidas
 
 Con tarjeta, en un Mac, con `dotnet`, `cjpeg` y el Chromium de Playwright, y la versión ya compilada (`npm run app:build`):

@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { drawnBySoftware } from '@/lib/lookPreview';
 import type { PhotoInfo } from '@/lib/photoView';
 import { PhotoTiles } from '@/lib/photoTiles';
 import { PictureTiles, type PhotoPatch } from '@/player/PictureTiles';
@@ -74,7 +75,7 @@ export function TiledPicture({ path, patches = NO_PATCHES, zoom, nudge, onWaitin
     if (!a.current || !b.current) {
       return;
     }
-    const made = new PictureTiles([a.current, b.current], (w) => calls.current.onWaiting?.(w), (dx, dy) => calls.current.nudge?.(dx, dy));
+    const made = new PictureTiles([a.current, b.current], (w) => calls.current.onWaiting?.(w), (dx, dy) => calls.current.nudge?.(dx, dy), drawnBySoftware);
     tiles.current = made;
     made.setZoom(zoom.get());
     const stop = zoom.subscribe(() => made.setZoom(zoom.get()));

@@ -1,6 +1,6 @@
 import { FrameRenderer, RendererDisposedError, describeFrame, warmUp, warmUpView, viewReady, type LiveDetail, type MediaProvider, type PhotoView, type PlanClip, type RenderPlan } from 'muninn-renderer';
 import { t } from '@/lib/i18n';
-import { cardIdle } from '@/lib/lookPreview';
+import { cardIdle, drawnBySoftware } from '@/lib/lookPreview';
 import { fileUrl } from '@/lib/rpc';
 import { frameAtTime } from './frames';
 
@@ -18,6 +18,15 @@ interface VideoSlot {
 
 /** A video that has not shown its first frame after this long is given up (and tried again on the next frame that needs it). */
 const VIDEO_READY_TIMEOUT_MS = 8000;
+
+/**
+ * A photo with a side that is a power of two (2048 x 1536), a pixel smaller there; nothing for any other. Where the processor draws, its driver compiles the
+ * shader again for such a texture, with the window stopped for more than ten seconds.
+ */
+export function unevenSize(width: number, height: number): ImageBitmapOptions {
+  const power = (n: number): boolean => n > 2 && Number.isInteger(Math.log2(n));
+  return power(width) || power(height) ? { resizeWidth: width - (power(width) ? 1 : 0), resizeHeight: height - (power(height) ? 1 : 0), resizeQuality: 'high' } : {};
+}
 
 /** Decodes the proxies of the plan: photos as bitmaps, videos as <video> elements that play along with the clock. */
 class PreviewMedia implements MediaProvider {
@@ -38,7 +47,7 @@ class PreviewMedia implements MediaProvider {
         img.src = fileUrl(clip.asset);
         await img.decode();
         // flipY is baked in here: UNPACK_FLIP_Y_WEBGL is ignored for ImageBitmap sources (same as the export).
-        return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+        return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(drawnBySoftware() ? unevenSize(img.naturalWidth, img.naturalHeight) : {}) });
       })();
       // A failure (the proxy not written yet, a slow disk) is not remembered: the next frame that needs the photo tries again.
       const mine = p;
