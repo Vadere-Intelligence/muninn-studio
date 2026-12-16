@@ -5,6 +5,10 @@ using SkiaSharp;
 
 namespace Muninn.Core.Tests;
 
+/// <summary>Alone: they change the folder of the imported effects for the whole process and delete it, while any other test may be listing the transitions.</summary>
+[CollectionDefinition("UserShaders", DisableParallelization = true)]
+public sealed class UserShadersCollection;
+
 /// <summary>Luma transitions: the "Cortinillas" mask pack, its weight in the automatic pick, masks imported from pictures and the plan carrying the mask paths.</summary>
 [Collection("UserShaders")]
 public class LumaTests : IDisposable
