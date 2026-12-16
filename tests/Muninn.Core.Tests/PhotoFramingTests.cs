@@ -91,6 +91,21 @@ public sealed class PhotoFramingTests : IDisposable
     }
 
     [Fact]
+    public void APictureIsWrittenAlsoToANameWithoutAFolder()
+    {
+        var name = $"muninn-{Guid.NewGuid():N}.png";
+        try
+        {
+            PhotoStream.SavePng(new PhotoPixels(2, 1, [255, 0, 0, 255, 0, 255, 0, 255]), name);
+            Assert.Equal((2, 1), PhotoStream.UprightSize(Path.GetFullPath(name)));
+        }
+        finally
+        {
+            File.Delete(name);
+        }
+    }
+
+    [Fact]
     public async Task TheSceneCarriesItsPartsToThePlan()
     {
         // fine stripes: only a part at the photo's own size can hold them

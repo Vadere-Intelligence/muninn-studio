@@ -12,7 +12,7 @@ import { journey, type Muninn } from '../lib/app';
 const W = 4608;
 const H = 3072;
 // drawn by parts whatever draws it: without a graphics card, as in the CI, the app does not do it on its own
-const j = journey({ name: '50-big-photo', width: 1280, height: 800, env: { MUNINN_PHOTO_PARTS: '1' } });
+const j = journey({ name: '50-big-photo', width: 1280, height: 800, env: { MUNINN_PHOTO_PARTS: '1' }, apart: true });
 
 interface Box {
   x: number;
@@ -27,15 +27,43 @@ interface Shot {
   at: (x: number, y: number) => [number, number, number];
 }
 
-/** What is on the screen there, as the compositor shows it. */
+let moment = 0;
+/** The last picture of the window that was looked at. */
+let lastSeen = '';
+
+/**
+ * What is on the screen there. A capture is of the last frame composed, which may be of some time ago while the card is compiling: the page says which moment
+ * it is with a small square in its corner, and the capture that counts is the one that shows it. A frame holds the place of everything and what is drawn on it.
+ */
 async function pixels(m: Muninn, r: Box): Promise<Shot> {
-  const shot = await m.app.evaluate(async ({ BrowserWindow }, rect) => {
-    const image = await BrowserWindow.getAllWindows()[0]!.webContents.capturePage(rect);
-    return { ...image.getSize(), data: image.toBitmap().toString('base64') };
-  }, r);
-  const data = Buffer.from(shot.data, 'base64');
-  // BGRA
-  return { w: shot.width, h: shot.height, at: (x, y) => [data[(y * shot.width + x) * 4 + 2]!, data[(y * shot.width + x) * 4 + 1]!, data[(y * shot.width + x) * 4]!] };
+  moment = (moment + 1) % 343;
+  const now = [moment % 7, Math.floor(moment / 7) % 7, Math.floor(moment / 49)].map((n) => n * 40);
+  await m.page.evaluate((colour) => {
+    let square = document.getElementById('e2e-moment');
+    if (!square) {
+      square = document.body.appendChild(document.createElement('div'));
+      square.id = 'e2e-moment';
+      square.style.cssText = 'position:fixed;left:0;top:0;width:8px;height:8px;z-index:2147483647;pointer-events:none';
+    }
+    square.style.background = `rgb(${colour.join()})`;
+  }, now);
+  for (const until = Date.now() + 60000; ; ) {
+    const shot = await m.app.evaluate(async ({ BrowserWindow }) => {
+      const image = await BrowserWindow.getAllWindows()[0]!.webContents.capturePage();
+      return { ...image.getSize(), data: image.toBitmap().toString('base64'), png: image.toPNG().toString('base64') };
+    });
+    const data = Buffer.from(shot.data, 'base64');
+    // BGRA
+    const at = (x: number, y: number): [number, number, number] => [data[(y * shot.width + x) * 4 + 2]!, data[(y * shot.width + x) * 4 + 1]!, data[(y * shot.width + x) * 4]!];
+    if (shot.width > 0 && at(4, 4).every((v, k) => Math.abs(v - now[k]!) < 16)) {
+      lastSeen = shot.png;
+      return { w: Math.min(r.width, shot.width - r.x), h: Math.min(r.height, shot.height - r.y), at: (x, y) => at(r.x + x, r.y + y) };
+    }
+    if (Date.now() > until) {
+      throw new Error('the window does not show what the page has drawn');
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
 interface Match {
@@ -168,6 +196,14 @@ async function openEditor(page: Page): Promise<void> {
   await expect(page.getByTestId('photo-editor')).toBeVisible();
 }
 
+/** The film's own editor, whatever the test before left open. */
+async function closeEditor(page: Page): Promise<void> {
+  if (await page.getByTestId('photo-editor').isVisible()) {
+    await page.keyboard.press('Escape');
+  }
+  await expect(page.getByTestId('photo-editor')).toBeHidden();
+}
+
 const editorViewport = (page: Page): Promise<Box> => boxOf(page.getByTestId('photo-editor').getByTestId('zoom-bar').locator('xpath=..'));
 
 async function openAt100(page: Page): Promise<void> {
@@ -204,6 +240,14 @@ test.describe('a very big photo', () => {
         return method === 'erase.info' ? { fill: true, select: false, high: false, people: false } : real(event, method, params, id);
       });
     });
+    // without a graphics card the first part ever drawn waits for its shader, from twenty seconds to more than a minute when the computer has more to do: that is
+    // waited for here, once, and what the tests look at afterwards has the time of something that is ready
+    await openEditor(m.page);
+    await openAt100(m.page);
+    await expect.poll(() => photoInEditor(m.page).then((at) => at !== null), { timeout: 300000 }).toBe(true);
+    await expect(m.page.getByTestId('photo-sharpening')).toHaveCount(0, { timeout: 300000 });
+    await pixels(m, { x: 0, y: 0, width: 8, height: 8 });
+    await closeEditor(m.page);
   });
 
   test('100 % in the big editor is every pixel of the photo, and moving it leaves no gap', async ({}, info) => {
@@ -213,11 +257,17 @@ test.describe('a very big photo', () => {
     await expect(page.getByTestId('zoom-100')).toHaveText('100 %');
     await openAt100(page);
     const look = async (): Promise<Match> => compare(m, clear(await editorViewport(page)), await photoInEditor(page));
-    // the first part waits for its shader: without a graphics card, where only this test asks for parts, compiling it takes a minute or more
-    await expect.poll(async () => (await look()).lines, { timeout: 240000 }).toBeGreaterThan(0.98);
+    await expect.poll(async () => (await look()).lines, { timeout: 60000 }).toBeGreaterThan(0.98);
     const still = await look();
     expect(still.worst).toBeLessThan(5);
     await m.shot('editor-100', info);
+    // the whole frame behind the part, which shows when the photo is moved faster than it is drawn
+    const behind = await page.getByTestId('photo-behind').evaluate((c: HTMLCanvasElement) => {
+      const small = new OffscreenCanvas(8, 8).getContext('2d')!;
+      small.drawImage(c, 0, 0, 8, 8);
+      return [...small.getImageData(4, 4, 1, 1).data].slice(0, 3);
+    });
+    backgroundAt(W / 2, H / 2, W, H).forEach((v: number, k: number) => expect(Math.abs(behind[k]! - v), `behind: ${behind.join()}`).toBeLessThan(40));
 
     // a long drag, looked at while the button is down: soft at worst, never black nor with a jump of colour
     const v = await editorViewport(page);
@@ -239,7 +289,11 @@ test.describe('a very big photo', () => {
       await place();
       if (i % 6 === 0) {
         const shot = await pixels(m, area);
-        expect(Math.min(...places.map((p) => matches(shot, area, p).worst)), `step ${i}`).toBeLessThan(9);
+        const worst = Math.min(...places.map((p) => matches(shot, area, p).worst));
+        if (worst >= 9) {
+          await info.attach(`step ${i}`, { body: Buffer.from(lastSeen, 'base64'), contentType: 'image/png' });
+        }
+        expect(worst, `step ${i}`).toBeLessThan(9);
       }
     }
     await page.mouse.up();
@@ -293,6 +347,7 @@ test.describe('a very big photo', () => {
   test('«Borrar objetos» shows every pixel and the brush paints where it is seen', async ({}, info) => {
     const m = j.m();
     const page = m.page;
+    await closeEditor(page);
     await m.inspectorTab('Más');
     await page.locator('aside').last().getByRole('button', { name: 'Borrar objetos', exact: true }).first().click();
     await page.getByTestId('erase-open').click();
@@ -342,6 +397,7 @@ test.describe('a very big photo', () => {
     test.setTimeout(400000);
     const m = j.m();
     const page = m.page;
+    await closeEditor(page);
     await m.inspectorTab('Más');
     if (!(await page.getByTestId('spot-open').isVisible())) {
       await page.locator('aside').last().getByRole('button', { name: /^Retoque/ }).first().click();

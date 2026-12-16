@@ -246,4 +246,16 @@ describe('the big photo editor draws at the size it is looked at (R1-3)', () => 
     expect(detailWidth(1600, 1, 3, 800)).toBe(2048);
     expect(detailWidth(300, 1, 1, 400)).toBe(PREVIEW_WIDTH);
   });
+
+  it('where the processor draws, no side of the reduced photo is a power of two, and nothing else changes', () => {
+    expect(detailWidth(1500, 1, 1, 8000)).toBe(1536);
+    // 3:2, upright or not: 1536 x 1024 would be another kind of texture
+    expect(detailWidth(1500, 1, 1, 8000, 1600 / 1067)).toBe(1600);
+    expect(detailWidth(1500, 1, 1, 8000, 2 / 3)).toBe(1600);
+    expect(detailWidth(1500, 1, 1, 8000, 4 / 3)).toBe(1536);
+    // 2048 and 1024 are one themselves, and so is their backdrop
+    expect(detailWidth(2000, 1, 1, 8000, 4 / 3)).toBe(2112);
+    expect(detailWidth(1000, 1, 1, 8000, 4 / 3)).toBe(1088);
+    expect(detailWidth(5120, 1, 1, 8000, 5 / 4)).toBe(DETAIL_MAX_WIDTH - 64);
+  });
 });
