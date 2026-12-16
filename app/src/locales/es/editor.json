@@ -324,7 +324,7 @@
   "editor.photo.fit": "Ajustar",
   "editor.photo.oneToOne": "100 %",
   "editor.photo.sharpest": "Máx. {percent} %",
-  "editor.photo.sharpestHint": "El máximo detalle que el editor puede mostrar aquí. Las fotos en 3D, las de 360°, dos fotos juntas y los efectos que deforman o repiten la foto (espejos, caleidoscopios, ondas…) necesitan la foto entera a la vez.",
+  "editor.photo.sharpestHint": "El máximo detalle que el editor puede mostrar aquí. Las fotos en 3D, las de 360°, dos fotos juntas y los efectos que deforman o repiten la foto (espejos, caleidoscopios, ondas…) necesitan la foto entera a la vez. Sin tarjeta gráfica ocurre con todas las fotos muy grandes.",
   "editor.photo.sharpening": "Afinando la foto…",
   "editor.photo.zoomIn": "Acercar",
   "editor.photo.zoomOut": "Alejar",
