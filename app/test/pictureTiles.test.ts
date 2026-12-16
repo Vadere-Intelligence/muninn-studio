@@ -56,6 +56,20 @@ it('without a graphics card only the plain picture moves, and the pixels of the 
   tiles.dispose();
 });
 
+it('where two photos share the box that moves, that box is the layer', async () => {
+  const moved = document.createElement('div');
+  moved.setAttribute('data-zoom-box', '');
+  moved.append(box);
+  const tiles = await sharp(true);
+  tiles.setZoom(at(10));
+  expect(moved.style.willChange).toBe('transform');
+  expect(box.style.willChange).toBe('');
+  await wait(500);
+  expect(moved.style.willChange).toBe('');
+  expect(seen()).toBe(true);
+  tiles.dispose();
+});
+
 it('with one, they are never taken away', async () => {
   const tiles = await sharp(false);
   tiles.setZoom(at(80));

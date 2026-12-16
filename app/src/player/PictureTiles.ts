@@ -113,7 +113,9 @@ export class PictureTiles {
 
   /** Moved as a layer of its own, the plain picture is drawn once and not again with each step. */
   private layer(change: string): void {
-    const box = this.canvases[0].parentElement;
+    const own = this.canvases[0];
+    // where two photos share one box (before and after), what moves is that box and not what holds these canvases
+    const box = own.closest<HTMLElement>('[data-zoom-box]') ?? own.parentElement;
     if (box) {
       box.style.willChange = change;
     }

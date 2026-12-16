@@ -498,7 +498,7 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
           {pair ? (
             <div className="mx-auto w-full space-y-1.5" style={{ maxWidth: `calc(min(62vh, 680px) * ${Math.min(2.2, Math.max(0.5, aspect))})` }}>
               <div ref={resultZoom.viewportRef} className={'group/zoom relative overflow-hidden rounded-xl data-[pan=grabbing]:cursor-grabbing data-[pan=space]:cursor-grab'} data-testid="erase-result-viewport">
-                <div ref={resultZoom.contentRef} style={{ transformOrigin: 'center' }}>
+                <div ref={resultZoom.contentRef} data-zoom-box="" style={{ transformOrigin: 'center' }}>
                   <BeforeAfter before={pair.before} after={pair.after} afterLabel={t('tools.erase.withoutObject')} beforeLayer={<TiledPicture path={source} zoom={resultZoom.store} />} afterLayer={<TiledPicture path={result.patches ? source : null} patches={result.patches ?? NO_PATCHES} zoom={resultZoom.store} nudge={resultZoom.nudge} onWaiting={setSharpening} />} />
                 </div>
                 <SharpeningNote active={sharpening || result.waiting} className="absolute bottom-3 left-3" />
