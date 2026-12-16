@@ -297,6 +297,8 @@ public static class PhotoStream
     /// </summary>
     public static void SavePng(PhotoPixels pixels, string path)
     {
+        // the command line writes where it is told, also to a name without a folder
+        path = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var partial = Processing.CacheFile.TempPath(path);
         try
