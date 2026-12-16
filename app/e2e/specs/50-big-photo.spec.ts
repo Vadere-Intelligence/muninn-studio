@@ -205,7 +205,8 @@ test.describe('a very big photo', () => {
     await expect(page.getByTestId('zoom-100')).toHaveText('100 %');
     await openAt100(page);
     const look = async (): Promise<Match> => compare(m, clear(await editorViewport(page)), await photoInEditor(page));
-    await expect.poll(async () => (await look()).lines, { timeout: 60000 }).toBeGreaterThan(0.98);
+    // the first part waits for its shader: without a graphics card, where only this test asks for parts, compiling it takes a minute or more
+    await expect.poll(async () => (await look()).lines, { timeout: 240000 }).toBeGreaterThan(0.98);
     const still = await look();
     expect(still.worst).toBeLessThan(5);
     await m.shot('editor-100', info);
