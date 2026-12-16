@@ -106,7 +106,8 @@ test.describe('discs', () => {
     const mainDuration = /index:\s+1 duration: (\d+):(\d+):(\d+)/.exec(titles.stdout);
     expect(mainDuration, 'title 1 has a duration').toBeTruthy();
     const secs = Number(mainDuration![1]) * 3600 + Number(mainDuration![2]) * 60 + Number(mainDuration![3]);
-    expect(Math.abs(secs - (await m.duration())), 'the title is as long as the film').toBeLessThan(4);
+    const film = await m.duration();
+    expect(Math.abs(secs - film), `the title is as long as the film (${film} s); the disc lists:\n${titles.stdout}`).toBeLessThan(4);
     // The covers open on top and the ready screen is still there afterwards.
     await m.page.getByRole('button', { name: 'Hacer la carátula y la etiqueta del disco' }).click();
     await expect(m.page.getByTestId('covers-dialog')).toBeVisible();
