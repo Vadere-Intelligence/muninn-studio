@@ -112,6 +112,11 @@ export class PhotoZoom {
     this.live = false;
     if (scene) {
       this.player?.preparePhotoView();
+    } else {
+      // the tiles on their way are for nobody: what is in the queue only closes its picture once its part is stopped
+      this.stopMaking();
+      this.onWaiting(false);
+      this.queue.splice(0).forEach((w) => w());
     }
     const clip = this.clip();
     const file = scene && clip ? scene.files[clip.id] : undefined;
@@ -348,7 +353,10 @@ export class PhotoZoom {
     this.queue.push(work);
     if (!this.raf) {
       const turn = (): void => {
-        if (!this.player || !this.player.photoPartBusy) {
+        if (!this.scene) {
+          // closed meanwhile: the player of the film never gets ready for parts
+          this.queue.splice(0).forEach((w) => w());
+        } else if (!this.player || !this.player.photoPartBusy) {
           this.queue.splice(0, TILES_PER_FRAME).forEach((w) => w());
         }
         this.raf = this.queue.length > 0 ? requestAnimationFrame(turn) : 0;
