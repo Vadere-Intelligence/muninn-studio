@@ -556,7 +556,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     lastPlayer.current = player;
     player.setMuted(mutedRef.current);
     player.setDevelopView(developView.current);
-    photoParts.current?.attach(player, surfaceRef.current?.gl ?? null);
+    photoParts.current?.attach(player, surfaceRef.current?.gl ?? null, alone);
     if (!freeze.current.planReady(shownPlan.clips.length)) {
       setFrozen(false);
     }

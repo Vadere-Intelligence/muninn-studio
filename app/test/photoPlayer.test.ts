@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
-import type { PhotoView, RenderPlan } from 'muninn-renderer';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { PhotoView, PlanClip, RenderPlan } from 'muninn-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The real player with a renderer that only writes down what it is asked for.
 const asked = vi.hoisted(() => [] as string[]);
+const card = vi.hoisted(() => ({ compiled: false, waits: 0 }));
 vi.mock('muninn-renderer', async (original) => ({
   ...(await original<object>()),
   warmUp: () => null,
   warmUpView: () => null,
+  viewReady: () => card.compiled,
   FrameRenderer: class {
     renderFrame = async (): Promise<void> => void asked.push('frame');
     renderView = async (_s: unknown, _m: unknown, view: PhotoView): Promise<void> => void asked.push(view.w === 1 ? 'whole' : 'part');
@@ -18,8 +20,9 @@ vi.mock('muninn-renderer', async (original) => ({
     dispose = (): void => undefined;
   },
 }));
-vi.mock('@/lib/lookPreview', () => ({ cardIdle: async () => undefined, drawnBySoftware: () => false }));
+vi.mock('@/lib/lookPreview', () => ({ cardIdle: async () => void card.waits++, drawnBySoftware: () => false }));
 
+import { PhotoZoom, type ZoomedPlayer } from '../src/player/PhotoZoom';
 import { Player, type PreviewSurface } from '../src/player/Player';
 
 let player: Player;
@@ -34,6 +37,7 @@ const until = async (there: () => boolean): Promise<void> => {
 beforeEach(() => {
   asked.length = 0;
   copies = 0;
+  Object.assign(card, { compiled: false, waits: 0 });
   const canvas = document.createElement('canvas');
   const clip = { id: 'a', kind: 'photo', asset: '/a.jpg', assetWidth: 960, assetHeight: 640, startFrame: 0, frames: 100, fit: 'cover', kenBurns: null };
   const plan = { version: 1, filmId: 'x', width: 960, height: 540, fps: { num: 25, den: 1 }, totalFrames: 100, duration: 4, fadeInFrames: 0, fadeOutFrames: 0, clips: [clip], transitions: [], titles: [] } as unknown as RenderPlan;
@@ -70,4 +74,46 @@ it('the whole frame is copied behind the photo only when a part of it is drawn, 
   player.setPhotoView(part);
   await until(() => asked.includes('whole'));
   await until(() => copies === 2);
+});
+
+it('after an edit the first picture is already the part: the player before this one had its shader compiled', async () => {
+  card.compiled = true;
+  player.setPhotoView({ x: 0.4, y: 0.4, w: 0.2, h: 0.2, frameWidth: 4800, frameHeight: 2700, width: 960, height: 540 });
+  await until(() => asked.includes('part'));
+  expect(asked).toEqual(['whole', 'part']);
+});
+
+it('a whole frame waits for the card only while it compiles what draws the parts', async () => {
+  const frames = async (n: number): Promise<void> => {
+    const from = asked.length;
+    for (let i = 1; i <= n; i++) {
+      player.setLookOverrides({ film: { exposure: i / 10 } });
+      await until(() => asked.length >= from + i);
+    }
+  };
+  await frames(3);
+  expect(card.waits).toBe(0);
+  player.preparePhotoView();
+  await until(() => !player.photoPartBusy);
+  card.waits = 0;
+  await frames(5);
+  expect(card.waits).toBe(0);
+});
+
+describe('closing the big editor', () => {
+  it('gives nothing of the photo to the player of the film, which is made before the editor says that the photo is gone', () => {
+    const told: string[] = [];
+    const player = (name: string): ZoomedPlayer => ({ setPhotoView: (v) => void told.push(`${name} view ${v ? 'part' : 'whole'}`), setPhotoDetails: () => void told.push(`${name} details`), preparePhotoView: () => void told.push(`${name} prepare`), photoPartBusy: false });
+    const zoom = new PhotoZoom(() => undefined);
+    zoom.attach(player('photo'), null);
+    const clip = { id: 'a', kind: 'photo', asset: '/a.jpg', assetWidth: 1280, assetHeight: 853, startFrame: 0, frames: 100, fit: 'cover' } as PlanClip;
+    zoom.setScene({ plan: { width: 1536, height: 864, fps: { num: 25, den: 1 }, look: null, clips: [clip] } as unknown as RenderPlan, clipId: 'a', frame: 0, hold: false, files: {} });
+    expect(told).toContain('photo prepare');
+    told.length = 0;
+    zoom.attach(player('film'), null, false);
+    expect(told).toEqual([]);
+    // and the next one of the photo gets it all again
+    zoom.attach(player('photo'), null);
+    expect(told[0]).toBe('photo prepare');
+  });
 });

@@ -1,4 +1,4 @@
-import { FrameRenderer, RendererDisposedError, describeFrame, warmUp, warmUpView, type LiveDetail, type MediaProvider, type PhotoView, type PlanClip, type RenderPlan } from 'muninn-renderer';
+import { FrameRenderer, RendererDisposedError, describeFrame, warmUp, warmUpView, viewReady, type LiveDetail, type MediaProvider, type PhotoView, type PlanClip, type RenderPlan } from 'muninn-renderer';
 import { t } from '@/lib/i18n';
 import { cardIdle } from '@/lib/lookPreview';
 import { fileUrl } from '@/lib/rpc';
@@ -427,6 +427,11 @@ export class Player {
       return;
     }
     this.partsAsked = true;
+    if (viewReady(this.gl)) {
+      // the player before this one had it compiled: the first picture is already the part, not the whole frame enlarged for a moment
+      this.partsReady = true;
+      return;
+    }
     void (async () => {
       await cardIdle(this.gl);
       await warmUpView(this.gl);
@@ -675,7 +680,7 @@ export class Player {
         renderer.presentView(0);
       } else {
         await renderer.renderFrame(state, this.media);
-        if (this.partsAsked) {
+        if (this.partsAsked && !this.partsReady) {
           // the card may be compiling what draws the parts: as below, the canvas is not touched until it is done
           await cardIdle(this.gl);
         }

@@ -53,6 +53,12 @@ export class ContextPrograms {
     return entry;
   }
 
+  /** Whether a program can be drawn with right now without stopping the page. Does not start compiling it. */
+  compiled(vs: string, fs: string): boolean {
+    const entry = this.entries.get(`${vs}\0${fs}`);
+    return !!entry && (entry.ready || (!!this.parallel && this.gl.getProgramParameter(entry.program, this.parallel.COMPLETION_STATUS_KHR) === true));
+  }
+
   /** The program, compiled once per context. Throws with the driver's words when it does not compile (and forgets it). */
   get(vs: string, fs: string, label: string): WebGLProgram {
     const entry = this.start(vs, fs);

@@ -439,6 +439,11 @@ export function warmUpView(gl: WebGL2RenderingContext): Promise<void> | null {
   return programsOf(gl).warm([[VIEW_VERTEX_SHADER, LAYER_DETAIL_FS]], Infinity);
 }
 
+/** Whether what `renderView` draws with is compiled on this context (by the player before this one, as a rule). */
+export function viewReady(gl: WebGL2RenderingContext): boolean {
+  return programsOf(gl).compiled(VIEW_VERTEX_SHADER, LAYER_DETAIL_FS);
+}
+
 /** Compiles the shader of one transition without stopping the page; resolves when it is ready. An unknown one is told when it is drawn. */
 export function warmUpTransition(gl: WebGL2RenderingContext, name: string): Promise<void> | null {
   try {

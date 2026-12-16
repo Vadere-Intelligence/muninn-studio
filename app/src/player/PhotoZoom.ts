@@ -91,14 +91,19 @@ export class PhotoZoom {
     private readonly software: () => boolean = () => false,
   ) {}
 
-  /** A new player draws (after every edit): it gets the part on screen and its pixels, which are still good when the photo is the same. */
-  attach(player: ZoomedPlayer | null, gl: WebGL2RenderingContext | null): void {
+  /**
+   * A new player draws (after every edit): it gets the part on screen and its pixels, which are still good when the photo is the same. The one of the film
+   * (`alone` false) gets nothing: what is being looked at is told after the player is made, and the scene known here may be the one before.
+   */
+  attach(player: ZoomedPlayer | null, gl: WebGL2RenderingContext | null, alone = true): void {
     if (gl !== this.gl) {
       this.dropSharp();
       this.gl = gl;
     }
     this.player = player;
-    this.tell();
+    if (alone) {
+      this.tell();
+    }
   }
 
   /** What is being looked at; null when the player draws something else (the film). */
