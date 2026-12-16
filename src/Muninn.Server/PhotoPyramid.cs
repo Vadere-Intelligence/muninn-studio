@@ -130,15 +130,7 @@ public sealed class PhotoPyramid
         Job job;
         lock (_jobs)
         {
-            // what nobody waits for any more gives way to the photo being looked at now
-            foreach (var (other, stale) in _jobs)
-            {
-                if (other != key && stale.Waiting == 0)
-                {
-                    stale.Cts.Cancel();
-                }
-            }
-
+            GiveWay(key);
             if (!_jobs.TryGetValue(key, out job!) || job.Cts.IsCancellationRequested)
             {
                 job = new Job();
@@ -214,6 +206,11 @@ public sealed class PhotoPyramid
             return (info, files);
         }
 
+        lock (_jobs)
+        {
+            GiveWay(null);
+        }
+
         await _reading.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -260,6 +257,18 @@ public sealed class PhotoPyramid
         }
 
         return (info, files);
+    }
+
+    /// <summary>What nobody waits for any more gives way to the photo being looked at now (<paramref name="key"/>; null when it is one with changes). Inside the lock of <c>_jobs</c>.</summary>
+    private void GiveWay(string? key)
+    {
+        foreach (var (other, stale) in _jobs)
+        {
+            if (other != key && stale.Waiting == 0)
+            {
+                stale.Cts.Cancel();
+            }
+        }
     }
 
     private async Task RunAsync(Job job, string key, string source, string folder, PhotoPyramidInfo info)

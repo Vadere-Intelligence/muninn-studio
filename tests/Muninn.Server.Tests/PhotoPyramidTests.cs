@@ -241,6 +241,31 @@ public sealed class PhotoPyramidTests : IDisposable
     }
 
     [Fact]
+    public async Task A_photo_nobody_waits_for_gives_way_to_one_with_changes()
+    {
+        // many strips: it goes on being cut long after its first tile
+        var source = Photo(1500, 9000, 1, "long.jpg");
+        var pyramid = new PhotoPyramid(Path.Combine(_dir, "cache"));
+        var (_, files) = await pyramid.TilesAsync(source, 0, [(0, 0)], CancellationToken.None);
+        var done = Path.Combine(Path.GetDirectoryName(files[0])!, "done");
+        var finishedFirst = false;
+        Task<FullRegion> Read(Rect region, int width, int height, CancellationToken ct)
+        {
+            finishedFirst |= File.Exists(done);
+            var area = FullPhoto.AreaOf(region, 600, 500);
+            (width, height) = (Math.Min(width, area.W), Math.Min(height, area.H));
+            return Task.FromResult(new FullRegion(new PhotoPixels(width, height, new byte[width * height * 4]), area, 600, 500));
+        }
+
+        await pyramid.EditedAsync("k", Read, 0, [(0, 0)], CancellationToken.None);
+        Assert.False(finishedFirst, "the photo with changes waited for the whole of the other one");
+
+        // it was left halfway: whoever comes back to it still gets every tile
+        var all = All(1500, 9000);
+        Assert.All((await pyramid.TilesAsync(source, 0, all, CancellationToken.None)).Files, f => Assert.True(File.Exists(f)));
+    }
+
+    [Fact]
     public async Task The_rpc_gives_the_size_alone_or_the_files_and_refuses_what_is_not_there()
     {
         var source = Photo(900, 700, 1, "rpc.jpg");
