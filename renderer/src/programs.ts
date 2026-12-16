@@ -73,8 +73,11 @@ export class ContextPrograms {
     return entry.program;
   }
 
-  /** Compiles several programs without stopping the page; null when there is nothing to wait for. */
-  warm(sources: readonly (readonly [string, string])[]): Promise<void> | null {
+  /**
+   * Compiles several programs without stopping the page; null when there is nothing to wait for. `limitMs` is for what cannot wait for ever: giving up
+   * early only moves the wait to the first use, which stops the page.
+   */
+  warm(sources: readonly (readonly [string, string])[], limitMs = WARM_LIMIT_MS): Promise<void> | null {
     const entries = sources.map(([vs, fs]) => this.start(vs, fs));
     const parallel = this.parallel;
     if (!parallel || entries.every((e) => e.ready)) {
@@ -88,7 +91,7 @@ export class ContextPrograms {
     return new Promise((resolve) => {
       const began = performance.now();
       const ask = (): void => {
-        if (finished() || performance.now() - began > WARM_LIMIT_MS) {
+        if (finished() || performance.now() - began > limitMs) {
           resolve();
         } else {
           setTimeout(ask, POLL_MS);

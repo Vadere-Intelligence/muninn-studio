@@ -433,9 +433,9 @@ export function warmUp(gl: WebGL2RenderingContext): Promise<void> | null {
   return programsOf(gl).warm([LAYER_FS, COVER_FS, BLUR_FS, POST_FS, OVERLAY_FS].map((fs) => [VERTEX_SHADER, fs] as const));
 }
 
-/** The same for what `renderView` draws with (a part of one photo, enlarged): it is only compiled for who zooms into a photo. */
+/** The same for what `renderView` draws with (a part of one photo, enlarged), however long it takes: until it is ready the whole frame stays on screen. */
 export function warmUpView(gl: WebGL2RenderingContext): Promise<void> | null {
-  return programsOf(gl).warm([[VIEW_VERTEX_SHADER, LAYER_DETAIL_FS]]);
+  return programsOf(gl).warm([[VIEW_VERTEX_SHADER, LAYER_DETAIL_FS]], Infinity);
 }
 
 /** Compiles the shader of one transition without stopping the page; resolves when it is ready. An unknown one is told when it is drawn. */

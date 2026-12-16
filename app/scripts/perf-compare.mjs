@@ -52,7 +52,9 @@ const flat = (value, prefix = '') => Object.entries(value).flatMap(([k, v]) => (
 let gpu = before?.gpu ?? '';
 for (let i = before ? 1 : 0; i <= runs; i++) {
   for (const part of parts) {
-    for (const [name, folder] of apps) {
+    // another version goes first in each round: what one leaves the computer doing must not always fall on the same
+    const turn = (i + (before?.runs ?? 0)) % apps.length;
+    for (const [name, folder] of [...apps.slice(turn), ...apps.slice(0, turn)]) {
       const r = run(name, folder, part, i === 0 ? 'warm' : `r${i}`);
       gpu = r?.gpu ?? gpu;
       console.error(i === 0 ? 'warm-up' : `run ${i}/${runs}`, name, part, JSON.stringify(r?.firstDrag ?? r?.transitions ?? null));

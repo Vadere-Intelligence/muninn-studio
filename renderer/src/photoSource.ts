@@ -41,7 +41,11 @@ vec4 srcLod(vec2 tc, float lod) {
 vec4 srcTex(vec2 tc) {
   vec2 dx = dFdx(tc) * uTexSize;
   vec2 dy = dFdy(tc) * uTexSize;
-  return srcLod(tc, 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-12)));
+  float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-12));
+  // A part has a little more than a pixel for each of the frame's while the camera has not closed in yet. Blending in its half-size copy there would take away
+  // a good part of the fine detail, so the copy only starts to count from about 1.3 pixels, and from 2 on it is the plain rule.
+  float own = lod - log2(uTexSize.x * uRegion.z / float(textureSize(uDetail, 0).x));
+  return srcLod(tc, lod + (own > 0.0 && own < 1.0 ? max(0.0, own - 0.4) / 0.6 - own : 0.0));
 }
 `;
 

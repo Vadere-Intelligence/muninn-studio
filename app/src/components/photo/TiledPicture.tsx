@@ -70,8 +70,16 @@ export function TiledPicture({ path, patches = NO_PATCHES, zoom, nudge, onWaitin
     tiles.current = made;
     made.setZoom(zoom.get());
     const stop = zoom.subscribe(() => made.setZoom(zoom.get()));
+    const dialog = a.current.closest('[role="dialog"]');
+    const moved = new ResizeObserver(() => made.settle());
+    if (dialog) {
+      moved.observe(dialog);
+      dialog.addEventListener('animationend', made.settle);
+    }
     return () => {
       stop();
+      moved.disconnect();
+      dialog?.removeEventListener('animationend', made.settle);
       made.dispose();
       tiles.current = null;
     };

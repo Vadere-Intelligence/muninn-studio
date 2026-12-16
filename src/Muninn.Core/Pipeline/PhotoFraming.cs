@@ -122,6 +122,9 @@ public static class PhotoScenes
 
     private const int ShortestStretch = 10;
 
+    /// <summary>The parts of one photo at a time, however many scenes are being prepared: two very big photos do not add up in memory.</summary>
+    private static readonly SemaphoreSlim OneAtATime = new(1, 1);
+
     public sealed record Pictures(NormalizedAsset Asset, PhotoDetail? Detail);
 
     /// <summary>Scenes that bend or repeat the photo in ways the framing cannot tell keep the whole of it at the usual size.</summary>
@@ -232,15 +235,23 @@ public static class PhotoScenes
         if (missing.Count > 0)
         {
             log($"[{filmId}] {Path.GetFileName(clip.Source)} ({w}x{h}): {missing.Count} part(s) at up to its own size, for what the camera enlarges");
-            await FullPhoto.RegionsAsync(
-                clip,
-                output,
-                missing.Select(i => (stretches[i].Area, stretches[i].Width, stretches[i].Height)).ToList(),
-                PartsAtOnce,
-                cacheDir,
-                log,
-                (i, pixels) => PhotoStream.SavePng(pixels, files[missing[i]], packed: false),
-                ct).ConfigureAwait(false);
+            await OneAtATime.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await FullPhoto.RegionsAsync(
+                    clip,
+                    output,
+                    missing.Select(i => (stretches[i].Area, stretches[i].Width, stretches[i].Height)).ToList(),
+                    PartsAtOnce,
+                    cacheDir,
+                    log,
+                    (i, pixels) => PhotoStream.SavePng(pixels, files[missing[i]], packed: false),
+                    ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                OneAtATime.Release();
+            }
         }
 
         PhotoDetail? next = null;
