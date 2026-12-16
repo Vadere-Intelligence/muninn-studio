@@ -7,6 +7,7 @@ import { unevenSize } from '../src/player/Player';
 const at = (x: number, scale = 4): ZoomState => ({ view: { scale, x, y: 0 }, viewport: { w: 1000, h: 600 }, fitted: { w: 900, h: 600 } });
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 let canvases: [HTMLCanvasElement, HTMLCanvasElement];
+let box: HTMLDivElement;
 const seen = (): boolean => canvases.some((c) => c.style.visibility !== 'hidden');
 
 beforeEach(() => {
@@ -16,6 +17,8 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: () => undefined } as never);
   canvases = [document.createElement('canvas'), document.createElement('canvas')];
   canvases.forEach((c) => (c.style.visibility = 'hidden'));
+  box = document.createElement('div');
+  box.append(...canvases);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -38,9 +41,11 @@ it('without a graphics card only the plain picture moves, and the pixels of the 
     // the next step of the hand comes late: the window is drawn some twelve times per second
     await wait(120);
     expect(seen()).toBe(false);
+    expect(box.style.willChange).toBe('transform');
   }
   await wait(400);
   expect(seen()).toBe(true);
+  expect(box.style.willChange).toBe('');
   // the photo lined up with the screen is not a gesture: nothing flickers
   tiles.setZoom(at(50.4));
   expect(seen()).toBe(true);

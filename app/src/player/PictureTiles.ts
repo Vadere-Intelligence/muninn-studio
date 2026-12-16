@@ -91,6 +91,7 @@ export class PictureTiles {
     // less than a pixel is the photo being lined up with the screen (`align`), not a gesture
     if (a && this.shown && !this.moving && (a.scale !== b.scale || Math.abs(a.x - b.x) >= 1 || Math.abs(a.y - b.y) >= 1) && this.software()) {
       this.moving = true;
+      this.layer('transform');
       this.shown.canvas.style.visibility = 'hidden';
     }
     window.clearTimeout(this.rest);
@@ -98,12 +99,21 @@ export class PictureTiles {
       this.rest = 0;
       if (this.moving) {
         this.moving = false;
+        this.layer('');
         if (this.shown) {
           this.shown.canvas.style.visibility = '';
         }
       }
       this.update();
     }, this.software() ? SOFTWARE_REST_MS : REST_MS);
+  }
+
+  /** Moved as a layer of its own, the plain picture is drawn once and not again with each step. */
+  private layer(change: string): void {
+    const box = this.canvases[0].parentElement;
+    if (box) {
+      box.style.willChange = change;
+    }
   }
 
   dispose(): void {
