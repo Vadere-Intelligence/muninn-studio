@@ -32,44 +32,43 @@ async function pixels(m: Muninn, r: Box): Promise<{ w: number; h: number; at: (x
 }
 
 interface Match {
-  /** Share of the pixels of the thin lines that are as in the photo. */
+  /** Share of the pixels of the thin lines that are as in the photo; 0 when there are too few of them to say anything. */
   lines: number;
-  /** The worst difference of colour of a block of 16 x 16 pixels of plain background. */
+  /** The worst difference of colour of a block of 16 x 16 pixels of plain background; Infinity when there is none to look at. */
   worst: number;
   counted: number;
 }
 
-/** Compares a piece of the screen with the photo, of which `photo` is the place on the screen at one pixel per pixel. `skip` leaves out what was changed on purpose. */
-async function compare(m: Muninn, area: Box, photo: Box, skip: (x: number, y: number) => boolean = () => false): Promise<Match> {
+/** A comparison of fewer pixels than this says nothing. */
+const ENOUGH = 2000;
+const NOTHING: Match = { lines: 0, worst: Infinity, counted: 0 };
+
+/**
+ * Compares what is on the screen inside `area` with the photo, one pixel for one, where the app says that it drew it (`photo`; null when it has not drawn it
+ * at its own size). A photo one pixel away from there, or between two pixels, does not match.
+ */
+async function compare(m: Muninn, area: Box, photo: Box | null, skip: (x: number, y: number) => boolean = () => false): Promise<Match> {
+  if (!photo || Math.abs(photo.width - W) > 0.5 || Math.abs(photo.height - H) > 0.5) {
+    return NOTHING;
+  }
   const r = { x: Math.ceil(area.x), y: Math.ceil(area.y), width: Math.floor(area.width), height: Math.floor(area.height) };
   const s = await pixels(m, r);
-  // the sharp pixels go on whole pixels of the screen and the box of the photo may end between two: the nearest place, at most one pixel away
+  const ox = Math.round(photo.x);
+  const oy = Math.round(photo.y);
   let lines = 0;
   let right = 0;
-  let ox = 0;
-  let oy = 0;
-  for (const dx of [0, -1, 1]) {
-    for (const dy of [0, -1, 1]) {
-      const [tx, ty] = [Math.round(photo.x) + dx, Math.round(photo.y) + dy];
-      let n = 0;
-      let ok = 0;
-      for (let y = 0; y < s.h; y++) {
-        for (let x = 0; x < s.w; x++) {
-          const px = r.x + x - tx;
-          const py = r.y + y - ty;
-          const mark = px < 2 || py < 2 || px >= W - 2 || py >= H - 2 || skip(px, py) ? -1 : markAt(px, py);
-          if (mark >= 0) {
-            n++;
-            ok += Math.abs(s.at(x, y)[1] - mark * 255) < 90 ? 1 : 0;
-          }
-        }
-      }
-      if (n > 0 && ok / n > right / Math.max(1, lines)) {
-        [lines, right, ox, oy] = [n, ok, tx, ty];
+  for (let y = 0; y < s.h; y++) {
+    for (let x = 0; x < s.w; x++) {
+      const px = r.x + x - ox;
+      const py = r.y + y - oy;
+      const mark = px < 2 || py < 2 || px >= W - 2 || py >= H - 2 || skip(px, py) ? -1 : markAt(px, py);
+      if (mark >= 0) {
+        lines++;
+        right += Math.abs(s.at(x, y)[1] - mark * 255) < 90 ? 1 : 0;
       }
     }
   }
-  let worst = 0;
+  let worst = -1;
   for (let by = 0; by + 16 <= s.h; by += 16) {
     for (let bx = 0; bx + 16 <= s.w; bx += 16) {
       const sum = [0, 0, 0];
@@ -99,7 +98,7 @@ async function compare(m: Muninn, area: Box, photo: Box, skip: (x: number, y: nu
       }
     }
   }
-  return { lines: lines > 0 ? right / lines : 0, worst, counted: lines };
+  return { lines: lines >= ENOUGH ? right / lines : 0, worst: worst < 0 ? Infinity : worst, counted: lines };
 }
 
 async function boxOf(l: Locator): Promise<Box> {
@@ -112,11 +111,44 @@ async function boxOf(l: Locator): Promise<Box> {
 /** The part of a viewport that nothing covers (the zoom bar and the notes are at the bottom, the corners are round). */
 const clear = (v: Box): Box => ({ x: v.x + 12, y: v.y + 40, width: v.width - 24, height: v.height - 100 });
 
-/** The photo inside the frame of the big editor: whole, with the film's bands at its sides. */
-async function photoInEditor(page: Page): Promise<Box> {
-  const f = await boxOf(page.getByTestId('photo-zoomed'));
-  const width = (f.height * W) / H;
-  return { x: f.x + (f.width - width) / 2, y: f.y, width, height: f.height };
+/**
+ * Where the photo is in the big editor, from the part of the frame that the canvas holds and the place of the canvas: whole inside the frame, with the film's
+ * bands at its sides. Null while the canvas shows the whole frame, or enlarged.
+ */
+async function photoInEditor(page: Page): Promise<Box | null> {
+  return page.locator('canvas[aria-label="Vista previa de la película"]').evaluate(
+    (canvas: HTMLCanvasElement, [w, h]) => {
+      const part = (window as any).__muninn.part() as { x: number; y: number; w: number; h: number } | null;
+      const r = canvas.getBoundingClientRect();
+      if (!part || Math.abs(r.width - canvas.width) > 0.1 || Math.abs(r.height - canvas.height) > 0.1) {
+        return null;
+      }
+      const frame = { width: r.width / part.w, height: r.height / part.h };
+      const width = (frame.height * w!) / h!;
+      return { x: r.x - part.x * frame.width + (frame.width - width) / 2, y: r.y - part.y * frame.height, width, height: frame.height };
+    },
+    [W, H],
+  );
+}
+
+/**
+ * Where the photo is in a dialog, from the canvas with its tiles that is seen: it starts at a tile of the photo, so the picture underneath (`stage`) only says
+ * which one. Null while there is none, or it is enlarged.
+ */
+async function photoInDialog(stage: Locator): Promise<Box | null> {
+  return stage.evaluate(
+    (el, [w, h, tile]) => {
+      const canvas = [...el.querySelectorAll<HTMLCanvasElement>('[data-testid="photo-tiles"]')].find((c) => c.style.visibility !== 'hidden');
+      const r = canvas?.getBoundingClientRect();
+      if (!canvas || !r || Math.abs(r.width - canvas.width) > 0.1 || Math.abs(r.height - canvas.height) > 0.1) {
+        return null;
+      }
+      const under = el.getBoundingClientRect();
+      const before = (from: number): number => Math.round(from / tile!) * tile!;
+      return { x: r.x - before(r.x - under.x), y: r.y - before(r.y - under.y), width: w!, height: h! };
+    },
+    [W, H, 512],
+  );
 }
 
 /** The big editor on the photo, whether the test before left it open or not. */
@@ -174,7 +206,6 @@ test.describe('a very big photo', () => {
     const look = async (): Promise<Match> => compare(m, clear(await editorViewport(page)), await photoInEditor(page));
     await expect.poll(async () => (await look()).lines, { timeout: 60000 }).toBeGreaterThan(0.98);
     const still = await look();
-    expect(still.counted).toBeGreaterThan(2000);
     expect(still.worst).toBeLessThan(5);
     await m.shot('editor-100', info);
 
@@ -247,7 +278,7 @@ test.describe('a very big photo', () => {
     const stage = page.getByTestId('erase-stage');
     await expect.poll(() => stage.locator('img').first().evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
     await openAt100(page);
-    const look = async (skip?: (x: number, y: number) => boolean): Promise<Match> => compare(m, clear(await boxOf(page.getByTestId('erase-viewport'))), await boxOf(stage), skip);
+    const look = async (skip?: (x: number, y: number) => boolean): Promise<Match> => compare(m, clear(await boxOf(page.getByTestId('erase-viewport'))), await photoInDialog(stage), skip);
     await expect.poll(async () => (await look()).lines, { timeout: 60000 }).toBeGreaterThan(0.98);
     expect((await look()).worst).toBeLessThan(5);
     await m.shot('erase-100', info);
@@ -304,15 +335,21 @@ test.describe('a very big photo', () => {
     const photo = await boxOf(picture);
     const centre = { x: spot.x - photo.x, y: spot.y - photo.y };
     const near = (x: number, y: number): boolean => Math.hypot(x - centre.x, y - centre.y) < 160;
-    const look = async (): Promise<Match> => compare(m, clear(await boxOf(stage)), await boxOf(picture), near);
-    await page.mouse.move(v.x + 4, v.y + 4);
+    const look = async (): Promise<Match> => compare(m, clear(await boxOf(stage)), await photoInDialog(picture), near);
+    // off the photo: over it, the pointer is the ring of the brush, which is not in the photo
+    const away = { x: v.x + v.width / 2, y: v.y - 8 };
+    await page.mouse.move(away.x, away.y);
     await expect.poll(async () => (await look()).lines, { timeout: 60000 }).toBeGreaterThan(0.98);
+    const shown = (): Promise<string> => page.getByTestId('spot-image').evaluate((i: HTMLImageElement) => i.src);
+    const untouched = await shown();
     await page.mouse.move(spot.x, spot.y);
     await page.mouse.down();
     await page.mouse.move(spot.x + 12, spot.y, { steps: 3 });
     await page.mouse.up();
-    await page.mouse.move(v.x + 4, v.y + 4);
+    await page.mouse.move(away.x, away.y);
     await expect(page.getByTestId('spot-total')).toContainText('1');
+    // the notice takes a moment to come out: the healed picture says that the work was done
+    await expect.poll(shown, { timeout: 120000 }).not.toBe(untouched);
     await expect(page.getByTestId('spot-busy')).toBeHidden({ timeout: 120000 });
     await expect.poll(async () => (await look()).lines, { timeout: 120000 }).toBeGreaterThan(0.98);
     await expect(page.getByTestId('photo-sharpening')).toHaveCount(0, { timeout: 120000 });

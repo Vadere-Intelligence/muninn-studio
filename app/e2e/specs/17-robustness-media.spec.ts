@@ -62,7 +62,7 @@ test.describe('robustness of the library and the project files', () => {
     renameSync(folder, folder + '-renamed');
     await m.page.getByRole('button', { name: 'Volver al inicio' }).click();
     await expect(m.page.getByRole('button', { name: /Crear película/ })).toBeVisible({ timeout: 30000 });
-    // not `openProject`: the dialog that says which files are missing hides «Guardado» from `getByRole` (50-missing-media tests it)
+    // not `openProject`: the dialog that says which files are missing hides «Guardado» from `getByRole` (51-missing-media tests it)
     await m.setDialogs({ project: file });
     const notice = m.page.getByTestId('missing-dialog');
     await expect(async () => {
