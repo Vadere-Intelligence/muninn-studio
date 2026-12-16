@@ -253,9 +253,9 @@ describe('the big photo editor draws at the size it is looked at (R1-3)', () => 
     expect(detailWidth(1500, 1, 1, 8000, 1600 / 1067)).toBe(1600);
     expect(detailWidth(1500, 1, 1, 8000, 2 / 3)).toBe(1600);
     expect(detailWidth(1500, 1, 1, 8000, 4 / 3)).toBe(1536);
-    // 2048 is one itself; 1024 is not, the photo behind it is never under 1280
+    // 2048 and 1024 are one themselves, and so is their backdrop
     expect(detailWidth(2000, 1, 1, 8000, 4 / 3)).toBe(2112);
-    expect(detailWidth(1000, 1, 1, 8000, 4 / 3)).toBe(1024);
+    expect(detailWidth(1000, 1, 1, 8000, 4 / 3)).toBe(1088);
     expect(detailWidth(5120, 1, 1, 8000, 5 / 4)).toBe(DETAIL_MAX_WIDTH - 64);
   });
 });
