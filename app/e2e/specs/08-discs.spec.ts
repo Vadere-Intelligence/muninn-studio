@@ -103,6 +103,7 @@ test.describe('discs', () => {
     expect(bi.stdout + bi.stderr).toMatch(/Top menu supported\s*:\s*yes/);
     const titles = run('bd_list_titles', [iso]);
     expect(titles.stdout, 'main title listed').toMatch(/Main title: \d+/);
+    info.annotations.push({ type: 'titles', description: titles.stdout });
     const mainDuration = /index:\s+1 duration: (\d+):(\d+):(\d+)/.exec(titles.stdout);
     expect(mainDuration, 'title 1 has a duration').toBeTruthy();
     const secs = Number(mainDuration![1]) * 3600 + Number(mainDuration![2]) * 60 + Number(mainDuration![3]);
