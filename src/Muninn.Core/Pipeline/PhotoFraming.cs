@@ -245,7 +245,7 @@ public static class PhotoScenes
                     PartsAtOnce,
                     cacheDir,
                     log,
-                    (i, pixels) => PhotoStream.SavePng(pixels, files[missing[i]], packed: false),
+                    (i, pixels) => PhotoStream.SavePng(pixels, files[missing[i]]),
                     ct).ConfigureAwait(false);
             }
             finally

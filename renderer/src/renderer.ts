@@ -20,6 +20,7 @@ import { brushMaskSize, maskLayer, developIsNeutral } from './develop.js';
 import { facesAt, FACE_GLSL, MAX_FACES, reframeCenterAt, styleCode } from './faceBlur.js';
 import { BACKDROP_GLSL, backdropMap } from './backdrop.js';
 import { geometryFit } from './geometry.js';
+import { DetailTexture } from './detailTexture.js';
 import { DETAIL_SUFFIX, detailClip, detailClips, detailIndexAt, detailParts, photoSize, photoSourceGlsl } from './photoSource.js';
 import { VIEW_VERTEX_SHADER, type LiveDetail, type PhotoView } from './photoView.js';
 import { effectiveAspect, isNeutral, LOOK_GLSL, resolveLook, type Look, type PlanLut, type ResolvedLook } from './look.js';
@@ -523,6 +524,7 @@ export class FrameRenderer {
    */
   private readonly emptyBlur: WebGLTexture;
   private emptyBackdrop: WebGLTexture | null = null;
+  private emptyDetail: WebGLTexture | null = null;
   private readonly overlayScratch: Target;
   private readonly overlayPass: OverlayPass;
   private readonly stickerTextures = new Map<string, Promise<ClipTexture | null>>();
@@ -749,6 +751,12 @@ export class FrameRenderer {
     const gl = this.gl;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    if (x === 0) {
+      // once a frame is on the screen the browser owes the canvas a clearing, and pays it with the next drawing but not with a copy: asked for here, or it
+      // comes after the copy and leaves the canvas black
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
     gl.blitFramebuffer(0, 0, width, height, x, 0, x + width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
@@ -882,7 +890,7 @@ export class FrameRenderer {
     gl.uniform1i(this.loc(layerProgram, 'uSrc'), 0);
     if (twoTextures) {
       const at = detail?.region ?? NOWHERE;
-      this.bindTexture(DETAIL_UNIT, detail?.texture.tex ?? this.emptyTexture);
+      this.bindTexture(DETAIL_UNIT, detail?.texture.tex ?? this.noDetail());
       gl.uniform1i(this.loc(layerProgram, 'uDetail'), DETAIL_UNIT);
       gl.uniform4f(this.loc(layerProgram, 'uRegion'), at.x, at.y, at.w, at.h);
     }
@@ -2241,6 +2249,24 @@ export class FrameRenderer {
     return tex;
   }
 
+  /** What the shader with two textures gets while the sharp part is on its way: made like it (see `emptyBlur`). */
+  private noDetail(): WebGLTexture {
+    if (!this.emptyDetail) {
+      // on its own unit: what the scene has connected to the others stays
+      this.gl.activeTexture(this.gl.TEXTURE0 + DETAIL_UNIT);
+      const { tex } = new DetailTexture(this.gl, 3, 3);
+      this.ownTextures.add(tex);
+      this.emptyDetail = tex;
+    }
+    return this.emptyDetail;
+  }
+
+  /** Everything a scene loads besides its own picture: kept while the scene is, and freed with it. */
+  private ownedClips(clip: PlanClip): PlanClip[] {
+    const pair = this.pairClips(clip);
+    return [...this.collageClips(clip), ...this.motionClips(clip), ...pair, ...depth3dClips(clip), ...[clip, ...pair].flatMap(detailClips)];
+  }
+
   private prefetchAhead(state: FrameState, media: MediaProvider): void {
     const fps = this.plan.fps.num / this.plan.fps.den;
     const horizon = state.frame + Math.round(fps * 2);
@@ -2258,7 +2284,7 @@ export class FrameRenderer {
       }
     }
     const upcoming = this.plan.clips.filter((c) => c.startFrame > state.frame && c.startFrame <= horizon);
-    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c), ...depth3dClips(c), ...detailClips({ ...c, detail: c.detail ? { ...c.detail, next: null } : null })]));
+    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c), ...depth3dClips(c), ...[c, ...this.pairClips(c)].flatMap((p) => detailClips({ ...p, detail: p.detail ? { ...p.detail, next: null } : null }))]));
   }
 
   /** Live preview: frees the textures of every clip whose id is not in `keep` (after a seek, clips far from the playhead). */
@@ -2269,7 +2295,7 @@ export class FrameRenderer {
       const kept = new Set(keep);
       for (const clip of this.plan.clips) {
         if (keep.has(clip.id)) {
-          for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip), ...detailClips(clip)]) {
+          for (const owned of this.ownedClips(clip)) {
             kept.add(owned.id);
           }
         }
@@ -2280,7 +2306,7 @@ export class FrameRenderer {
       media.retainOnly(kept);
     }
     for (const clip of this.plan.clips) {
-      for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip), ...detailClips(clip)]) {
+      for (const owned of this.ownedClips(clip)) {
         const cell = this.clipTextures.get(owned.id);
         if (cell && !keep.has(clip.id)) {
           this.dropTexture(cell.tex);
@@ -2318,7 +2344,7 @@ export class FrameRenderer {
           this.dropTexture(mapTex);
           this.mapTextures.delete(clip.id);
         }
-        for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip), ...detailClips(clip)]) {
+        for (const owned of [clip, ...this.ownedClips(clip)]) {
           const entry = this.clipTextures.get(owned.id);
           if (entry) {
             this.dropTexture(entry.tex);

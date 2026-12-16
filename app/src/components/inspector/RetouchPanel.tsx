@@ -10,7 +10,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Tip } from '@/components/ui/tooltip';
 import { SharpeningNote } from '@/components/photo/SharpeningNote';
-import { TiledPicture, usePhotoInfo, useZoomStoreOf } from '@/components/photo/TiledPicture';
+import { aspectOf, TiledPicture, usePhotoInfo, useZoomStoreOf } from '@/components/photo/TiledPicture';
 import { friendlyError } from '@/lib/errors';
 import { meanwhile, useFullPatches } from '@/lib/fullPatches';
 import { useT } from '@/lib/i18n';
@@ -214,13 +214,14 @@ function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, eras
   const [offset, setOffset] = useState<Point | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [afterUrl, setAfterUrl] = useState<string | null>(null);
-  const [aspect, setAspect] = useState(photoAspect);
+  const full = usePhotoInfo(source);
+  const [pictureAspect, setPictureAspect] = useState(photoAspect);
+  const aspect = aspectOf(full, pictureAspect);
   const [loaded, setLoaded] = useState(false);
   const [original, setOriginal] = useState(false);
   const [busy, setBusy] = useState(false);
   const telling = useSlow(busy);
   const [sharpening, setSharpening] = useState(false);
-  const full = usePhotoInfo(source);
   /** The strokes that `afterUrl` shows. */
   const [drawn, setDrawn] = useState<{ spots: SpotOp[]; after: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -536,7 +537,7 @@ function SpotDialog({ source, photoAspect = 1.5, output, initial, portrait, eras
           >
             <div className="absolute inset-0">
               <div ref={picture} className="absolute" style={{ left: Math.round((box.w - fitW) / 2), top: Math.round((box.h - fitH) / 2), width: fitW, height: fitH, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}>
-                {shown ? <img src={shown} alt={t('tools.redEye.photoAlt')} draggable={false} className="size-full" onLoad={(e) => (setLoaded(true), setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight)))} data-testid="spot-image" /> : null}
+                {shown ? <img src={shown} alt={t('tools.redEye.photoAlt')} draggable={false} className="size-full" onLoad={(e) => (setLoaded(true), setPictureAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight)))} data-testid="spot-image" /> : null}
                 <TiledPicture path={original || patches ? source : null} patches={original ? NO_PATCHES : (patches ?? NO_PATCHES)} zoom={store} nudge={nudge} onWaiting={setSharpening} />
                 {loaded ? null : <PictureWait text={t('tools.redEye.loading')} />}
                 {ring ? (

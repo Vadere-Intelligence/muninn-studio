@@ -3,6 +3,7 @@
 // Usage: node app/scripts/perf-big-photo.mjs --photo photo.jpg --cache dir [--host electron|chromium] [--out dir] [--tag name] [--keep]
 // The photo is one of make-big-photo.mjs (the detail is told by its lines of one pixel). MUNINN_PERF_APP is the app folder to measure (as in
 // perf-lib.mjs); `chromium` is the page without Electron, with the graphics card of a Mac (perf-bridge.mjs). It works on older builds too.
+// --settle ms is how long it waits after opening the editor and after the first zoom (3000; without a graphics card give it some more).
 // The cache is emptied first (unless --keep): the first zoom into a photo is the slow one.
 import { execFile, spawn } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -165,7 +166,7 @@ await page.evaluate(() => {
   new PerformanceObserver((list) => list.getEntries().forEach((e) => window.__long.push(e.duration))).observe({ entryTypes: ['longtask'] });
 });
 
-/** Runs `act` and tells how the window went on meanwhile: frames per second, the slowest one and the long tasks of the page. */
+/** Runs `act` and tells how the window went on meanwhile: frames per second, the slowest one, the stops a person notices (over 250 ms) and the long tasks of the page. */
 async function smooth(act) {
   await page.evaluate(() => {
     window.__long.length = 0;
@@ -191,7 +192,8 @@ async function smooth(act) {
   await page.waitForTimeout(120);
   const long = await page.evaluate(() => window.__long.splice(0));
   const sum = list.reduce((a, b) => a + b, 0);
-  return { fps: Math.round((list.length * 1000) / sum), slowestFrameMs: Math.round(Math.max(...list)), longTasks: long.length, blockedMs: Math.round(long.reduce((a, b) => a + b, 0)) };
+  const stops = list.filter((ms) => ms > 250);
+  return { fps: Math.round((list.length * 1000) / sum), slowestFrameMs: Math.round(Math.max(...list)), stops: stops.length, stoppedMs: Math.round(stops.reduce((a, b) => a + b, 0)), longTasks: long.length, blockedMs: Math.round(long.reduce((a, b) => a + b, 0)) };
 }
 const stat = (list) => {
   const s = [...list].sort((a, b) => a - b);
@@ -299,9 +301,11 @@ size.height = Math.round(size.width / info.photo);
 // ---- the big photo editor ----
 await page.locator('[aria-label^="Escena "][aria-pressed]').first().click();
 await page.waitForTimeout(800);
-await page.getByTestId('photo-editor-open').click();
-await page.getByTestId('photo-editor').waitFor();
-await page.waitForTimeout(3000);
+note('editorOpen', await smooth(async () => {
+  await page.getByTestId('photo-editor-open').click();
+  await page.getByTestId('photo-editor').waitFor();
+  await page.waitForTimeout(Number(opt('settle', '3000')));
+}));
 const canvas = page.locator('canvas[aria-label="Vista previa de la película"]');
 const viewportOf = (locator) => locator.evaluate((el) => {
   const r = el.getBoundingClientRect();
@@ -321,6 +325,21 @@ const middle = async () => {
   const v = await photoViewport();
   return { x: v.x + v.width / 2, y: v.y + v.height / 2 };
 };
+const wheel = async (delta, times) => {
+  const at = await middle();
+  await page.mouse.move(at.x, at.y);
+  for (let i = 0; i < times; i++) {
+    await page.mouse.wheel(0, delta);
+    await page.waitForTimeout(25);
+  }
+};
+// the first zoom ever, and what comes after it while the hand rests: without a graphics card this is where shaders are compiled
+note('editorFirstZoom', await smooth(async () => {
+  await wheel(-40, 50);
+  await page.waitForTimeout(Number(opt('settle', '3000')));
+  await wheel(40, 50);
+}));
+await page.getByTestId('zoom-fit').click();
 const button = await page.getByTestId('zoom-100').textContent();
 await page.getByTestId('zoom-100').click();
 note('editor100', { button: button.trim(), percent: (await page.getByTestId('zoom-percent').textContent()).trim() });
@@ -366,14 +385,6 @@ await shot('editor-pan');
 await page.getByTestId('zoom-fit').click();
 await page.waitForTimeout(1500);
 await shot('editor-fit');
-const wheel = async (delta, times) => {
-  const at = await middle();
-  await page.mouse.move(at.x, at.y);
-  for (let i = 0; i < times; i++) {
-    await page.mouse.wheel(0, delta);
-    await page.waitForTimeout(25);
-  }
-};
 note('editorZoom', await smooth(async () => {
   await wheel(-40, 50);
   await wheel(40, 50);
