@@ -2239,6 +2239,12 @@ export class FrameRenderer {
     return tex;
   }
 
+  /** Everything a scene loads besides its own picture: kept while the scene is, and freed with it. */
+  private ownedClips(clip: PlanClip): PlanClip[] {
+    const pair = this.pairClips(clip);
+    return [...this.collageClips(clip), ...this.motionClips(clip), ...pair, ...depth3dClips(clip), ...[clip, ...pair].flatMap(detailClips)];
+  }
+
   private prefetchAhead(state: FrameState, media: MediaProvider): void {
     const fps = this.plan.fps.num / this.plan.fps.den;
     const horizon = state.frame + Math.round(fps * 2);
@@ -2256,7 +2262,7 @@ export class FrameRenderer {
       }
     }
     const upcoming = this.plan.clips.filter((c) => c.startFrame > state.frame && c.startFrame <= horizon);
-    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c), ...depth3dClips(c), ...detailClips({ ...c, detail: c.detail ? { ...c.detail, next: null } : null })]));
+    media.prefetch(upcoming.flatMap((c) => [c, ...this.motionClips(c), ...this.pairClips(c), ...depth3dClips(c), ...[c, ...this.pairClips(c)].flatMap((p) => detailClips({ ...p, detail: p.detail ? { ...p.detail, next: null } : null }))]));
   }
 
   /** Live preview: frees the textures of every clip whose id is not in `keep` (after a seek, clips far from the playhead). */
@@ -2267,7 +2273,7 @@ export class FrameRenderer {
       const kept = new Set(keep);
       for (const clip of this.plan.clips) {
         if (keep.has(clip.id)) {
-          for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip), ...detailClips(clip)]) {
+          for (const owned of this.ownedClips(clip)) {
             kept.add(owned.id);
           }
         }
@@ -2278,7 +2284,7 @@ export class FrameRenderer {
       media.retainOnly(kept);
     }
     for (const clip of this.plan.clips) {
-      for (const owned of [...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip), ...detailClips(clip)]) {
+      for (const owned of this.ownedClips(clip)) {
         const cell = this.clipTextures.get(owned.id);
         if (cell && !keep.has(clip.id)) {
           this.dropTexture(cell.tex);
@@ -2316,7 +2322,7 @@ export class FrameRenderer {
           this.dropTexture(mapTex);
           this.mapTextures.delete(clip.id);
         }
-        for (const owned of [clip, ...this.collageClips(clip), ...this.motionClips(clip), ...this.pairClips(clip), ...depth3dClips(clip), ...detailClips(clip)]) {
+        for (const owned of [clip, ...this.ownedClips(clip)]) {
           const entry = this.clipTextures.get(owned.id);
           if (entry) {
             this.dropTexture(entry.tex);

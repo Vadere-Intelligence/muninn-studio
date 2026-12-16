@@ -19,6 +19,7 @@ function recordingCard() {
   let unit = 0;
   let program: { source: string } | null = null;
   const draws: Record<number, Texture>[] = [];
+  const freed: Texture[] = [];
   const at = (target: string): Texture => {
     const tex = bound.get(`${unit}:${target}`)!;
     tex.target = target;
@@ -40,6 +41,7 @@ function recordingCard() {
     activeTexture: (u: number) => void (unit = u),
     bindTexture: (target: string, tex: Texture) => void bound.set(`${unit}:${target}`, tex),
     texImage2D: (target: string, _level: number, format: string, w: number, h: number) => void Object.assign(at(target), { size: [w, h], format }),
+    deleteTexture: (tex: Texture) => void freed.push(tex),
     texImage3D: (target: string, _level: number, format: string, w: number, h: number, d: number) => void Object.assign(at(target), { size: [w, h, d], format }),
     texParameteri: (target: string, name: string, value: string) => void (at(target).filters[name] = value),
     generateMipmap: (target: string) => void (at(target).mipmaps = true),
@@ -52,10 +54,12 @@ function recordingCard() {
   const gl = new Proxy(known, {
     get: (target, key) => (typeof key !== 'string' || key in target ? target[key as string] : /^[A-Z0-9_]+$/.test(key) ? key : () => (/^create|^get/.test(key) ? {} : undefined)),
   }) as unknown as WebGL2RenderingContext;
-  return { gl, draws };
+  return { gl, draws, freed };
 }
 
 const photo = (id: string, fit: PlanClip['fit']): PlanClip => ({ id, kind: 'photo', asset: `/${id}.jpg`, assetWidth: 960, assetHeight: 640, startFrame: 0, frames: 100, fit, kenBurns: null });
+const film = (clips: PlanClip[]): RenderPlan => ({ version: 1, filmId: 'x', width: 960, height: 540, fps: { num: 25, den: 1 }, totalFrames: 100, duration: 4, fadeInFrames: 0, fadeOutFrames: 0, clips, transitions: [], titles: [] });
+const pictures = () => ({ loadImage: async (c: PlanClip) => ({ width: c.assetWidth, height: c.assetHeight, close: () => undefined }), getVideoFrame: () => Promise.reject(new Error('no video')), release: () => undefined }) as unknown as MediaProvider;
 const frame = (clip: PlanClip): FrameState => ({ frame: 0, layers: [{ clip, localFrame: 0 }], transition: null, progress: 0, fade: 1, title: null, texts: [] });
 /** What a driver that draws with the processor compiles the shader for (Mesa's llvmpipe): any change here is ten more seconds. */
 const kind = (textures: Record<string, Texture>): unknown =>
@@ -66,9 +70,8 @@ describe('what the layer shader is given where a scene lacks something', () => {
     const { gl, draws } = recordingCard();
     const blurred = photo('a', 'contain-blur');
     const cover = photo('b', 'cover');
-    const plan: RenderPlan = { version: 1, filmId: 'x', width: 960, height: 540, fps: { num: 25, den: 1 }, totalFrames: 100, duration: 4, fadeInFrames: 0, fadeOutFrames: 0, clips: [blurred, cover], transitions: [], titles: [] };
-    const renderer = new FrameRenderer(gl, plan);
-    const media = { loadImage: async () => ({ width: 960, height: 640, close: () => undefined }), getVideoFrame: () => Promise.reject(new Error('no video')), release: () => undefined } as unknown as MediaProvider;
+    const renderer = new FrameRenderer(gl, film([blurred, cover]));
+    const media = pictures();
     await renderer.renderFrame(frame(blurred), media);
     await renderer.renderFrame(frame(blurred), media);
     await renderer.renderFrame(frame(cover), media);
@@ -80,6 +83,38 @@ describe('what the layer shader is given where a scene lacks something', () => {
     expect(draws.map((d) => (d as unknown as Record<string, Texture>)['0:TEXTURE_2D']!.size)).toEqual([[960, 640], [960, 640], [960, 640], [960, 640]]);
     for (const later of draws.slice(1)) {
       expect(kind(later as never)).toEqual(kind(draws[0] as never));
+    }
+  });
+});
+
+describe('a scene that is over', () => {
+  it('gives back the sharp parts of both photos of a pair', async () => {
+    const { gl, freed } = recordingCard();
+    const detail = (asset: string) => ({ asset, width: 1500, height: 1100, region: { x: 0.2, y: 0.2, w: 0.5, h: 0.5 }, photoWidth: 3000, photoHeight: 2200 });
+    const pair = { ...photo('b', 'cover'), leftWidth: 470, rightWidth: 470, gutter: 20, detail: detail('/b-part.png') };
+    const two = { ...photo('a', 'cover'), frames: 50, detail: detail('/a-part.png'), pair } as unknown as PlanClip;
+    const after = { ...photo('c', 'cover'), startFrame: 50 };
+    for (const end of ['release', 'retainOnly'] as const) {
+      freed.length = 0;
+      const renderer = new FrameRenderer(gl, film([two, after]));
+      const released: string[] = [];
+      const kept: string[][] = [];
+      const media = { ...pictures(), release: (c: PlanClip) => void released.push(c.id), retainOnly: (ids: Set<string>) => void kept.push([...ids]) };
+      await renderer.renderFrame(frame(two), media);
+      const loaded = ['a', 'a#detail', 'a#pair', 'a#pair#detail'];
+      expect(renderer.cacheSizes().clips).toBe(4);
+      renderer.retainOnly(new Set(['a']), media);
+      expect(kept[0]!.sort()).toEqual(loaded);
+      expect(released).toEqual([]);
+      if (end === 'release') {
+        await renderer.renderFrame({ ...frame(after), frame: 60 }, media);
+        expect(renderer.cacheSizes().clips).toBe(1);
+      } else {
+        renderer.retainOnly(new Set(['c']), media);
+        expect(renderer.cacheSizes().clips).toBe(0);
+      }
+      expect(released.sort()).toEqual(loaded);
+      expect(freed.filter((t) => t.size.join() === '1500,1100')).toHaveLength(2);
     }
   });
 });
