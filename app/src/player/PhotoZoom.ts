@@ -1,5 +1,5 @@
 import { DetailTexture, isNeutral, naturalFrameWidth, photoPointAt, readsEverywhere, resolveLook, seenPhoto, windowAt, type LiveDetail, type Look, type PhotoPlacement, type PhotoView, type PlanClip, type Rect, type RenderPlan } from 'muninn-renderer';
-import { alignToPhoto, blockPart, containsBlock, coversView, missingTiles, tilesFor, visiblePart, wantedView, type PhotoInfo, type TileBlock, type Zoomed } from '@/lib/photoView';
+import { alignToPhoto, blockPart, containsBlock, coversView, joinBlocks, missingTiles, tilesFor, unevenBlock, visiblePart, wantedView, type PhotoInfo, type TileBlock, type Zoomed } from '@/lib/photoView';
 import { PhotoTiles } from '@/lib/photoTiles';
 import type { ZoomState } from '@/components/photo/useZoomPan';
 
@@ -87,6 +87,8 @@ export class PhotoZoom {
   constructor(
     /** Tells when the pixels of the part on screen are on their way and when they have come. */
     private readonly onWaiting: (waiting: boolean) => void,
+    /** Whether there is no graphics card and the processor draws. */
+    private readonly software: () => boolean = () => false,
   ) {}
 
   /** A new player draws (after every edit): it gets the part on screen and its pixels, which are still good when the photo is the same. */
@@ -214,8 +216,12 @@ export class PhotoZoom {
       return s ? tilesFor(s.region, s.density, info) : null;
     };
     const visible = visiblePart(z);
-    const all = seen(view);
-    const first = visible ? seen(visible) : null;
+    let all = seen(view);
+    let first = visible ? seen(visible) : null;
+    if (all && first && this.software()) {
+      first = unevenBlock(first, info);
+      all = unevenBlock(first.level === all.level ? joinBlocks(all, first) : all, info);
+    }
     if (all && first) {
       this.bring(first.level === all.level ? [first, all] : [all]);
     }

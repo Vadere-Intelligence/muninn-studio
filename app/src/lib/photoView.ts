@@ -148,6 +148,28 @@ export function tilesFor(region: Box, density: number, info: PhotoInfo, maxTiles
   }
 }
 
+/**
+ * The same tiles, and one or two more across or down where a side of them is a power of two. A driver that draws with the processor compiles the shader again for a
+ * texture with such a side, which stops the window for seconds in the middle of a drag: the sharp part is always of the kind it was made ready for.
+ */
+export function unevenBlock(block: TileBlock, info: PhotoInfo): TileBlock {
+  const { w, h } = levelSize(info, block.level);
+  const grow = (from: number, to: number, size: number): [number, number] => {
+    while (Number.isInteger(Math.log2(Math.min(size, to * info.tile) - from * info.tile)) && (from > 0 || to * info.tile < size)) {
+      [from, to] = to * info.tile < size ? [from, to + 1] : [from - 1, to];
+    }
+    return [from, to];
+  };
+  const [c0, c1] = grow(block.c0, block.c1, w);
+  const [r0, r1] = grow(block.r0, block.r1, h);
+  return { level: block.level, c0, r0, c1, r1 };
+}
+
+/** The tiles of two blocks of a level and what is between them. */
+export function joinBlocks(a: TileBlock, b: TileBlock): TileBlock {
+  return { level: a.level, c0: Math.min(a.c0, b.c0), r0: Math.min(a.r0, b.r0), c1: Math.max(a.c1, b.c1), r1: Math.max(a.r1, b.r1) };
+}
+
 /** How much of its real size (1 = all of it) a photo is brought at when an effect needs the whole of it at once (mirrors, kaleidoscopes). */
 export function wholeShare(width: number, height: number, maxTiles = MAX_TILES): number {
   const tile = 512;

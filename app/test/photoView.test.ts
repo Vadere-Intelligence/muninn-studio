@@ -1,7 +1,7 @@
 import { photoPointAt, type PhotoView, type PlanClip, type RenderPlan, type SpotOp } from 'muninn-renderer';
 import { describe, expect, it } from 'vitest';
 import { meanwhile, spotBox } from '../src/lib/fullPatches';
-import { alignToPhoto, blockPart, coversView, levelSize, missingTiles, tilesFor, visiblePart, wantedView, wholeShare, MAX_TILES, MAX_VIEW_PIXELS, type PhotoInfo, type Zoomed } from '../src/lib/photoView';
+import { alignToPhoto, blockPart, coversView, joinBlocks, levelSize, missingTiles, tilesFor, unevenBlock, visiblePart, wantedView, wholeShare, MAX_TILES, MAX_VIEW_PIXELS, type PhotoInfo, type Zoomed } from '../src/lib/photoView';
 import { clampView, oneToOneScale } from '../src/lib/zoomPan';
 import { placementOf } from '../src/player/PhotoZoom';
 
@@ -189,5 +189,25 @@ describe('a scene of a film changed to another format', () => {
     expect(middle(0, clip)).toBeCloseTo(0.8, 6);
     expect(middle(50, clip)).toBeCloseTo(0.55, 6);
     expect(middle(50, { ...clip, reframe: null })).toBeCloseTo(0.5, 6);
+  });
+});
+
+describe('where the processor draws, the sharp part is always of one kind of texture', () => {
+  const power = (n: number): boolean => Number.isInteger(Math.log2(n));
+  it('no side of it is a power of two, and it covers what was asked for', () => {
+    for (const level of [0, 1, 2]) {
+      const { w, h } = levelSize(info, level);
+      const [cols, rows] = [Math.ceil(w / info.tile), Math.ceil(h / info.tile)];
+      for (let c0 = 0; c0 < cols; c0++) {
+        for (let c1 = c0 + 1; c1 <= Math.min(cols, c0 + 9); c1++) {
+          const block = { level, c0, r0: c0 % rows, c1, r1: Math.min(rows, (c0 % rows) + c1 - c0) };
+          const made = unevenBlock(block, info);
+          const part = blockPart(made, info);
+          expect(power(part.width) || power(part.height)).toBe(false);
+          expect(joinBlocks(made, block)).toEqual(made);
+          expect(made.c0 >= 0 && made.r0 >= 0 && made.c1 <= cols && made.r1 <= rows).toBe(true);
+        }
+      }
+    }
   });
 });

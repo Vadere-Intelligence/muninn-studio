@@ -373,7 +373,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const drawnPart = useRef<PhotoView | null>(null);
   const photoParts = useRef<PhotoZoom | null>(null);
   useLayoutEffect(() => {
-    const parts = new PhotoZoom(setSharpening);
+    const parts = new PhotoZoom(setSharpening, drawnBySoftware);
     photoParts.current = parts;
     return () => {
       parts.dispose();
@@ -1553,9 +1553,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   // The whole photo at the size of the screen; zoomed in, only the part on screen is drawn again, with the pixels of the full photo (`PhotoZoom`).
   // What cannot be drawn by parts is asked for bigger when the zoom settles.
   const [detailTarget, setDetailTarget] = useState(0);
+  const photoShape = photoClip && drawnBySoftware() ? photoClip.sourceWidth / Math.max(1, photoClip.sourceHeight) : undefined;
   const { store: zoomStore } = photoZoom;
   useEffect(() => {
-    const ask = (): void => setDetailTarget(photoEdit ? detailWidth(fit.width, window.devicePixelRatio || 1, byParts ? 1 : zoomStore.get().view.scale, detailNatural) : 0);
+    const ask = (): void => setDetailTarget(photoEdit ? detailWidth(fit.width, window.devicePixelRatio || 1, byParts ? 1 : zoomStore.get().view.scale, detailNatural, photoShape) : 0);
     let timer = window.setTimeout(ask, 250);
     const stop = byParts
       ? undefined
@@ -1567,7 +1568,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       window.clearTimeout(timer);
       stop?.();
     };
-  }, [photoEdit, fit.width, byParts, detailNatural, zoomStore]);
+  }, [photoEdit, fit.width, byParts, detailNatural, photoShape, zoomStore]);
   useEffect(() => {
     const parts = photoParts.current;
     parts?.setZoom(zoomStore.get());
