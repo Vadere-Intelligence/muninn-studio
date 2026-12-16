@@ -30,6 +30,8 @@ export class PictureTiles {
   private shown: { block: TileBlock; canvas: HTMLCanvasElement; version: number } | null = null;
   private making: { block: TileBlock; version: number; stop: () => void } | null = null;
   private rest = 0;
+  /** Where there is no graphics card, the photo is being moved or zoomed: only the plain picture shows. */
+  private moving = false;
   private raf = 0;
   private readonly queue: (() => void)[] = [];
 
@@ -37,6 +39,8 @@ export class PictureTiles {
     private readonly canvases: [HTMLCanvasElement, HTMLCanvasElement],
     private readonly onWaiting: (waiting: boolean) => void,
     private readonly nudge?: (dx: number, dy: number) => void,
+    /** Whether the processor draws the window: a second picture over the first one, moved with it, costs it a good part of the frames. */
+    private readonly software: () => boolean = () => false,
   ) {}
 
   /** Another photo, or the same one with other parts made again (what is on screen stays until the new one is painted). */
@@ -79,10 +83,23 @@ export class PictureTiles {
   }
 
   setZoom(zoom: ZoomState): void {
+    const a = this.zoom?.view;
+    const b = zoom.view;
     this.zoom = zoom;
+    // less than a pixel is the photo being lined up with the screen (`align`), not a gesture
+    if (a && this.shown && !this.moving && (a.scale !== b.scale || Math.abs(a.x - b.x) >= 1 || Math.abs(a.y - b.y) >= 1) && this.software()) {
+      this.moving = true;
+      this.shown.canvas.style.visibility = 'hidden';
+    }
     window.clearTimeout(this.rest);
     this.rest = window.setTimeout(() => {
       this.rest = 0;
+      if (this.moving) {
+        this.moving = false;
+        if (this.shown) {
+          this.shown.canvas.style.visibility = '';
+        }
+      }
       this.update();
     }, REST_MS);
   }
@@ -216,7 +233,7 @@ export class PictureTiles {
         }
       }
       placeInside(canvas, part.region, this.zoom?.fitted ?? { w: 1, h: 1 });
-      canvas.style.visibility = '';
+      canvas.style.visibility = this.moving ? 'hidden' : '';
       if (shown) {
         shown.canvas.style.visibility = 'hidden';
       }
