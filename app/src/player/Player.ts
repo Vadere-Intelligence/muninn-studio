@@ -214,7 +214,7 @@ export interface PlayerEvents {
    * its place before anything reaches the screen.
    */
   onPart?(view: PhotoView | null): void;
-  /** The canvas holds the whole frame right now, also when a part of it is what goes on screen next: the moment to copy it. */
+  /** The canvas holds the whole frame right now and a part of it is what goes on screen next: the moment to copy it, to be seen around the part. */
   onWhole?(): void;
   /** The graphics card dropped the drawing context: this player cannot draw any more (build a new one on a new canvas). */
   onContextLost?(): void;
@@ -282,7 +282,7 @@ export class Player {
   private photoView: PhotoView | null = null;
   private partsAsked = false;
   private partsReady = false;
-  /** The whole frame was drawn by this player: the copy kept behind a part of it shows the look of now. */
+  /** This player has drawn the whole frame for the copy kept behind a part of it, and only parts since then. */
   private wholeShown = false;
   /** Frame errors already written to the console (one line per problem, not one per frame). */
   private readonly reported = new Set<string>();
@@ -675,13 +675,17 @@ export class Player {
         renderer.presentView(0);
       } else {
         await renderer.renderFrame(state, this.media);
+        if (this.partsAsked) {
+          // the card may be compiling what draws the parts: as below, the canvas is not touched until it is done
+          await cardIdle(this.gl);
+        }
         if (this.disposed || this.lost) {
           return;
         }
         this.size(this.plan.width, this.plan.height);
         renderer.present();
-        this.wholeShown = true;
-        this.events.onWhole?.();
+        // nobody sees the copy behind a canvas that shows the whole frame: it is made when a part is drawn, not with every step of a slider
+        this.wholeShown = false;
       }
       this.events.onPart?.(part);
       this.lastFrame = frame;

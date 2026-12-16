@@ -20,6 +20,14 @@ export function usePhotoInfo(path: string | null): PhotoInfo | null {
   return info && info.path === path ? info.info : null;
 }
 
+/**
+ * Width over height of the box a dialog shows the photo in. The reduced picture has whole pixels, so its shape is a little different (1600 x 1067 of a photo
+ * of 4608 x 3072): in a box of that shape the rows of the photo took a little more than a pixel each at «100 %», and lost their detail.
+ */
+export function aspectOf(photo: PhotoInfo | null, picture: number): number {
+  return photo ? photo.width / Math.max(1, photo.height) : picture;
+}
+
 /** Whether the picture is zoomed in (the component is only drawn again when that changes). */
 export function useZoomedIn(store: ZoomStore): boolean {
   return useSyncExternalStore(store.subscribe, () => store.get().view.scale > 1.01);

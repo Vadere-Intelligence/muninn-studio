@@ -73,6 +73,9 @@ vi.mock('@/components/Inspector', () => ({
   },
 }));
 
+const card = vi.hoisted(() => ({ software: false }));
+vi.mock('@/lib/lookPreview', async (original) => ({ ...(await original<object>()), drawnBySoftware: () => card.software }));
+
 import { Editor } from '../src/screens/Editor';
 import { fakeBridge } from './fakeBridge';
 
@@ -145,6 +148,7 @@ beforeEach(() => {
   answers = {};
   asked.length = 0;
   picked = null;
+  card.software = false;
   panel.session = null;
   // the window has a size, so the preview has one too
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280);
@@ -391,5 +395,29 @@ describe('the real editor: files of the folder that could not be used', () => {
     expect(said()).not.toContain(notice);
     await press([...document.querySelectorAll('button')].find((b) => b.textContent === t('editor.fullOverlay.skip')) ?? null);
     await until(() => expect(said()).toContain(notice));
+  });
+});
+
+describe('the real editor: a photo bigger than the biggest frame, zoomed in', () => {
+  const hundred = async (software: boolean, photoParts: boolean): Promise<string> => {
+    card.software = software;
+    (window.muninn as { photoParts: boolean }).photoParts = photoParts;
+    const big = project();
+    Object.assign(big.films[0]!.tracks.visual[0]!, { sourceWidth: 16000, sourceHeight: 9000 });
+    await open(loaded({ project: big }));
+    await act(async () => void document.querySelector('canvas[aria-label]')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+    return byTestId('zoom-100')!.textContent!.trim();
+  };
+
+  it('is drawn by parts, up to its last pixel, where there is a graphics card', async () => {
+    expect(await hundred(false, false)).toBe('100 %');
+  });
+
+  it('is made whole and up to 5K where the processor draws: compiling what draws the parts stops the window for twenty seconds', async () => {
+    expect(await hundred(true, false)).toMatch(/32 %$/);
+  });
+
+  it('unless the tests ask for the parts', async () => {
+    expect(await hundred(true, true)).toBe('100 %');
   });
 });

@@ -19,6 +19,6 @@ function silent(answers: Record<string, unknown>): object {
 
 /** `window.muninn` for a test that mounts real components (happy-dom): what the test gives it, and silence for the rest. */
 export function fakeBridge(answers: Record<string, unknown>): void {
-  vi.stubGlobal('muninn', silent({ debugHooks: false, cancel: () => undefined, ...answers }));
+  vi.stubGlobal('muninn', silent({ debugHooks: false, photoParts: false, cancel: () => undefined, ...answers }));
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 }

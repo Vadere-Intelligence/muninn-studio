@@ -47,6 +47,25 @@ describe('which part of the photo a part of the frame shows', () => {
     expect(seenPhoto({ ...at, frameWidth: 8160, frameHeight: 4590 }, { x: 0.5, y: 0.5, w: 0.1, h: 0.1 })!.density).toBeCloseTo(2, 6);
   });
 
+  it('a reframed photo is cut around its subject, as the shader does, and not in the middle', () => {
+    // a wide photo in a vertical frame: the crop only moves sideways
+    const subject = { keys: [[0, 0.8, 0.5], [4, 0.3, 0.5]] };
+    const tall = { fit: 'cover', photoWidth: 16000, photoHeight: 9000, frameWidth: 1080, frameHeight: 1920 } as const;
+    const middle = { x: 0.4, y: 0.4, w: 0.2, h: 0.2 };
+    const half = (9 / 16) ** 2 / 2;
+    for (const [seconds, x] of [[0, 0.8], [2, 0.55], [4, 0.3]] as const) {
+      const at = place(null, { ...tall, reframe: subject, seconds });
+      expect(photoPointAt(at, 0.5, 0.5)).toEqual([expect.closeTo(x, 6), expect.closeTo(0.5, 6)]);
+      const { region } = seenPhoto(at, middle)!;
+      expect(region.x).toBeLessThan(x);
+      expect(region.x + region.w).toBeGreaterThan(x);
+      expect(region.w).toBeLessThan(0.1);
+    }
+    // never past the edge of the photo, and a photo shown whole is not cut at all
+    expect(photoPointAt(place(null, { ...tall, reframe: { keys: [[0, 1, 0.5]] } }), 0.5, 0.5)?.[0]).toBeCloseTo(1 - half, 6);
+    expect(photoPointAt(place(null, { ...tall, fit: 'contain-blur', reframe: subject }), 0.5, 0.5)).toEqual([0.5, 0.5]);
+  });
+
   it('a quarter turn, as the shader reads it', () => {
     const at = place({ rotate: 90 });
     // turned clockwise, the top-left corner of the frame's picture is the bottom-left one of the photo

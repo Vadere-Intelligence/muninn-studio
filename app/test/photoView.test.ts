@@ -1,8 +1,9 @@
-import type { PhotoView, SpotOp } from 'muninn-renderer';
+import { photoPointAt, type PhotoView, type PlanClip, type RenderPlan, type SpotOp } from 'muninn-renderer';
 import { describe, expect, it } from 'vitest';
 import { meanwhile, spotBox } from '../src/lib/fullPatches';
 import { alignToPhoto, blockPart, coversView, levelSize, missingTiles, tilesFor, visiblePart, wantedView, wholeShare, MAX_TILES, MAX_VIEW_PIXELS, type PhotoInfo, type Zoomed } from '../src/lib/photoView';
 import { clampView, oneToOneScale } from '../src/lib/zoomPan';
+import { placementOf } from '../src/player/PhotoZoom';
 
 /** The photo of a phone of 200 megapixels, contained in a 16:9 frame on a window of 1488 x 1008. */
 const info: PhotoInfo = { width: 16320, height: 12240, tile: 512, levels: 3 };
@@ -177,5 +178,16 @@ describe('a stroke on the photo while its full result is made', () => {
     expect(list[1]!.region.x).toBeCloseTo(0.784, 3);
     expect(list[2]!.region.x).toBeCloseTo(0.384, 3);
     expect(list[1]!.source).toEqual(list[1]!.region);
+  });
+});
+
+describe('a scene of a film changed to another format', () => {
+  it('asks for the pixels around its subject, at the moment shown', () => {
+    const clip: PlanClip = { id: 'a', kind: 'photo', asset: '/a.jpg', assetWidth: 1280, assetHeight: 720, startFrame: 0, frames: 100, fit: 'cover', kenBurns: null, reframe: { keys: [[0, 0.8, 0.5], [4, 0.3, 0.5]] } };
+    const plan = { width: 1080, height: 1920, fps: { num: 25, den: 1 }, look: null, clips: [clip] } as unknown as RenderPlan;
+    const middle = (frame: number, of: PlanClip): number => photoPointAt(placementOf({ plan, frame, hold: false }, of, null, { width: 16000, height: 9000 }, plan), 0.5, 0.5)![0];
+    expect(middle(0, clip)).toBeCloseTo(0.8, 6);
+    expect(middle(50, clip)).toBeCloseTo(0.55, 6);
+    expect(middle(50, { ...clip, reframe: null })).toBeCloseTo(0.5, 6);
   });
 });

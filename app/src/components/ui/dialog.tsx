@@ -13,7 +13,9 @@ export function DialogContent({ className, children, title, description, closabl
       <D.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0" />
       <D.Content
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 w-[min(520px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-border bg-surface p-8 shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
+          // centred by moving it alone: half of a window of an odd size is half a pixel, which as a place (`left: 50%`) the browser rounds when it draws
+          // but not when it is asked where things are, and a photo inside could not be put on the pixels of the screen
+          'fixed left-0 top-0 z-50 w-[min(520px,calc(100vw-48px))] [translate:calc(50vw-50%)_calc(50vh-50%)] rounded-xl border border-border bg-surface p-8 shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95',
           className,
         )}
         onInteractOutside={closable ? undefined : (e) => e.preventDefault()}

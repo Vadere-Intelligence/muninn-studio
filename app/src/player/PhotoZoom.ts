@@ -41,6 +41,7 @@ export function drawnByParts(clip: PlanClip | undefined): clip is PlanClip {
 
 /** How the photo of a scene sits in its frame. */
 export function placementOf(scene: Pick<ZoomScene, 'plan' | 'frame' | 'hold'>, clip: PlanClip, look: Look | null | undefined, photo: { width: number; height: number }, frame: { width: number; height: number }): PhotoPlacement {
+  const fps = scene.plan.fps.num / scene.plan.fps.den;
   return {
     look: resolveLook(look, scene.plan.look, frame.width, frame.height),
     photoWidth: photo.width,
@@ -48,7 +49,9 @@ export function placementOf(scene: Pick<ZoomScene, 'plan' | 'frame' | 'hold'>, c
     frameWidth: frame.width,
     frameHeight: frame.height,
     fit: clip.fit,
-    window: scene.hold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, scene.frame, scene.plan.fps.num / scene.plan.fps.den),
+    window: scene.hold ? { x: 0, y: 0, w: 1, h: 1 } : windowAt(clip, scene.frame, fps),
+    reframe: clip.reframe,
+    seconds: scene.frame / fps,
   };
 }
 

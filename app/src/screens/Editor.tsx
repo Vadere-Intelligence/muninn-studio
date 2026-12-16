@@ -73,7 +73,7 @@ import { placeCanvas } from '@/player/placeCanvas';
 import { currentDetail, type DetailPicture, detailRequestKey, seekFilm, withNewLook } from '@/lib/detailPreview';
 import { canEditPhoto, DETAIL_MAX_WIDTH, detailWidth, neighbourPhoto, sceneIdFromTarget } from '@/lib/photoEditor';
 import { useSplitView } from '@/lib/splitView';
-import { prepareTiles } from '@/lib/lookPreview';
+import { drawnBySoftware, prepareTiles } from '@/lib/lookPreview';
 import { stepFrameTime } from '@/player/frames';
 import { Player, PreviewSurface, type PlayerStats } from '@/player/Player';
 
@@ -1525,7 +1525,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   }, [photoEdit, photoClip, closePhotoEditor]);
   // «100 %»: the frame width at which the photo shows one of its pixels on one pixel of the screen, with its crop and its place in the frame
   const planned = photoEdit ? shownPlan.clips.find((c) => c.id === photoEdit) : undefined;
-  const byParts = drawnByParts(planned);
+  // without a graphics card the part of a photo takes the window with it while it is compiled and drawn (docs/rendimiento/fotos-grandes.md): there the photo is
+  // made whole, as big as it is looked at and up to 5K, so zooming and moving it stay smooth
+  const byParts = drawnByParts(planned) && (window.muninn.photoParts || !drawnBySoftware());
   const photoFrame = Math.floor(shownPlan.totalFrames / 2);
   const held = photoEdit !== null && cameraHold === photoEdit;
   const alone = shownPlan !== plan;
@@ -1577,8 +1579,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   // opening and closing the big editor, and a canvas made again
   useLayoutEffect(placeCanvases, [photoEdit, glEpoch, placeCanvases]);
   useEffect(() => {
-    photoParts.current?.setScene(photoEdit && alone && detail?.files ? { plan: shownPlan, clipId: photoEdit, frame: photoFrame, hold: held, files: detail.files } : null);
-  }, [photoEdit, alone, shownPlan, photoFrame, held, detail]);
+    photoParts.current?.setScene(photoEdit && byParts && alone && detail?.files ? { plan: shownPlan, clipId: photoEdit, frame: photoFrame, hold: held, files: detail.files } : null);
+  }, [photoEdit, byParts, alone, shownPlan, photoFrame, held, detail]);
   // Asked once per edit, after the server fitted it (a new `version`), and again when the photos it processes are ready (also a new version).
   const detailKey = detailRequestKey(photoEdit, !!photoClip, detailTarget, version);
   useEffect(() => {

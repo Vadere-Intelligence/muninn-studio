@@ -8,7 +8,7 @@ import { readProjectFile } from '../lib/projectFile';
  * The `.muninn` keeps its photos outside (#46): when some (or all) are not where they were, opening the film says which ones and where they were, and
  * finds them in other folders, never taking another photo that has the same name.
  */
-const j = journey({ name: '50-missing-media' });
+const j = journey({ name: '51-missing-media' });
 
 const dialog = (m: Muninn) => m.page.getByTestId('missing-dialog');
 const sources = (file: string): string[] => readProjectFile(file).films[0].tracks.visual.map((c: { source?: string }) => String(c.source ?? ''));

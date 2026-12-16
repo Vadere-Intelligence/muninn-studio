@@ -6,6 +6,7 @@
 // shader (frame, camera, cover or contain, crop, straighten, perspective, quarter turns) step by step.
 
 import { FX_LIST } from './effects.js';
+import { reframeCenterAt, type PlanReframe } from './faceBlur.js';
 import { geometryFit, geometryIsNeutral, warpToSource, MIN_DENOMINATOR } from './geometry.js';
 import { effectiveAspect, isNeutral, type ResolvedLook } from './look.js';
 import type { Rect } from './plan.js';
@@ -47,8 +48,9 @@ export interface PhotoPlacement {
   fit: string;
   /** The camera at this moment (0..1 of the layout). */
   window: Rect;
-  /** Centre of the cover crop (0.5, 0.5 unless the scene is reframed). */
-  cover?: readonly [number, number];
+  /** The subject a reframed scene follows, and the second of the scene it is looked at: the photo that covers the frame is cut around it, not in the middle. */
+  reframe?: PlanReframe | null;
+  seconds?: number;
 }
 
 /** Where a point of the frame (0..1, from the top-left corner) is read in the upright photo (0..1, top-left); null where the frame shows no photo. */
@@ -74,7 +76,7 @@ export function photoPointAt(at: PhotoPlacement, x: number, y: number): [number,
     ex = (qx - (1 - fx) / 2) / fx;
     ey = (qy - (1 - fy) / 2) / fy;
   } else {
-    const [cx, cy] = at.cover ?? [0.5, 0.5];
+    const [cx, cy] = reframeCenterAt(at.reframe, at.seconds ?? 0, srcAspect, outAspect);
     ex = srcAspect > outAspect ? cx + ((qx - 0.5) * outAspect) / srcAspect : qx;
     ey = srcAspect > outAspect ? qy : cy + ((qy - 0.5) * srcAspect) / outAspect;
   }
