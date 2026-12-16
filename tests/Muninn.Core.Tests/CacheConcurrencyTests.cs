@@ -50,6 +50,25 @@ public class CacheConcurrencyTests : IDisposable
     }
 
     [Fact]
+    public async Task Commit_waits_for_whoever_is_looking_at_the_file_just_written()
+    {
+        // only Windows refuses to move an open file; elsewhere this passes at once
+        var output = Path.Combine(_dir, "looked-at.png");
+        var partial = CacheFile.TempPath(output);
+        File.WriteAllText(partial, "mine");
+        var antivirus = new FileStream(partial, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var leaves = Task.Run(async () =>
+        {
+            await Task.Delay(300);
+            antivirus.Dispose();
+        });
+        CacheFile.Commit(partial, output);
+        await leaves;
+        Assert.Equal("mine", File.ReadAllText(output));
+        Assert.False(File.Exists(partial));
+    }
+
+    [Fact]
     public void Commit_keeps_the_entry_that_is_already_there_when_the_move_fails()
     {
         var output = Path.Combine(_dir, "entry.png");
