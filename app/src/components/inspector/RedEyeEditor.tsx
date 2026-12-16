@@ -8,7 +8,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Slider } from '@/components/ui/slider';
 import { Tip } from '@/components/ui/tooltip';
 import { SharpeningNote } from '@/components/photo/SharpeningNote';
-import { TiledPicture, usePhotoInfo, useZoomStoreOf } from '@/components/photo/TiledPicture';
+import { aspectOf, TiledPicture, usePhotoInfo, useZoomStoreOf } from '@/components/photo/TiledPicture';
 import { useT } from '@/lib/i18n';
 import { oneToOneScale, zoomPercent } from '@/lib/zoomPan';
 import { thumbnail } from '@/lib/media';
@@ -53,7 +53,9 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 export function RedEyeEditor({ open, onOpenChange, source, aspect: photoAspect = 1.5, spots, eyes, onDone }: { open: boolean; onOpenChange: (open: boolean) => void; source: string; /** Width over height of the photo, so its place is kept while it loads. */ aspect?: number; spots: RedEyeSpot[]; eyes: EyeCandidate[]; onDone: (spots: RedEyeSpot[]) => void }): React.JSX.Element {
   const { t, f: fmt } = useT();
   const [url, setUrl] = useState<string | null>(null);
-  const [aspect, setAspect] = useState(photoAspect);
+  const full = usePhotoInfo(open ? source : null);
+  const [pictureAspect, setPictureAspect] = useState(photoAspect);
+  const aspect = aspectOf(full, pictureAspect);
   const [loaded, setLoaded] = useState(false);
   const [past, setPast] = useState<RedEyeSpot[][]>([]);
   const [future, setFuture] = useState<RedEyeSpot[][]>([]);
@@ -65,7 +67,6 @@ export function RedEyeEditor({ open, onOpenChange, source, aspect: photoAspect =
   const stage = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLDivElement>(null);
   const [sharpening, setSharpening] = useState(false);
-  const full = usePhotoInfo(open ? source : null);
   const drag = useRef<{ x: number; y: number; px: number; py: number; moved: boolean } | null>(null);
 
   useEffect(() => {
@@ -229,7 +230,7 @@ export function RedEyeEditor({ open, onOpenChange, source, aspect: photoAspect =
           >
             <div className="absolute inset-0">
               <div ref={picture} className="absolute" style={{ left: Math.round((box.w - fitW) / 2), top: Math.round((box.h - fitH) / 2), width: fitW, height: fitH, transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, transformOrigin: 'center' }}>
-                {url ? <img src={url} alt={t('tools.redEye.photoAlt')} draggable={false} className="size-full" onLoad={(e) => (setLoaded(true), setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight)))} /> : null}
+                {url ? <img src={url} alt={t('tools.redEye.photoAlt')} draggable={false} className="size-full" onLoad={(e) => (setLoaded(true), setPictureAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight)))} /> : null}
                 <TiledPicture path={open ? source : null} zoom={store} nudge={nudge} onWaiting={setSharpening} />
                 {loaded ? null : <PictureWait text={t('tools.redEye.loading')} />}
                 {eyes.map((e, i) => (

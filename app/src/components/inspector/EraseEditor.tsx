@@ -17,7 +17,7 @@ import { ModelOffer } from '@/components/ModelOffer';
 import { ZoomBar } from '@/components/photo/ZoomBar';
 import { useZoomPan } from '@/components/photo/useZoomPan';
 import { SharpeningNote } from '@/components/photo/SharpeningNote';
-import { TiledPicture, usePhotoInfo, useZoomedIn } from '@/components/photo/TiledPicture';
+import { aspectOf, TiledPicture, usePhotoInfo, useZoomedIn } from '@/components/photo/TiledPicture';
 import type { PhotoPatch } from '@/player/PictureTiles';
 import { Tip } from '@/components/ui/tooltip';
 import { chainOps, chainResult, erasePicture, keepRemoving, opsToApply, patchNow, pendingSelection, record, redo, startHistory, undo, withSelection, type EraseHistory } from '@/lib/eraseChain';
@@ -163,7 +163,9 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
   const { t } = useT();
   const canPick = info?.select ?? false;
   const [url, setUrl] = useState<string | null>(null);
-  const [aspect, setAspect] = useState(photoAspect);
+  const full = usePhotoInfo(source);
+  const [pictureAspect, setPictureAspect] = useState(photoAspect);
+  const aspect = aspectOf(full, pictureAspect);
   const [natural, setNatural] = useState(0);
   const [mode, setMode] = useState<Mode>(canPick ? 'pick' : 'brush');
   // what the dialog shows (selection, its answer, the before / after of trying it, the removals kept with «Seguir quitando»), as an undo history
@@ -213,7 +215,6 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
   const base = chainResult(hist.now);
   const shownUrl = erasePicture(base ? fileUrl(base.after) : null, { ...opened, after: opened.after ? fileUrl(opened.after) : undefined }, url);
   // «100 %» is one pixel of the photo, not of the reduced picture underneath
-  const full = usePhotoInfo(source);
   const zoom = useZoomPan({ aspect, naturalWidth: full?.width ?? natural, enabled: !pair, resetKey: source });
   const plain = active.length === 0 && kept.length === 0;
   const closer = useZoomedIn(zoom.store);
@@ -549,7 +550,7 @@ function EraseDialog({ source, photoAspect = 1.5, ops, info, onClose, onDone }: 
                     draggable={false}
                     className="size-full"
                     onLoad={(e) => {
-                      setAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight));
+                      setPictureAspect(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight));
                       setNatural(e.currentTarget.naturalWidth);
                     }}
                   />
