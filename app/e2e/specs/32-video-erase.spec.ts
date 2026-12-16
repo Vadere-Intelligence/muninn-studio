@@ -9,7 +9,7 @@ const j = journey({ name: '32-video-erase' }, (m) => m.openBaseProject().then(()
 
 test.describe('video erase', () => {
   test('mark an object, follow it, fill the hole and keep it as a removal of the clip', async ({}, info) => {
-    test.setTimeout(900000);
+    test.setTimeout(1800000);
     const m = j.m();
     const page = m.page;
     await page.keyboard.press('Escape');
@@ -41,7 +41,8 @@ test.describe('video erase', () => {
     await page.getByTestId('video-erase-mark').click();
     await expect(page.getByTestId('video-erase-keys')).toBeVisible();
     await page.getByTestId('video-erase-follow').click();
-    await expect(page.getByTestId('video-erase-track')).toBeVisible({ timeout: 300000 });
+    // (following it on the processor alone can take more than five minutes)
+    await expect(page.getByTestId('video-erase-track')).toBeVisible({ timeout: 900000 });
     await page.getByTestId('video-erase-apply').click();
     // When the identity check flagged frames the first click only warns; the second one goes ahead.
     if (await page.getByTestId('video-erase-flagged-confirm').isVisible()) {

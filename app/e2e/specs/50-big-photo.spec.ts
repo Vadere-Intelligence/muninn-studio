@@ -21,7 +21,7 @@ interface Box {
   height: number;
 }
 
-interface Screen {
+interface Shot {
   w: number;
   h: number;
   at: (x: number, y: number) => [number, number, number];
@@ -35,7 +35,7 @@ let lastSeen = '';
  * What is on the screen there. A capture is of the last frame composed, which may be of some time ago while the card is compiling: the page says which moment
  * it is with a small square in its corner, and the capture that counts is the one that shows it. A frame holds the place of everything and what is drawn on it.
  */
-async function pixels(m: Muninn, r: Box): Promise<Screen> {
+async function pixels(m: Muninn, r: Box): Promise<Shot> {
   moment = (moment + 1) % 343;
   const now = [moment % 7, Math.floor(moment / 7) % 7, Math.floor(moment / 49)].map((n) => n * 40);
   await m.page.evaluate((colour) => {
@@ -83,11 +83,13 @@ const NOTHING: Match = { lines: 0, worst: Infinity, counted: 0 };
  * at its own size). A photo one pixel away from there, or between two pixels, does not match.
  */
 async function compare(m: Muninn, area: Box, photo: Box | null, skip: (x: number, y: number) => boolean = () => false): Promise<Match> {
-  if (!photo || Math.abs(photo.width - W) > 0.5 || Math.abs(photo.height - H) > 0.5) {
-    return NOTHING;
-  }
-  const r = { x: Math.ceil(area.x), y: Math.ceil(area.y), width: Math.floor(area.width), height: Math.floor(area.height) };
-  const s = await pixels(m, r);
+  return photo && atItsSize(photo) ? matches(await pixels(m, whole(area)), whole(area), photo, skip) : NOTHING;
+}
+
+const atItsSize = (photo: Box): boolean => Math.abs(photo.width - W) <= 0.5 && Math.abs(photo.height - H) <= 0.5;
+const whole = (area: Box): Box => ({ x: Math.ceil(area.x), y: Math.ceil(area.y), width: Math.floor(area.width), height: Math.floor(area.height) });
+
+function matches(s: Shot, r: Box, photo: Box, skip: (x: number, y: number) => boolean = () => false): Match {
   const ox = Math.round(photo.x);
   const oy = Math.round(photo.y);
   let lines = 0;
@@ -272,14 +274,26 @@ test.describe('a very big photo', () => {
     const from = { x: v.x + v.width / 2, y: v.y + v.height / 2 };
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
+    // without a graphics card the screen can be a few steps behind what the page says: all of it has to be the photo in one of the places it went through
+    const places: Box[] = [];
+    const place = async (): Promise<void> => {
+      const p = await photoInEditor(page);
+      if (p && atItsSize(p)) {
+        places.push(p);
+      }
+    };
+    await place();
+    const area = whole(clear(v));
     for (let i = 1; i <= 24; i++) {
       await page.mouse.move(from.x - i * 25, from.y - i * 12);
+      await place();
       if (i % 6 === 0) {
-        const now = await look();
-        if (now.worst >= 9) {
+        const shot = await pixels(m, area);
+        const worst = Math.min(...places.map((p) => matches(shot, area, p).worst));
+        if (worst >= 9) {
           await info.attach(`step ${i}`, { body: Buffer.from(lastSeen, 'base64'), contentType: 'image/png' });
         }
-        expect(now.worst, `step ${i}`).toBeLessThan(9);
+        expect(worst, `step ${i}`).toBeLessThan(9);
       }
     }
     await page.mouse.up();
