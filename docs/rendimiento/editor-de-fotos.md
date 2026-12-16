@@ -152,29 +152,40 @@ de cortar la foto hasta que el sistema la pide: por eso sigue alta al pasar a «
 
 ## Sin tarjeta gráfica
 
-La aplicación de Electron en un servidor de GitHub con 4 núcleos, donde todo lo dibuja el procesador (Mesa llvmpipe), a 1920 × 1080: la 1.1.1 y la rama en
-`23ae0b2` por turnos, con la misma foto. 4 veces cada una; el tiempo hasta verla nítida y la memoria de la aplicación, solo 2.
+**Sin tarjeta gráfica el editor grande no dibuja por trozos:** hace la foto entera, hasta 5120 píxeles de ancho, como la 1.1.1, y el botón dice «Máx.». «Borrar
+objetos», el pincel corrector y los ojos rojos sí enseñan los píxeles de la foto, porque no usan ese sombreador.
 
-| | Antes | Después |
+Medido el 2026-12-16 con la aplicación de Electron en servidores de GitHub de 4 núcleos, donde todo lo dibuja el procesador (Mesa llvmpipe), a 1920 × 1080 y con
+la misma foto. Los sombreadores se compilan de cero en cada pasada de la primera tabla. Tres pasadas de cada una; las versiones, en equipos distintos del mismo tipo:
+
+| Ampliar nada más abrir el editor | 1.1.1 | Por trozos (`51c86c8`) | Por trozos, preparado en reposo | Sin trozos (lo que queda) |
+| --- | --- | --- | --- | --- |
+| Primer zoom: la parada más larga | 500-833 ms | 2550-2767 ms | **19,7-20,5 s** | 500-633 ms |
+| Desplazarse después: la parada más larga | 483-500 ms | **18,0-19,7 s** | 67-83 ms | 500-533 ms |
+| Desplazarse: fotogramas por segundo | 28-29 | 8-9 | 35-39 | 27-29 |
+
+- La parada es el procesador compilando el sombreador que dibuja una zona. «Preparado en reposo» lo hace dibujar una vez al abrir el editor, con un suplente de
+  la misma clase que el trozo: la quita del desplazamiento, pero si se amplía antes de que acabe se nota igual. Entre nitidez y fluidez, gana la fluidez.
+- Una medida anterior (`23ae0b2`) daba 49 fotogramas por segundo al desplazarse por trozos: empezaba cuando la foto ya estaba nítida, después de la parada.
+- `MUNINN_PHOTO_PARTS=1` dibuja por trozos aunque no haya tarjeta. Es para las pruebas (`50-big-photo.spec.ts`), que en la CI no tienen otra.
+
+La 1.1.1 y la rama `cierre/ronda-1` en `e9e46c2`, por turnos en el mismo equipo, 2 veces cada una:
+
+| | 1.1.1 | Rama |
 | --- | --- | --- |
-| Editor grande: hasta verla nítida al 100 %, la primera vez | nunca | **64-66 s** |
-| Desplazarse: fotogramas por segundo / el más lento | 27-29 / 467-500 ms | 49 / 133-183 ms |
-| Desplazarse: paradas de la página | 968-1162 ms | 504-574 ms |
-| Desplazarse: nítida otra vez al soltar | nunca | 0,21-0,44 s |
-| Ampliar y reducir: fotogramas por segundo / el más lento | 59-60 / 33 ms | 60 / 17-33 ms |
-| «Borrar objetos»: desplazarse, fotogramas por segundo / el más lento | 14-19 / 100 ms | 13-14 / 100-150 ms |
-| «Borrar objetos»: pintar, fotogramas por segundo / el más lento | 13-15 / 100-117 ms | 14-15 / 100 ms |
-| Pincel: del movimiento al segundo fotograma, mediana / máximo | 100-101 / 156-192 ms | 85-100 / 101-110 ms |
-| Memoria máxima de la aplicación sin el motor, editor grande | 2018-2120 MB | 1573-1680 MB |
-| Memoria máxima de la aplicación sin el motor, «Borrar objetos» | 1384-1445 MB | 1392-1476 MB |
-| Memoria máxima del motor, editor grande | 605-636 MB | 314-343 MB |
-| Memoria máxima del motor, «Borrar objetos» | 343-416 MB | 308-315 MB |
+| Editor grande: botón de tamaño real | «Máx. 24 %» | «Máx. 24 %» |
+| Desplazarse: fotogramas por segundo / el más lento | 28-29 / 483-500 ms | 27-28 / 533-683 ms |
+| Ampliar y reducir: fotogramas por segundo / el más lento | 60 / 17-33 ms | 60 / 17-33 ms |
+| «Borrar objetos»: detalle al 100 % / hasta verla nítida | 0 / nunca | **1 / 4,1 s** |
+| «Borrar objetos»: desplazarse, fotogramas por segundo / el más lento | 14-15 / 100 ms | 11-12 / 200-217 ms |
+| «Borrar objetos»: pintar, fotogramas por segundo / el más lento | 14-15 / 100 ms | 14 / 100 ms |
+| Pincel: del movimiento al segundo fotograma, mediana / máximo | 100 / 162-171 ms | 99-100 / 108-174 ms |
+| Memoria máxima de la aplicación sin el motor, editor grande | 2010-2040 MB | 2005-2038 MB |
+| Memoria máxima del motor, editor grande | 621-630 MB | 607-613 MB |
 
-- Los 64-66 s son casi todos, se supone, del procesador compilando el sombreador que dibuja una zona (⚠️ sin medir por separado). Pasa una vez por
-  apertura; mientras, se ve la foto reducida y el aviso «Afinando la foto…».
 - La memoria de la aplicación es la suma de la residente de sus procesos: lo que comparten se cuenta varias veces.
-- ⚠️ **«Borrar objetos» no sale nítido aquí en `23ae0b2`:** los trozos llegan, pero medio píxel desplazados, y las líneas de un píxel se quedan en gris.
-  En el Mac salen bien. Está pasado al arreglo de la ronda 1.
+- **Las fotos 3:2 paraban la ventana al abrir el editor.** Reducidas a 1536 de ancho miden 1024 de alto, una potencia de dos, y Mesa compila el sombreador otra
+  vez para esa clase de textura. Sin tarjeta se piden un poco más anchas (`detailWidth`). ⚠️ Deducido del código y de las esperas de la CI, sin medirlo aparte.
 
 ## Repetir las medidas
 
