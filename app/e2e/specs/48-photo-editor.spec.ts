@@ -47,8 +47,7 @@ test.describe('big photo editor', () => {
 
     // the photo stands still: over the frame of a camera point the wheel and a drag change that frame, not the view, and how much of the photo the
     // automatic frame covers depends on the photo
-    // (the first photo drawn in the editor compiles its shaders: without a graphics card the page stands still for half a minute)
-    await page.getByRole('radio', { name: 'Quieta', exact: true }).click({ timeout: 120000 });
+    await page.getByRole('radio', { name: 'Quieta', exact: true }).click();
     await m.settle();
     await expect(page.getByTestId('camera-layer')).toHaveCount(0);
 
