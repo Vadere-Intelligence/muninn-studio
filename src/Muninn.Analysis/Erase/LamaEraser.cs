@@ -149,22 +149,5 @@ public sealed class LamaEraser : IPhotoEraser
         }
     }
 
-    public static void SavePng(RgbImage image, string path)
-    {
-        var rgba = new byte[image.Width * image.Height * 4];
-        for (int i = 0, s = 0, d = 0; i < image.Width * image.Height; i++, s += 3, d += 4)
-        {
-            rgba[d] = image.Data[s];
-            rgba[d + 1] = image.Data[s + 1];
-            rgba[d + 2] = image.Data[s + 2];
-            rgba[d + 3] = 255;
-        }
-
-        using var bitmap = new SKBitmap(new SKImageInfo(image.Width, image.Height, SKColorType.Rgba8888, SKAlphaType.Opaque));
-        Marshal.Copy(rgba, 0, bitmap.GetPixels(), rgba.Length);
-        using var snapshot = SKImage.FromBitmap(bitmap);
-        using var encoded = snapshot.Encode(SKEncodedImageFormat.Png, 100);
-        using var file = File.Create(path);
-        encoded.SaveTo(file);
-    }
+    public static void SavePng(RgbImage image, string path) => Enhance.FaceRestorer.SavePng(image, path);
 }
