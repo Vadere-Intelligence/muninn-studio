@@ -83,6 +83,7 @@ test.describe('create a project', () => {
     const m = j.m();
     await m.seek(0.5);
     await m.page.getByRole('button', { name: 'Reproducir' }).first().click();
+    await expect(m.page.getByRole('button', { name: 'Pausa', exact: true }).first()).toBeVisible();
     await m.page.waitForTimeout(1500);
     const samples = [];
     for (let i = 0; i < 3; i++) {
@@ -91,9 +92,15 @@ test.describe('create a project', () => {
     }
     expect(samples[2].t, 'the playhead moves').toBeGreaterThan(samples[0].t);
     expect(samples[2].fps, `fps ${JSON.stringify(samples.map((s) => s.fps))}`).toBeGreaterThan(12);
-    // back near the start, still playing: where the page stops for seconds this short film could end as the button was pressed, and that started it again
-    await m.seek(0.5, 300);
-    await m.page.getByRole('button', { name: 'Pausa' }).first().click();
+    // back near the start and the button pressed in one go: where the page stops for seconds, this short film could end between the two, and the button
+    // started it again
+    await m.page.evaluate(() => {
+      const film = window.__muninn!;
+      film.seek(0.5);
+      film.play();
+      document.querySelector<HTMLButtonElement>('button[aria-label="Pausa"], button[aria-label="Reproducir"]')!.click();
+    });
+    await expect(m.page.getByRole('button', { name: 'Reproducir', exact: true }).first()).toBeVisible();
     const t1 = await m.time();
     await m.page.waitForTimeout(600);
     expect(await m.time()).toBeCloseTo(t1, 0);
