@@ -21,8 +21,14 @@ interface Box {
   height: number;
 }
 
+interface Shot {
+  w: number;
+  h: number;
+  at: (x: number, y: number) => [number, number, number];
+}
+
 /** What is on the screen there, as the compositor shows it. */
-async function pixels(m: Muninn, r: Box): Promise<{ w: number; h: number; at: (x: number, y: number) => [number, number, number] }> {
+async function pixels(m: Muninn, r: Box): Promise<Shot> {
   const shot = await m.app.evaluate(async ({ BrowserWindow }, rect) => {
     const image = await BrowserWindow.getAllWindows()[0]!.webContents.capturePage(rect);
     return { ...image.getSize(), data: image.toBitmap().toString('base64') };
@@ -49,11 +55,13 @@ const NOTHING: Match = { lines: 0, worst: Infinity, counted: 0 };
  * at its own size). A photo one pixel away from there, or between two pixels, does not match.
  */
 async function compare(m: Muninn, area: Box, photo: Box | null, skip: (x: number, y: number) => boolean = () => false): Promise<Match> {
-  if (!photo || Math.abs(photo.width - W) > 0.5 || Math.abs(photo.height - H) > 0.5) {
-    return NOTHING;
-  }
-  const r = { x: Math.ceil(area.x), y: Math.ceil(area.y), width: Math.floor(area.width), height: Math.floor(area.height) };
-  const s = await pixels(m, r);
+  return photo && atItsSize(photo) ? matches(await pixels(m, whole(area)), whole(area), photo, skip) : NOTHING;
+}
+
+const atItsSize = (photo: Box): boolean => Math.abs(photo.width - W) <= 0.5 && Math.abs(photo.height - H) <= 0.5;
+const whole = (area: Box): Box => ({ x: Math.ceil(area.x), y: Math.ceil(area.y), width: Math.floor(area.width), height: Math.floor(area.height) });
+
+function matches(s: Shot, r: Box, photo: Box, skip: (x: number, y: number) => boolean = () => false): Match {
   const ox = Math.round(photo.x);
   const oy = Math.round(photo.y);
   let lines = 0;
@@ -205,7 +213,8 @@ test.describe('a very big photo', () => {
     await expect(page.getByTestId('zoom-100')).toHaveText('100 %');
     await openAt100(page);
     const look = async (): Promise<Match> => compare(m, clear(await editorViewport(page)), await photoInEditor(page));
-    await expect.poll(async () => (await look()).lines, { timeout: 60000 }).toBeGreaterThan(0.98);
+    // the first part waits for its shader: without a graphics card, where only this test asks for parts, compiling it takes a minute or more
+    await expect.poll(async () => (await look()).lines, { timeout: 240000 }).toBeGreaterThan(0.98);
     const still = await look();
     expect(still.worst).toBeLessThan(5);
     await m.shot('editor-100', info);
@@ -215,11 +224,22 @@ test.describe('a very big photo', () => {
     const from = { x: v.x + v.width / 2, y: v.y + v.height / 2 };
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
+    // without a graphics card the screen can be a few steps behind what the page says: all of it has to be the photo in one of the places it went through
+    const places: Box[] = [];
+    const place = async (): Promise<void> => {
+      const p = await photoInEditor(page);
+      if (p && atItsSize(p)) {
+        places.push(p);
+      }
+    };
+    await place();
+    const area = whole(clear(v));
     for (let i = 1; i <= 24; i++) {
       await page.mouse.move(from.x - i * 25, from.y - i * 12);
+      await place();
       if (i % 6 === 0) {
-        const now = await look();
-        expect(now.worst, `step ${i}`).toBeLessThan(9);
+        const shot = await pixels(m, area);
+        expect(Math.min(...places.map((p) => matches(shot, area, p).worst)), `step ${i}`).toBeLessThan(9);
       }
     }
     await page.mouse.up();
