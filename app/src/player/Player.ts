@@ -1,5 +1,6 @@
-import { FrameRenderer, RendererDisposedError, describeFrame, warmUp, type MediaProvider, type PlanClip, type RenderPlan } from 'muninn-renderer';
+import { FrameRenderer, RendererDisposedError, describeFrame, warmUp, warmUpView, viewReady, type LiveDetail, type MediaProvider, type PhotoView, type PlanClip, type RenderPlan } from 'muninn-renderer';
 import { t } from '@/lib/i18n';
+import { cardIdle, drawnBySoftware } from '@/lib/lookPreview';
 import { fileUrl } from '@/lib/rpc';
 import { frameAtTime } from './frames';
 
@@ -17,6 +18,15 @@ interface VideoSlot {
 
 /** A video that has not shown its first frame after this long is given up (and tried again on the next frame that needs it). */
 const VIDEO_READY_TIMEOUT_MS = 8000;
+
+/**
+ * A photo with a side that is a power of two (2048 x 1536), a pixel smaller there; nothing for any other. Where the processor draws, its driver compiles the
+ * shader again for such a texture, with the window stopped for more than ten seconds.
+ */
+export function unevenSize(width: number, height: number): ImageBitmapOptions {
+  const power = (n: number): boolean => n > 2 && Number.isInteger(Math.log2(n));
+  return power(width) || power(height) ? { resizeWidth: width - (power(width) ? 1 : 0), resizeHeight: height - (power(height) ? 1 : 0), resizeQuality: 'high' } : {};
+}
 
 /** Decodes the proxies of the plan: photos as bitmaps, videos as <video> elements that play along with the clock. */
 class PreviewMedia implements MediaProvider {
@@ -37,7 +47,7 @@ class PreviewMedia implements MediaProvider {
         img.src = fileUrl(clip.asset);
         await img.decode();
         // flipY is baked in here: UNPACK_FLIP_Y_WEBGL is ignored for ImageBitmap sources (same as the export).
-        return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+        return createImageBitmap(img, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...(drawnBySoftware() ? unevenSize(img.naturalWidth, img.naturalHeight) : {}) });
       })();
       // A failure (the proxy not written yet, a slow disk) is not remembered: the next frame that needs the photo tries again.
       const mine = p;
@@ -208,6 +218,13 @@ export interface PlayerEvents {
   onTick(time: number, playing: boolean): void;
   /** Called after a frame was drawn (use it to read the canvas, e.g. for the glow). */
   onFrame?(frame: number): void;
+  /**
+   * What the canvas shows has just changed: the whole frame (null) or a part of it. Called in the same task as the drawing, so the canvas can be put in
+   * its place before anything reaches the screen.
+   */
+  onPart?(view: PhotoView | null): void;
+  /** The canvas holds the whole frame right now and a part of it is what goes on screen next: the moment to copy it, to be seen around the part. */
+  onWhole?(): void;
   /** The graphics card dropped the drawing context: this player cannot draw any more (build a new one on a new canvas). */
   onContextLost?(): void;
   /** The preview could not be started (its shaders do not compile on this machine). */
@@ -271,6 +288,11 @@ export class Player {
   private forcedRetain = false;
   private lost = false;
   private audioInSync = false;
+  private photoView: PhotoView | null = null;
+  private partsAsked = false;
+  private partsReady = false;
+  /** This player has drawn the whole frame for the copy kept behind a part of it, and only parts since then. */
+  private wholeShown = false;
   /** Frame errors already written to the console (one line per problem, not one per frame). */
   private readonly reported = new Set<string>();
 
@@ -287,10 +309,9 @@ export class Player {
     this.fps = plan.fps.num / plan.fps.den;
     this.totalFrames = plan.totalFrames;
     this.duration = plan.totalFrames / this.fps;
-    // the same size is left alone: setting it clears the picture
-    if (canvas.width !== plan.width || canvas.height !== plan.height) {
-      canvas.width = plan.width;
-      canvas.height = plan.height;
+    // it takes its size when the first frame is drawn: setting it clears the picture (an empty film never draws, and must not keep the one before)
+    if (plan.clips.length === 0) {
+      this.size(plan.width, plan.height);
     }
     this.gl = surface.gl;
     canvas.addEventListener('webglcontextlost', this.onContextLost);
@@ -398,6 +419,54 @@ export class Player {
   /** Shows a clip whole (no camera move) while its camera path is edited on the preview. Null goes back to the plan. */
   setCameraHold(clipId: string | null): void {
     this.tell('setCameraHold', (r) => r.setCameraHold(clipId));
+  }
+
+  /** Only a part of the frame is drawn, as if the whole were as big as the photo needs (the big editor, zoomed in). Null: the whole frame. */
+  setPhotoView(view: PhotoView | null): void {
+    this.photoView = view;
+    this.forced = true;
+    if (view) {
+      this.preparePhotoView();
+    }
+  }
+
+  /** Compiles what draws a part of a photo, once the frame on screen is drawn. Until it is ready the whole frame goes on being drawn. */
+  preparePhotoView(): void {
+    if (this.partsAsked) {
+      return;
+    }
+    this.partsAsked = true;
+    if (viewReady(this.gl)) {
+      // the player before this one had it compiled: the first picture is already the part, not the whole frame enlarged for a moment
+      this.partsReady = true;
+      return;
+    }
+    void (async () => {
+      await cardIdle(this.gl);
+      await warmUpView(this.gl);
+      this.partsReady = true;
+      this.forced = true;
+    })();
+  }
+
+  /**
+   * The card has work of a part of a photo that it has not finished (the first time, without a graphics card, it compiles for many seconds). What is
+   * uploaded meanwhile fills its queue, and a full queue stops the page.
+   */
+  get photoPartBusy(): boolean {
+    return !this.partsReady || this.rendering;
+  }
+
+  /** The pixels of the full photos that are on the graphics card, by clip id. */
+  setPhotoDetails(details: ReadonlyMap<string, LiveDetail>): void {
+    this.tell('setPhotoDetails', (r) => r.setPhotoDetails(details));
+  }
+
+  private size(width: number, height: number): void {
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width;
+      this.canvas.height = height;
+    }
   }
 
   /** Hold to compare: false shows the photos without any look. */
@@ -595,11 +664,44 @@ export class Player {
     }
     this.rendering = true;
     try {
-      await renderer.renderFrame(describeFrame(this.plan, frame), this.media);
-      if (this.disposed || this.lost) {
-        return;
+      const state = describeFrame(this.plan, frame);
+      const part = this.partsReady && this.photoView && state.layers.length === 1 ? this.photoView : null;
+      if (part) {
+        // after an edit, the copy of the whole frame that shows around the part is made again with it
+        const { width, height } = this.plan;
+        const whole = this.wholeShown ? null : { x: 0, y: 0, w: 1, h: 1, frameWidth: width, frameHeight: height, width, height };
+        if (whole) {
+          await renderer.renderView(state, this.media, whole, 1);
+        }
+        await renderer.renderView(state, this.media, part, 0);
+        // changing the size of the canvas and copying it stop the page until the card is done: only once it is
+        await cardIdle(this.gl);
+        if (this.disposed || this.lost) {
+          return;
+        }
+        if (whole) {
+          this.size(whole.width, whole.height);
+          renderer.presentView(1);
+          this.wholeShown = true;
+          this.events.onWhole?.();
+        }
+        this.size(part.width, part.height);
+        renderer.presentView(0);
+      } else {
+        await renderer.renderFrame(state, this.media);
+        if (this.partsAsked && !this.partsReady) {
+          // the card may be compiling what draws the parts: as below, the canvas is not touched until it is done
+          await cardIdle(this.gl);
+        }
+        if (this.disposed || this.lost) {
+          return;
+        }
+        this.size(this.plan.width, this.plan.height);
+        renderer.present();
+        // nobody sees the copy behind a canvas that shows the whole frame: it is made when a part is drawn, not with every step of a slider
+        this.wholeShown = false;
       }
-      renderer.present();
+      this.events.onPart?.(part);
       this.lastFrame = frame;
       const now0 = performance.now();
       if (this.forcedRetain || now0 - this.lastRetain > 1500) {

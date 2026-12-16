@@ -63,6 +63,11 @@ async function indexed(m: Muninn, items: number): Promise<void> {
 }
 
 test.describe('memories', () => {
+  // the library looks at every photo before it answers: without the photo models that work stays waiting for them
+  test.beforeEach(async ({}, info) => {
+    test.skip(!(await j.m().hasPhotoModels()) && !info.title.startsWith('an empty library'), 'the photo models are not installed here: the library never finishes looking at the photos');
+  });
+
   test('an empty library shows no section, only a soft hint on a tall start screen', async ({}, info) => {
     const m = j.m();
     await m.passCheck();

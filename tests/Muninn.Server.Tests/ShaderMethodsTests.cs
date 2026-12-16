@@ -3,6 +3,10 @@ using Muninn.Server;
 
 namespace Muninn.Server.Tests;
 
+/// <summary>Alone: they change the folder of the imported effects for the whole process and delete it, while any other test may be listing the transitions.</summary>
+[CollectionDefinition("UserShaders", DisableParallelization = true)]
+public sealed class UserShadersCollection;
+
 /// <summary>"Mis efectos": importing, listing and deleting GLSL files, and the particle overlay created through <c>overlay.create</c>.</summary>
 [Collection("UserShaders")]
 public sealed class ShaderMethodsTests : IDisposable

@@ -3,7 +3,7 @@ import type { PortraitRetouch, SpotOp } from 'muninn-renderer';
 /** Most strokes a photo keeps (the same limit as the server's `RetouchPolicy.MaxSpots`). */
 export const MAX_SPOTS = 96;
 export const DEFAULT_RADIUS = 0.012;
-export const MIN_RADIUS = 0.002;
+export const MIN_RADIUS = 0.0005;
 export const MAX_RADIUS = 0.06;
 export const DEFAULT_FEATHER = 0.5;
 export const DEFAULT_PORTRAIT_AMOUNT = 0.6;

@@ -17,6 +17,7 @@ import { ClosingNotice } from '@/lib/closingNotice';
 import { JobsProvider } from '@/lib/jobs';
 import { mediaFolderOf } from '@/lib/folders';
 import { baseName } from '@/lib/format';
+import { lastWins } from '@/lib/lastWins';
 import { errorDetails, friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
@@ -187,14 +188,14 @@ export function App(): React.JSX.Element {
         const { project } = reply;
         const prep = preparePreview(project, onProgress);
         current = prep;
-        return { project, preview: await prep.promise, path, request: requestFor(project, home.current), missing: reply.missing, notice: reply.notice, recoveredFrom: reply.recoveredFrom, package: reply.package ?? null, history: reply.history ?? null };
+        return { project, preview: await prep.promise, path, request: requestFor(project, home.current), missing: reply.missing, mediaTotal: reply.mediaTotal, lastPlaces: reply.lastPlaces, notice: reply.notice, recoveredFrom: reply.recoveredFrom, package: reply.package ?? null, history: reply.history ?? null };
       })();
       return { promise, cancel: () => current.cancel() };
     },
   }), []);
 
-  /** Leaves the editor (if it is open) only once its last edits are on disk; when they cannot be saved, asks first. */
-  const leaveEditor = useCallback(async (): Promise<boolean> => {
+  /** Leaves the editor (if it is open) only once its last edits are on disk; when they cannot be saved, asks first. Asked again meanwhile, only the last one goes on. */
+  const [leaveEditor] = useState(() => lastWins(async (): Promise<boolean> => {
     if (await runWorking({ title: t('misc.app.savingFilm') }, flushEditor)) {
       return true;
     }
@@ -207,7 +208,7 @@ export function App(): React.JSX.Element {
         onAutoClose: () => resolve(false),
       });
     });
-  }, []);
+  }));
 
   const startCreate = useCallback((request: NewProjectRequest) => {
     void leaveEditor().then((ok) => {
@@ -336,22 +337,6 @@ export function App(): React.JSX.Element {
               }
               editorPath.current = loaded.path;
               editorLoaded.current = loaded;
-              if (loaded.skipped && loaded.skipped.length > 0) {
-                const list = loaded.skipped;
-                toast(t('misc.app.skipped', { count: list.length }), {
-                  duration: 20000,
-                  description: (
-                    <ul className="mt-1 max-h-32 space-y-1 overflow-y-auto break-words select-text text-xs">
-                      {list.map((s) => (
-                        <li key={s.file}>
-                          <span className="font-medium">{baseName(s.file)}</span>: {s.message}
-                        </li>
-                      ))}
-                    </ul>
-                  ),
-                });
-              }
-
               if (screen.back) {
                 const back = screen.back;
                 const was = screen.fromName;

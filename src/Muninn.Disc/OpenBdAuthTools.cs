@@ -210,7 +210,11 @@ public sealed class OpenBdAuthTools
         }
     }
 
-    public async Task<SimulationReport> SimulateAsync(string disc, string tempDir, CancellationToken ct)
+    /// <summary>
+    /// Plays the disc in the simulator (bluray/openbdauth/simulate.py). Null when this computer does not let the program open an ISO (Linux without udisks, or in a
+    /// session that may not use it): nothing can be said of the disc then, good or bad, and <paramref name="log"/> gets the reason.
+    /// </summary>
+    public async Task<SimulationReport?> SimulateAsync(string disc, string tempDir, Action<string> log, CancellationToken ct)
     {
         var result = await ProcessRunner.RunAsync(Python, new[] { "-I", Path.Combine(ScriptsDir, "simulate.py"), OpenBdAuthDir, disc }, null, null, Environment_(tempDir), cancellationToken: ct).ConfigureAwait(false);
         var json = result.StdOut.Split('\n').LastOrDefault(l => l.TrimStart().StartsWith('{'));
@@ -219,8 +223,19 @@ public sealed class OpenBdAuthTools
             throw new InvalidOperationException($"The disc simulator printed no report (exit {result.ExitCode}):\n{result.StdOut}\n{result.StdErr}");
         }
 
+        return ParseSimulation(json, log);
+    }
+
+    internal static SimulationReport? ParseSimulation(string json, Action<string> log)
+    {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
+        if (root.TryGetProperty("cannot_open", out var reason))
+        {
+            log($"[verify] the ISO cannot be opened on this computer, so it is not checked: {reason.GetString()}");
+            return null;
+        }
+
         List<string> Strings(string name)
         {
             return root.GetProperty(name).EnumerateArray().Select(e => e.GetString() ?? string.Empty).ToList();

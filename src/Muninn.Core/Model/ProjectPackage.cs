@@ -263,7 +263,7 @@ public static class ProjectPackage
         // the package the film's files were last written to: the one replaced, or the one a copy (or a save in another place) is made from (R3-4)
         var sourcePackage = (options.From ?? options.CopyOf) is { } other ? Path.GetFullPath(other) : full;
         var sourceDir = Path.GetDirectoryName(sourcePackage)!;
-        var previous = ReadPreviousManifest(sourcePackage);
+        var previous = ReadPreviousManifest(sourcePackage) ?? ReadBackupManifest(sourcePackage);
         var history = options.HistoryJson ?? ReadEntryText(sourcePackage, HistoryEntry);
         var paths = new List<string>(ProjectStore.Paths(project));
         if (history is not null)
@@ -950,6 +950,60 @@ public static class ProjectPackage
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// The manifest of the newest readable backup of a package that is damaged: the film was opened from it, and what it remembers of the files that are
+    /// missing now must not be lost with the first save. The copies it lists were in the damaged file, so they are not looked for.
+    /// </summary>
+    private static PackageManifest? ReadBackupManifest(string packagePath)
+    {
+        if (!File.Exists(packagePath))
+        {
+            return null;
+        }
+
+        return ProjectStore.Backups(packagePath).Select(ReadPreviousManifest).FirstOrDefault(m => m is not null) is { } manifest
+            ? manifest with { Files = manifest.Files.Select(f => f with { Entry = null }).ToList(), Results = [] }
+            : null;
+    }
+
+    /// <summary>
+    /// What a <c>.muninn</c> remembers of the files it names, by each of the paths the opened project can name them by (the place they had, their path
+    /// next to the package, the ones an earlier save wrote down). Empty for an old <c>.muninn.json</c> or a package that cannot be read.
+    /// </summary>
+    public static IReadOnlyDictionary<string, PackageFile> Remembered(string path)
+    {
+        var records = new Dictionary<string, PackageFile>(StringComparer.Ordinal);
+        var full = Path.GetFullPath(path);
+        if ((ReadPreviousManifest(full) ?? ReadBackupManifest(full)) is not { } manifest)
+        {
+            return records;
+        }
+
+        var dir = Path.GetDirectoryName(full)!;
+        foreach (var file in manifest.Files)
+        {
+            records.TryAdd(file.Path, file);
+        }
+
+        foreach (var file in manifest.Files)
+        {
+            foreach (var cited in CitedPaths(file, dir))
+            {
+                records.TryAdd(cited, file);
+            }
+        }
+
+        foreach (var file in manifest.Files)
+        {
+            if (file.Relative is { } relative && PlainRelative(relative) && RelativeTarget(dir, relative) is { } there)
+            {
+                records.TryAdd(there, file);
+            }
+        }
+
+        return records;
     }
 
     /// <summary>The text of one entry of an existing package, or null when there is no package, no such entry or it cannot be read.</summary>

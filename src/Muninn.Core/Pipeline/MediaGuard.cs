@@ -84,6 +84,12 @@ public static class MediaGuard
         return project.Films.SelectMany(Missing).Distinct(StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>How many files the project reads (distinct; silent tracks are not counted).</summary>
+    public static int Count(Project project)
+    {
+        return project.Films.SelectMany(Files).Where(path => !SilentTrack.IsSilentTrack(path, out _)).Distinct(StringComparer.Ordinal).Count();
+    }
+
     /// <summary>
     /// The Live Photo videos of the project that are gone. They are not «missing files» (a scene whose companion is gone stays a photo and the film still renders),
     /// but «Buscar archivos» looks for them together with the photos, so that a moved folder brings the moving part back.

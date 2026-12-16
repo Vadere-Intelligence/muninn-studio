@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, type History } from './edit';
 import { merge3 } from './merge';
+import { relocateHistory } from './relocate';
 import { recordRetouches } from './retouchHistory';
 import { flushProject, isPackagePath, restoredHistory, savedHistory, type SaveRefs, writeProject } from './projectFile';
 import { errorCode } from './errors';
@@ -122,6 +123,11 @@ export interface Session {
    * it was busy are kept (the server's changes are merged on top of them) instead of being overwritten.
    */
   adopt: (project: Project, base?: Project) => void;
+  /**
+   * Files that were missing have been found (old path → new path): the whole history points at them, with no step to undo (undoing would lose
+   * them again), and the preview is made anew. Also with nothing to change, when the files are back where they were.
+   */
+  relocate: (found: Record<string, string>) => void;
   /** The newest project, including edits not rendered yet (use it as the base of a server call). */
   current: () => Project;
   /** An undo for a toast: it undoes only while nothing else has changed since, so an old toast never undoes something else. */
@@ -135,6 +141,9 @@ export interface Session {
   /** Cancels the separation that is running for a scene. */
   cancelStems: (clipId: string) => void;
 }
+
+/** A change that takes longer than this can be cancelled from its notice. */
+export const WAY_OUT_MS = 3000;
 
 let openEditorFlush: (() => Promise<boolean>) | null = null;
 
@@ -420,6 +429,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
    * Brings the present to the server: runs what is still pending on the newest project (a quick second edit restarts this with both
    * edits' needs merged), prepares the preview and saves. Only the newest settle applies its answer.
    */
+  const giveUpRef = useRef<(back: History<Project>) => void>(() => undefined);
   const settleNow = useCallback(async (): Promise<void> => {
     const mine = ++sequence.current;
     activeSettle.current = mine;
@@ -428,6 +438,18 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     setSaveState('working');
     // ends when the film with the change is on screen (saving it goes on quietly), and when a newer edit takes over
     const notice = beginWorking({ title: t('common.applyingChange') }, 'edit', (pending.current?.kind ?? 'none') === 'none' ? WORKING_DELAY_SEEN_MS : undefined);
+    // Some changes take minutes to be ready (slow motion with AI without a graphics card): then the person sees how far it is and can change their mind.
+    const back = lastGood.current;
+    const wayOut = setTimeout(() => {
+      if (back && mine === sequence.current) {
+        notice.update({ onCancel: () => mine === sequence.current && giveUpRef.current(back) });
+      }
+    }, WAY_OUT_MS);
+    const stopListening = window.muninn.onEvent((event) => {
+      if (event.method === 'rife.progress' && mine === sequence.current) {
+        notice.update({ detail: t('tools.video.rifeProgressLabel'), done: Math.min(1, Number(event.params.fraction)), total: 1 });
+      }
+    });
     const t0 = performance.now();
     const next = historyRef.current.present;
     const step = pending.current ?? { kind: 'none' };
@@ -477,7 +499,6 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         return;
       }
       running.current = null;
-      const back = lastGood.current;
       pending.current = null;
       lastGood.current = null;
       if (back) {
@@ -486,6 +507,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       setSaveState('error');
       toast.error(t('editor.session.changeFailed'), { description: errorMessage(e) });
     } finally {
+      clearTimeout(wayOut);
+      stopListening();
       notice.end();
       if (activeSettle.current === mine) {
         activeSettle.current = 0;
@@ -496,6 +519,19 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const settle = useCallback((): void => {
     void settleNow();
   }, [settleNow]);
+
+  // «Cancelar» of a change that is taking long: the film goes back to how it was before it.
+  giveUpRef.current = (back) => {
+    sequence.current++;
+    running.current?.cancel();
+    running.current = null;
+    pending.current = null;
+    lastGood.current = null;
+    setPresentHistory(back);
+    revision.current++;
+    dirty.current = true;
+    settle();
+  };
 
   /** A new present: one undo step, with what the server still has to do for it. */
   const change = useCallback(
@@ -573,6 +609,29 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       change(recordRetouches(present, project), { kind: 'none' });
     }),
     [change],
+  );
+
+  const relocate = useCallback(
+    whenOpen(closed, (found: Record<string, string>) => {
+      const before = historyRef.current;
+      const after = relocateHistory(before, found);
+      // the steps the server has not fitted yet still need it
+      const steps = (h: History<Project>): Project[] => [...h.past, h.present, ...h.future];
+      const moved = steps(after);
+      steps(before).forEach((p, i) => {
+        const step = unfitted.current.get(p);
+        if (step) {
+          unfitted.current.set(moved[i]!, step);
+        }
+      });
+      if (lastGood.current) {
+        lastGood.current = relocateHistory(lastGood.current, found);
+      }
+      setPresentHistory(after);
+      dirty.current = true;
+      settle();
+    }),
+    [settle, setPresentHistory],
   );
 
   const current = useCallback(() => historyRef.current.present, []);
@@ -669,6 +728,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       saveNow,
       saveCopy,
       adopt,
+      relocate,
       current,
       undoAction,
       flush,
@@ -676,6 +736,6 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       stems,
       cancelStems,
     }),
-    [history, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, saveCopy, adopt, current, undoAction, flush, refreshAudio, stems, cancelStems],
+    [history, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, saveCopy, adopt, relocate, current, undoAction, flush, refreshAudio, stems, cancelStems],
   );
 }

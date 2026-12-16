@@ -10,6 +10,7 @@ export const RPC_METHODS = [
   'project.retime',
   'preview.prepare',
   'preview.detail',
+  'photo.tiles',
   'preview.audio',
   'media.list',
   'media.thumbnail',
@@ -419,6 +420,8 @@ export interface MuninnApi {
   };
   /** Same as AppInfo.debugHooks, readable at once (the editor installs window.__muninn only then). */
   debugHooks: boolean;
+  /** MUNINN_PHOTO_PARTS=1: the big photo editor draws by parts also without a graphics card (the tests, on a computer that has none). */
+  photoParts: boolean;
   /** Called when the window is about to close: save what is pending and say what would be lost. */
   onCloseRequest(handler: () => Promise<CloseReply>): () => void;
   /** The person chose to stay when Muninn asked before closing: the window is not closing any more. */

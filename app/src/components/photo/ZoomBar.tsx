@@ -1,5 +1,6 @@
 import { Minus, Plus } from 'lucide-react';
 import * as React from 'react';
+import { useSyncExternalStore } from 'react';
 import type { ZoomPan } from '@/components/photo/useZoomPan';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -8,9 +9,10 @@ import { zoomPercent } from '@/lib/zoomPan';
 const ZOOM_STEP = 1.25;
 
 /** «− 250 % + · Ajustar · 100 %»: the zoom buttons over a picture that zooms and pans (big photo editor, «Borrar objetos»). */
-export function ZoomBar({ zoom, className }: { zoom: Pick<ZoomPan, 'view' | 'fit' | 'oneToOne' | 'oneToOneAt' | 'zoomBy'> & Partial<Pick<ZoomPan, 'sharpestAt'>>; className?: string }): React.JSX.Element {
+export function ZoomBar({ zoom, className }: { zoom: Pick<ZoomPan, 'store' | 'fit' | 'oneToOne' | 'oneToOneAt' | 'zoomBy'> & Partial<Pick<ZoomPan, 'sharpestAt'>>; className?: string }): React.JSX.Element {
   const { t } = useT();
-  const percent = zoomPercent(zoom.view.scale, zoom.oneToOneAt);
+  const { view } = useSyncExternalStore(zoom.store.subscribe, zoom.store.get);
+  const percent = zoomPercent(view.scale, zoom.oneToOneAt);
   // the button says how far it really goes when the picture drawn cannot show every pixel of the photo (R2-7)
   const sharpest = zoom.sharpestAt !== undefined ? zoomPercent(zoom.sharpestAt, zoom.oneToOneAt) : 100;
   const btn = 'grid h-8 min-w-8 place-items-center rounded-md px-2 text-xs font-medium text-white hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';

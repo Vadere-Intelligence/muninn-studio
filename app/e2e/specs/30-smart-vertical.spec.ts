@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { journey } from '../lib/app';
-import { folderWith, hasWideVideo, WIDE_VIDEO, wideLeftPhoto } from '../lib/faces';
+import { folderWith, hasFacePhoto, hasWideVideo, NO_FACE_PHOTO, WIDE_VIDEO, wideLeftPhoto } from '../lib/faces';
 import { fractionNear, frameAt, probe } from '../lib/media-tools';
 
 /** With E2E_VERTICAL_SHOTS=<folder>, copies the screenshots there (review material). */
@@ -13,6 +13,8 @@ const keep = (file: string, name: string): void => {
     copyFileSync(file, path.join(dir, name));
   }
 };
+
+test.skip(!hasFacePhoto(), NO_FACE_PHOTO);
 
 const MAGENTA: [number, number, number] = [255, 0, 255];
 
@@ -104,7 +106,7 @@ test.describe('smart vertical', () => {
     expect([p.video?.width, p.video?.height]).toEqual([1080, 1920]);
     const plan = await m.plan();
     const index = m.visualTrack().findIndex((c: any) => String(c.source ?? '').includes('wide-left'));
-    const clip = plan.clips[index]!;
+    const clip = m.sceneClip(plan, index);
     const frame = frameAt(file, clip.at + Math.min(1.5, clip.len / 2), { width: 135, png: path.join(m.dir, 'vertical-smart.png') });
     keep(path.join(m.dir, 'vertical-smart.png'), 'vertical-smart-frame.png');
     expect(fractionNear(frame, MAGENTA, 90), 'the empty magenta part of the wide photo is not what the film shows').toBeLessThan(0.12);

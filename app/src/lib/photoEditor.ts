@@ -60,10 +60,24 @@ const DETAIL_STEP = 512;
  * Width of the frame the big photo editor draws its photo at (`preview.detail`): sharp on this screen at this zoom, never more than the photo
  * itself has to give (`natural`: the frame width at which the photo shows one pixel per pixel), at least the screen when the photo is smaller.
  * Rounded up to steps of 512 so a little zoom does not ask for a new picture (R1-3).
+ *
+ * `uneven` is the shape of the photo (width over height) where the processor draws: there the photo, reduced to this width, must not have a side that is a
+ * power of two (1536 x 1024, any 3:2 photo), nor the frame be such a width (1024: its blurred backdrop is 64 wide). The driver compiles the shader again for
+ * such a texture, and the window did not answer for more than ten seconds each time the editor was opened.
  */
-export function detailWidth(fitWidth: number, dpr: number, scale: number, natural: number): number {
+export function detailWidth(fitWidth: number, dpr: number, scale: number, natural: number, uneven?: number): number {
   const screen = Math.max(1, fitWidth) * Math.max(1, dpr);
   const need = screen * Math.max(1, scale);
   const target = Math.min(need, Math.max(natural > 0 ? natural : screen, screen));
-  return Math.min(DETAIL_MAX_WIDTH, Math.max(PREVIEW_WIDTH, Math.ceil(target / DETAIL_STEP) * DETAIL_STEP));
+  let width = Math.min(DETAIL_MAX_WIDTH, Math.max(PREVIEW_WIDTH, Math.ceil(target / DETAIL_STEP) * DETAIL_STEP));
+  if (uneven && uneven > 0) {
+    const ratio = Math.max(uneven, 1 / uneven);
+    // the server reduces the long side to the width asked for, and not under 1280
+    const power = (): boolean => [width, Math.max(1280, width), Math.max(1280, width) / ratio].some((side) => Number.isInteger(Math.log2(Math.round(side))));
+    const step = width < DETAIL_MAX_WIDTH ? 64 : -64;
+    for (let i = 0; i < 4 && power(); i++) {
+      width += step;
+    }
+  }
+  return width;
 }

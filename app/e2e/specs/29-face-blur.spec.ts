@@ -2,8 +2,7 @@ import { expect, test } from '@playwright/test';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { journey } from '../lib/app';
-import { libraryDir } from '../lib/env';
-import { compareFace, FACE_VIDEO, folderWith, hasFaceVideo } from '../lib/faces';
+import { compareFace, FACE_PHOTO, FACE_VIDEO, folderWith, hasFacePhoto, hasFaceVideo, NO_FACE_PHOTO } from '../lib/faces';
 import { probe } from '../lib/media-tools';
 
 /** With E2E_FACEBLUR_SHOTS=<folder>, copies the screenshots there (review material). */
@@ -15,7 +14,8 @@ const keep = (file: string, name: string): void => {
   }
 };
 
-const PHOTO = path.join(libraryDir, 'photos', 'Smiling_woman_pink_shirt.jpg');
+const PHOTO = FACE_PHOTO;
+test.skip(!hasFacePhoto(), NO_FACE_PHOTO);
 
 /** «Difuminar caras»: find the faces of a photo and a video, choose how and whom, correct by hand and see the faces really hidden in the exported film. */
 const j = journey({ name: '29-face-blur' }, async (m) => {

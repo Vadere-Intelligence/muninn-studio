@@ -7,7 +7,16 @@ const j = journey({ name: '06-sound' }, (m) => m.openBaseProject().then(() => un
 
 const radio = (m: ReturnType<typeof j.m>, name: string) => m.page.getByRole('radio', { name, exact: true });
 const audioTracks = (m: ReturnType<typeof j.m>): any[] => m.project().films[0].tracks.audio;
+/** Sounds the journey has put in the film so far: the voice and the effect are left out (and their tests skipped) on a machine without those parts. */
+let added = 0;
 const placed = (m: ReturnType<typeof j.m>): number => audioTracks(m).reduce((n, t) => n + (t.clips?.length ?? 0), 0);
+
+/** In the «Música» tab: whether it offers to download the library instead of showing it. Waits for one or the other. */
+async function libraryMissing(m: ReturnType<typeof j.m>): Promise<boolean> {
+  const missing = m.page.getByText('La biblioteca no está instalada');
+  await expect(missing.or(radio(m, 'Efectos de sonido')).first()).toBeVisible();
+  return missing.isVisible();
+}
 
 test.describe('sound', () => {
   test('open the sound panel with its tabs @smoke', async ({}, info) => {
@@ -23,8 +32,7 @@ test.describe('sound', () => {
   test('without the library, the Music tab offers a download button and never a script', async ({}, info) => {
     const m = j.m();
     await radio(m, 'Música').first().click();
-    const missing = m.page.getByText('La biblioteca no está instalada');
-    test.skip(!(await missing.isVisible().catch(() => false)), 'the sound library is installed here');
+    test.skip(!(await libraryMissing(m)), 'the sound library is installed here');
     const box = m.page.getByTestId('library-download');
     await expect(box.getByRole('button', { name: /^Descargar la biblioteca/ })).toBeVisible();
     // The library-1 package is published and pinned: the button works (it is not pressed here: it downloads 121 MB).
@@ -38,6 +46,7 @@ test.describe('sound', () => {
   test('record a voice with the fake microphone while the preview plays @smoke', async ({}, info) => {
     const m = j.m();
     const page = m.page;
+    await radio(m, 'Voz').first().click();
     await m.seek(2);
     await page.getByRole('button', { name: 'Empezar a grabar' }).click();
     await page.getByRole('button', { name: 'Parar la grabación' }).waitFor({ timeout: 10000 });
@@ -49,6 +58,7 @@ test.describe('sound', () => {
     await page.getByRole('textbox', { name: 'Nombre del sonido' }).waitFor({ timeout: 60000 });
     await m.settle();
     await expect.poll(() => placed(m), { message: 'the recording is a clip on the voice lane', timeout: 15000 }).toBeGreaterThanOrEqual(1);
+    added++;
     await m.shot('recording-placed', info);
     await page.getByRole('button', { name: 'Volver al panel de sonido' }).click();
   });
@@ -56,8 +66,14 @@ test.describe('sound', () => {
   test('text to speech places a voice clip', async ({}, info) => {
     const m = j.m();
     const page = m.page;
+    await radio(m, 'Voz').first().click();
     await m.seek(8);
-    await page.getByRole('textbox', { name: 'Texto para la voz' }).fill('Aquel verano empezó con una caminata hasta la playa. Nos reímos mucho, y fue un día perfecto.');
+    // without voices the panel says how to get them in place of the box
+    const words = page.getByRole('textbox', { name: 'Texto para la voz' });
+    const none = page.getByText('Las voces son un extra');
+    await expect(words.or(none).first()).toBeVisible();
+    test.skip(await none.isVisible(), 'no voice model installed');
+    await words.fill('Aquel verano empezó con una caminata hasta la playa. Nos reímos mucho, y fue un día perfecto.');
     const create = page.getByRole('button', { name: 'Crear la voz' });
     test.skip(await create.isDisabled(), 'no voice model installed');
     const before = placed(m);
@@ -65,6 +81,7 @@ test.describe('sound', () => {
     await page.getByRole('textbox', { name: 'Nombre del sonido' }).waitFor({ timeout: 180000 });
     await m.settle();
     await expect.poll(() => placed(m), { timeout: 15000 }).toBe(before + 1);
+    added++;
     await m.shot('speech-placed', info);
     await page.getByRole('button', { name: 'Volver al panel de sonido' }).click();
   });
@@ -75,10 +92,11 @@ test.describe('sound', () => {
     await m.seek(12);
     // the tab opens on the songs; the sound effects are its other half
     await radio(m, 'Música').first().click();
+    test.skip(await libraryMissing(m), 'sound library not installed');
     await radio(m, 'Efectos de sonido').click();
     await page.waitForTimeout(800);
     const search = page.getByRole('textbox', { name: 'Buscar' });
-    test.skip((await search.count()) === 0, 'sound library not installed');
+    await expect(search).toBeVisible();
     await search.fill('aplausos');
     await page.waitForTimeout(800);
     await m.shot('sound-library', info);
@@ -89,6 +107,7 @@ test.describe('sound', () => {
     await page.getByRole('textbox', { name: 'Nombre del sonido' }).waitFor({ timeout: 60000 });
     await m.settle();
     await expect.poll(() => placed(m), { timeout: 15000 }).toBe(before + 1);
+    added++;
     await page.getByRole('button', { name: 'Volver al panel de sonido' }).click();
   });
 
@@ -100,7 +119,7 @@ test.describe('sound', () => {
     const create = page.getByRole('button', { name: /Crear los subtítulos/ });
     test.skip((await create.count()) === 0 || (await create.isDisabled()), 'no speech model installed');
     await create.click();
-    await page.getByText(/subtítulos listos|No he oído/).first().waitFor({ timeout: 600000 });
+    await page.getByText(/subtítulos? listos?|No he oído/).first().waitFor({ timeout: 600000 });
     await m.settle();
     const cues = await page.getByLabel('Texto del subtítulo').count();
     info.annotations.push({ type: 'subtitle-cues', description: String(cues) });
@@ -123,7 +142,8 @@ test.describe('sound', () => {
   test('undo and redo of audio edits', async ({}) => {
     const m = j.m();
     const n0 = placed(m);
-    expect(n0).toBeGreaterThanOrEqual(3);
+    expect(added, 'at least the recording').toBeGreaterThanOrEqual(1);
+    expect(n0).toBeGreaterThanOrEqual(added);
     let undone = 0;
     while (placed(m) >= n0 && undone < 8) {
       await m.page.keyboard.press('Control+z');

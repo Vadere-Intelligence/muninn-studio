@@ -60,7 +60,17 @@ test.describe('robustness of the library and the project files', () => {
 
     // the photo folder is renamed behind Muninn's back
     renameSync(folder, folder + '-renamed');
-    await m.openProject(file);
+    await m.page.getByRole('button', { name: 'Volver al inicio' }).click();
+    await expect(m.page.getByRole('button', { name: /Crear película/ })).toBeVisible({ timeout: 30000 });
+    // not `openProject`: the dialog that says which files are missing hides «Guardado» from `getByRole` (51-missing-media tests it)
+    await m.setDialogs({ project: file });
+    const notice = m.page.getByTestId('missing-dialog');
+    await expect(async () => {
+      await m.page.keyboard.press('Control+o');
+      await expect(notice).toBeVisible({ timeout: 25000 });
+    }).toPass({ timeout: 120000 });
+    await notice.getByRole('button', { name: 'Seguir sin ellos' }).click();
+    await m.waitEditor();
     await expect(m.page.getByLabel('Vista previa de la película')).toBeVisible();
     await expect(m.page.getByText('No ha podido ser')).toHaveCount(0);
     await m.shot('opened-with-missing', info);

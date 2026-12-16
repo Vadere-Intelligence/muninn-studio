@@ -31,6 +31,35 @@ public static class TextureTransfer
     public static bool Apply(float[] original, float[] fill, byte[] hole, int side, int gridSide, int seed, CancellationToken ct = default)
     {
         var g = Math.Min(gridSide, side);
+        if (Find(original, fill, hole, side, g, seed, ct) is not { } found)
+        {
+            return false;
+        }
+
+        var scale = (double)side / g;
+        Copy(found.Detail, fill, hole, found.Field, found.Costs, side, g, scale, DetailSigma(scale), found.RingEnergy);
+        return true;
+    }
+
+    /// <summary>
+    /// Only where the detail of each part of a filled hole would come from: for every cell of a grid of <paramref name="g"/> cells a side, the cell of the surroundings that looks
+    /// most like it (-1 outside the hole, and everywhere when there is nothing to copy from), and how much it can be trusted (0..1).
+    /// </summary>
+    public static (int[] Field, float[] Trust) Sources(float[] original, float[] fill, byte[] hole, int side, int g, int seed, CancellationToken ct)
+    {
+        if (Find(original, fill, hole, side, g, seed, ct) is not { } found)
+        {
+            return (Enumerable.Repeat(-1, g * g).ToArray(), new float[g * g]);
+        }
+
+        return (found.Field, Array.ConvertAll(found.Costs, Trust));
+    }
+
+    /// <summary>A poor look-alike would bring detail that does not belong: it counts less.</summary>
+    private static float Trust(float cost) => 1f - Math.Clamp((cost - TrustedCost) / (RejectedCost - TrustedCost), 0f, 1f);
+
+    private static (float[] Detail, int[] Field, float[] Costs, float RingEnergy)? Find(float[] original, float[] fill, byte[] hole, int side, int g, int seed, CancellationToken ct)
+    {
         var scale = (double)side / g;
         var sigma = DetailSigma(scale);
 
@@ -86,12 +115,11 @@ public static class TextureTransfer
 
         if (sourceCount < 64 || targets == 0)
         {
-            return false;
+            return null;
         }
 
         var field = Match(grid, holeCell, valid, g, seed, ct, out var costs);
-        Copy(detail, fill, hole, field, costs, side, g, scale, sigma, ringEnergy);
-        return true;
+        return (detail, field, costs, ringEnergy);
     }
 
     /// <summary>
@@ -556,8 +584,7 @@ public static class TextureTransfer
                     continue;
                 }
 
-                // A poor look-alike would bring detail that does not belong: fade it out.
-                var trust = 1f - Math.Clamp((costs[cell] - TrustedCost) / (RejectedCost - TrustedCost), 0f, 1f);
+                var trust = Trust(costs[cell]);
                 if (trust <= 0.01f)
                 {
                     continue;

@@ -12,7 +12,9 @@ public static class CacheJanitor
     public static readonly IReadOnlyList<string> DerivedFolders = new[]
     {
         "videos", "photos", "photos-jpg", "thumbs", "stabilize", "rife", "heif", "raw", "video-proxies", "preview-audio", "photos-preview",
-        "style-preview", "retouch-preview", "restore-preview", "erase-preview", "library-preview", "waveforms", "menus", "face-thumbs", "disc-streams", "posters",
+        "style-preview", "retouch-preview", "restore-preview", "erase-preview", "library-preview", "waveforms", "menus", "face-thumbs", "disc-streams", "posters", "photo-tiles",
+        // parts of big photos at their own resolution: made again from the photo and the steps that are kept
+        "photos-patch", "photos-detail",
     };
 
     /// <summary>Default bound of the derived folders together; <c>MUNINN_CACHE_MAX_GB</c> changes it.</summary>

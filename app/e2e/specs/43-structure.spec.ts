@@ -35,6 +35,14 @@ test.describe('song structure setting', () => {
       keep(await m.shot(`structure-off-${theme}`, info), `structure-off-${theme}.png`);
     }
 
+    // the base film has a fixed time for each photo, and there the setting would do nothing: it stays off and says why
+    await toggle.click();
+    await expect(page.getByText('No se ha podido seguir la estructura de la canción')).toBeVisible({ timeout: 30000 });
+    await expect(toggle).not.toBeChecked();
+    await m.settingsFold('Tiempos');
+    await page.getByRole('group', { name: 'Tiempo por foto' }).or(page.getByRole('radiogroup', { name: 'Tiempo por foto' })).getByText('Automático', { exact: true }).click();
+    await m.settle();
+
     await toggle.click();
     await expect(page.getByText('Los cortes siguen ahora la estructura de la canción.')).toBeVisible({ timeout: 120000 });
     await expect(toggle).toBeChecked();

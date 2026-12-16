@@ -126,7 +126,7 @@ public sealed class OnnxStylizer : IPhotoStylizer, IDisposable
         }
 
         // the same normalised picture the export and the editor preview start from, so the painting is shared with them
-        var source = await PhotoNormalizer.NormalizeAsync(sourcePath, 3840, cacheDir, ct).ConfigureAwait(false);
+        var source = await PhotoPipeline.WorkPhotoAsync(sourcePath, cacheDir, ct).ConfigureAwait(false);
         var output = PreviewPath(source, styleId, side, cacheDir);
         if (File.Exists(output))
         {

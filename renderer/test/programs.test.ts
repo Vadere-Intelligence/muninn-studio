@@ -39,6 +39,24 @@ describe('the compiled shaders belong to the context', () => {
     expect(state).toMatchObject({ linked: 1, waits: 1 });
   });
 
+  it('says whether one can be drawn with, without compiling it nor waiting for it', () => {
+    const { gl, state } = fakeGl();
+    const programs = programsOf(gl);
+    expect(programs.compiled('v', 'f')).toBe(false);
+    expect(state.linked).toBe(0);
+    programs.start('v', 'f');
+    expect(programs.compiled('v', 'f')).toBe(false);
+    state.finished = true;
+    expect(programs.compiled('v', 'f')).toBe(true);
+    expect(state.waits).toBe(0);
+    // a driver that cannot say it: only once it has been used
+    const slow = programsOf(fakeGl({ parallel: false }).gl);
+    slow.start('v', 'f');
+    expect(slow.compiled('v', 'f')).toBe(false);
+    slow.get('v', 'f', 'layer');
+    expect(slow.compiled('v', 'f')).toBe(true);
+  });
+
   it('another context has its own', () => {
     const a = fakeGl();
     const b = fakeGl();

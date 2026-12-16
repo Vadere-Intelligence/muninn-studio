@@ -16,6 +16,8 @@ export interface DetailPicture<P> {
   plan: P;
   /** The film's preview it was asked for. */
   film?: P;
+  /** The full photo behind each picture, by clip id (to bring its own pixels when zoomed in). */
+  files?: Record<string, { path: string; edit?: string | null }>;
 }
 
 /**

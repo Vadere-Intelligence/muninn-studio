@@ -78,7 +78,8 @@ export class Muninn {
     };
     const app = await electron.launch({
       executablePath: require('electron') as string,
-      args: ['--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', appDir],
+      // E2E_ELECTRON_ARGS: switches only the machine of the run needs (the CI runner, see e2e-linux in ci.yml)
+      args: [...(process.env.E2E_ELECTRON_ARGS ?? '').split(' ').filter(Boolean), '--no-sandbox', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', appDir],
       env,
       timeout: 120000,
     });
@@ -165,9 +166,12 @@ export class Muninn {
   // ---------- dialogs (native pickers are replaced by values the test sets) ----------
 
   private async installDialogs(): Promise<void> {
-    await this.app.evaluate(({ dialog }) => {
+    await this.app.evaluate(({ dialog, shell }) => {
       const g = globalThis as any;
-      g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', shader: '', gpx: '', saveDir: '', savePrefix: '', saveAs: '', messages: [], answer: 1 };
+      // The real browser must not open: it is not what is tried, and it keeps the pipes of the app, so Playwright waited for ever for the app to close.
+      g.__opened = [];
+      shell.openExternal = (async (url: string) => void g.__opened.push(url)) as any;
+      g.__dlg = { folder: '', songs: [], pick: [], iso: '', project: '', lut: '', shader: '', gpx: '', saveDir: '', savePrefix: '', saveAs: '', messages: [], answer: 1, asked: 0 };
       // Questions (e.g. "close anyway?" with work in progress): answered with `answer` (1 = the second button) and remembered.
       dialog.showMessageBox = (async (_w: unknown, options: any) => {
         const d = g.__dlg;
@@ -176,6 +180,7 @@ export class Muninn {
       }) as any;
       dialog.showOpenDialog = (async (_w: unknown, options: any) => {
         const d = g.__dlg;
+        d.asked++;
         const title: string = options?.title ?? '';
         if (options?.properties?.includes('openDirectory')) {
           return { canceled: !d.folder, filePaths: d.folder ? [d.folder] : [] };
@@ -212,6 +217,16 @@ export class Muninn {
     await this.app.evaluate((_e, patch) => Object.assign((globalThis as any).__dlg, patch), v);
   }
 
+  /** The web pages the app has asked the system to open. */
+  async openedPages(): Promise<string[]> {
+    return this.app.evaluate(() => (globalThis as any).__opened);
+  }
+
+  /** How many times the app has asked for files or a folder: a change means it already has the answer of that moment. */
+  async timesAsked(): Promise<number> {
+    return this.app.evaluate(() => (globalThis as any).__dlg.asked);
+  }
+
   /** Folder where the save dialogs write. Pass `as` for an exact file name, `prefix` to tell exports apart. */
   async saveTo(dir: string, opts: { prefix?: string; as?: string } = {}): Promise<void> {
     mkdirSync(dir, { recursive: true });
@@ -243,20 +258,30 @@ export class Muninn {
     }
   }
 
+  /**
+   * Leaves the premiere of a film that was just made, if it is showing. While it plays the button is «Saltar»; its end screen has «Retocarla antes» instead, and
+   * the film can end between looking for a button and pressing it: press whichever is there until the premiere is gone. Without a graphics card the first
+   * frames stop the page for half a minute, and a press waits for them.
+   */
+  private async leavePremiere(skip: string): Promise<void> {
+    const leave = this.page.getByRole('button', { name: skip, exact: true }).or(this.page.getByRole('button', { name: /^(Retocarla antes|Touch it up first)$/ }));
+    if ((await leave.count()) === 0) {
+      return;
+    }
+    await expect(async () => {
+      if ((await leave.count()) > 0) {
+        await leave.first().click({ timeout: 20000 });
+      }
+      await expect(leave).toHaveCount(0, { timeout: 1000 });
+    }, 'the premiere closes').toPass({ timeout: 180000 });
+    await this.page.waitForTimeout(400);
+  }
+
   async waitEditor(timeout = 120000): Promise<void> {
     await this.page.getByLabel('Vista previa de la película').waitFor({ timeout });
     await this.page.waitForTimeout(1200);
     // a film that was just made opens with its premiere: skip it
-    const skip = this.page.getByRole('button', { name: 'Saltar', exact: true });
-    // once the premiere has ended its end screen has no «Saltar»: «Retocarla antes» goes to the editor
-    const touchUp = this.page.getByRole('button', { name: 'Retocarla antes', exact: true });
-    if ((await skip.count()) > 0) {
-      await skip.click();
-      await this.page.waitForTimeout(400);
-    } else if ((await touchUp.count()) > 0) {
-      await touchUp.click();
-      await this.page.waitForTimeout(400);
-    }
+    await this.leavePremiere('Saltar');
     // the window may have been resized by the app while it was loading: put it back
     const [w, h] = (this.curSize || '1280x720').split('x').map(Number);
     await this.size(w, h);
@@ -271,15 +296,7 @@ export class Muninn {
   async waitEditorLang(preview: string, skip: string, board: string): Promise<void> {
     await this.page.getByLabel(preview).waitFor({ timeout: 900000 });
     await this.page.waitForTimeout(1200);
-    const skipButton = this.page.getByRole('button', { name: skip, exact: true });
-    const touchUp = this.page.getByRole('button', { name: /^(Retocarla antes|Touch it up first)$/ });
-    if ((await skipButton.count()) > 0) {
-      await skipButton.click();
-      await this.page.waitForTimeout(400);
-    } else if ((await touchUp.count()) > 0) {
-      await touchUp.click();
-      await this.page.waitForTimeout(400);
-    }
+    await this.leavePremiere(skip);
     const [w, h] = (this.curSize || '1280x720').split('x').map(Number);
     await this.size(w, h);
     const tab = this.page.getByRole('tab', { name: board });
@@ -393,6 +410,41 @@ export class Muninn {
     }
   }
 
+  /** Whether an optional part is installed, as the check screen says it (the ids of `system.check`). */
+  async hasPart(id: string): Promise<boolean> {
+    return this.page.evaluate(async (part) => {
+      const check = (await window.muninn.call('system.check', {}, 9003)) as { items: { id: string; ok: boolean }[] };
+      const item = check.items.find((i) => i.id === part);
+      if (!item) {
+        throw new Error(`the system check no longer lists ${part}`);
+      }
+      return item.ok;
+    }, id);
+  }
+
+  /** Whether the models that look at the photos are installed. Without them Muninn knows no place and no date, and a new film has no opening slide by itself. */
+  hasPhotoModels(): Promise<boolean> {
+    return this.hasPart('models-photos');
+  }
+
+  /** Whether the library of music and effects is installed. Without it the start screen does not offer «Música de Muninn». */
+  hasSoundLibrary(): Promise<boolean> {
+    return this.hasPart('audio-library');
+  }
+
+  /** Opens the panel of the opening slide: from its card, or from the settings («Portada › Editar el texto») when the film has none yet. */
+  async openCover(): Promise<void> {
+    const card = this.page.getByRole('button', { name: 'Portada con el título y la fecha' });
+    if ((await card.count()) > 0) {
+      await card.click();
+    } else {
+      await this.page.getByRole('button', { name: 'Ajustes' }).click();
+      await this.settingsFold('Portada');
+      await this.page.getByRole('button', { name: /Editar el texto/ }).click();
+    }
+    await this.page.getByRole('textbox', { name: 'Título', exact: true }).waitFor();
+  }
+
   async moreOptions(): Promise<void> {
     const b = this.page.getByRole('button', { name: 'Más opciones' }).first();
     if ((await b.count()) > 0 && (await b.getAttribute('aria-expanded')) !== 'true') {
@@ -436,6 +488,15 @@ export class Muninn {
       texts: (plan.texts ?? []).map((x: any) => ({ id: x.id, at: x.startFrame / fps, len: x.frames / fps, text: String(x.item?.text ?? '') })),
       raw: plan,
     };
+  }
+
+  /** Scene `index` of the project in a plan: the plan has one clip more, first, when the film opens with its slide. */
+  sceneClip(plan: Awaited<ReturnType<Muninn['plan']>>, index: number): { kind: string; at: number; len: number; source?: string } {
+    const clip = plan.clips[index + plan.clips.length - this.visualTrack().length];
+    if (!clip) {
+      throw new Error(`scene ${index} is not in the render plan`);
+    }
+    return clip;
   }
 
   /** Exports with the MP4 dialog. `profile` is the name of the profile radio (e.g. /Alta calidad/). Returns the written file. */
@@ -521,11 +582,12 @@ export function newestFile(dir: string, prefix = '', ext = ''): string {
 
 /**
  * Registers the beforeAll/afterAll/afterEach of a journey: one app per spec file, shared by its serial tests.
- * `setup` runs once after launch (e.g. open the base project).
+ * `setup` runs once after launch (e.g. open the base project). `apart`: no test needs what another one did, so the ones after a failure run too (with the
+ * app opened and set up again).
  */
-export function journey(opts: LaunchOptions, setup?: (m: Muninn) => Promise<void>): { m: () => Muninn } {
+export function journey(opts: LaunchOptions & { apart?: boolean }, setup?: (m: Muninn) => Promise<void>): { m: () => Muninn } {
   let current: Muninn | null = null;
-  test.describe.configure({ mode: 'serial' });
+  test.describe.configure({ mode: opts.apart ? 'default' : 'serial' });
   test.beforeAll(async () => {
     current = await Muninn.launch(opts);
     if (setup) {

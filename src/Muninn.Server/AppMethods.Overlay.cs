@@ -70,7 +70,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<CollageCreateParams>();
         var film = FirstFilm(p.Project);
-        var id = ProjectEditor.NextClipId(film.Tracks.Visual.Select(c => c.Id));
+        var id = ProjectEditor.NextClipId(ProjectEditor.IdsInUse(film));
         try
         {
             var project = OverlayFactory.MakeCollage(p.Project, p.ClipIds, p.TemplateId, id);

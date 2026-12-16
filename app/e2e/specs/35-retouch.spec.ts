@@ -53,9 +53,9 @@ for (const lang of ['en', 'es'] as const) {
       await m.page.getByRole('tab', { name: t.more, exact: true }).click();
       await m.page.getByRole('button', { name: t.retouch }).click();
       await m.page.getByTestId('retouch-panel').waitFor({ timeout: 15000 });
-      const sw = m.page.getByTestId('portrait-switch');
-      if (await sw.isEnabled()) {
-        await sw.click();
+      const models = await m.page.evaluate(async () => (await window.muninn.call('retouch.info', {}, 9004)) as { portrait: boolean });
+      if (models.portrait) {
+        await m.page.getByTestId('portrait-switch').click();
         await m.page.getByTestId('portrait-more').click();
       }
       await m.page.waitForTimeout(600);

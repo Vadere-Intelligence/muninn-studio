@@ -14,6 +14,12 @@ export function baseName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
 
+/** The folder of a file, as it is written: "/fotos/viaje/a.jpg" -> "/fotos/viaje". */
+export function folderName(path: string): string {
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  return cut > 0 ? path.slice(0, cut) : path.slice(0, cut + 1);
+}
+
 /** "Mi viaje - 2.mp3" -> "Mi viaje - 2". */
 export function songTitle(path: string): string {
   return baseName(path).replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');

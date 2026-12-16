@@ -6,7 +6,8 @@ using Muninn.Core.Pipeline;
 
 namespace Muninn.Server;
 
-public sealed record RelinkParams(Project Project, string Folder, bool IncludePlan = true);
+/// <param name="Path">The project file the film is open from: a <c>.muninn</c> remembers what each file was like, so another one with the same name is not taken for it.</param>
+public sealed record RelinkParams(Project Project, string Folder, bool IncludePlan = true, string? Path = null);
 
 /// <summary>
 /// Project files and the files they point at: one window per project (a lock file next to it), finding moved photos again («Buscar archivos») and checking
@@ -202,10 +203,11 @@ public sealed partial class AppMethods
     }
 
     /// <summary>
-    /// <c>project.relink</c> {project, folder}: looks for every missing file of the project inside the folder (and its subfolders) and points the project at
-    /// what it finds. Replies with the project, how many were found and what is still missing.
+    /// <c>project.relink</c> {project, folder, path?}: looks for every missing file of the project inside the folder (and its subfolders) and points the
+    /// project at what it finds (see <see cref="MediaRelinker"/>). Replies with the project, what was found (old path → new path), what is still missing
+    /// and why a file with the same name was not taken.
     /// </summary>
-    private static Task<object?> Relink(RpcContext ctx)
+    private async Task<object?> Relink(RpcContext ctx)
     {
         var p = ctx.Get<RelinkParams>();
         if (!Directory.Exists(p.Folder))
@@ -213,14 +215,35 @@ public sealed partial class AppMethods
             throw ErrorCatalog.Error(ErrorCatalog.MissingFolder, p.Folder, rpcCode: -32602);
         }
 
-        var missing = MediaGuard.Missing(p.Project);
-        var result = MediaRelinker.Find(missing.Concat(MediaGuard.MissingCompanions(p.Project)).Distinct(StringComparer.Ordinal).ToList(), p.Folder);
-        var project = result.Found.Count == 0 ? p.Project : ProjectStore.MapPaths(p.Project, path => result.Found.TryGetValue(path, out var moved) ? moved : path);
-        var still = MediaGuard.Missing(project);
-        object reply = p.IncludePlan
-            ? new { project, plan = PreviewBuilder.SourcePlan(FirstFilm(project), project.Output), relinked = result.Found.Count, missing = still }
-            : new { project, relinked = result.Found.Count, missing = still };
-        return Task.FromResult<object?>(reply);
+        var remembered = p.Path is { Length: > 0 } path ? ProjectPackage.Remembered(path) : new Dictionary<string, PackageFile>();
+        var inUse = p.Project.Films.SelectMany(MediaGuard.Files).Where(File.Exists).ToHashSet(StringComparer.Ordinal);
+        var result = await MediaRelinker.FindAsync(MediaRelinker.Wanted(p.Project, remembered), p.Folder, inUse, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+        var project = result.Found.Count == 0 ? p.Project : ProjectStore.MapPaths(p.Project, old => result.Found.TryGetValue(old, out var moved) ? moved : old);
+        return new
+        {
+            project,
+            plan = p.IncludePlan ? PreviewBuilder.SourcePlan(FirstFilm(project), project.Output) : null,
+            relinked = result.Found.Count,
+            found = result.Found,
+            missing = MediaGuard.Missing(project),
+            mediaTotal = MediaGuard.Count(project),
+            doubts = result.Doubts,
+        };
+    }
+
+    /// <summary>
+    /// Where each missing file was when the film was saved, for those the project names by another path now (a <c>.muninn</c> that was moved names the
+    /// files of its folder by their place next to it).
+    /// </summary>
+    private static Dictionary<string, string> LastPlaces(string projectFile, IReadOnlyList<string> missing)
+    {
+        if (missing.Count == 0)
+        {
+            return new Dictionary<string, string>();
+        }
+
+        var remembered = ProjectPackage.Remembered(projectFile);
+        return missing.Where(m => remembered.TryGetValue(m, out var file) && file.Path != m).ToDictionary(m => m, m => remembered[m].Path, StringComparer.Ordinal);
     }
 
     /// <summary>Removes a work folder of the cache, ignoring what cannot be removed.</summary>
