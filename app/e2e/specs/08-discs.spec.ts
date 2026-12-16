@@ -104,11 +104,12 @@ test.describe('discs', () => {
     const titles = run('bd_list_titles', [iso]);
     expect(titles.stdout, 'main title listed').toMatch(/Main title: \d+/);
     info.annotations.push({ type: 'titles', description: titles.stdout });
-    const mainDuration = /index:\s+1 duration: (\d+):(\d+):(\d+)/.exec(titles.stdout);
-    expect(mainDuration, 'title 1 has a duration').toBeTruthy();
-    const secs = Number(mainDuration![1]) * 3600 + Number(mainDuration![2]) * 60 + Number(mainDuration![3]);
+    // the menus are titles too, in an order that changes from one computer to another: the film is the one without buttons (IG:0)
+    const films = [...titles.stdout.matchAll(/index:\s+\d+ duration: (\d+):(\d+):(\d+) .*\bIG:0\b/g)];
+    expect(films, `one title is the film; the disc lists:\n${titles.stdout}`).toHaveLength(1);
+    const secs = Number(films[0]![1]) * 3600 + Number(films[0]![2]) * 60 + Number(films[0]![3]);
     const film = await m.duration();
-    expect(Math.abs(secs - film), `the title is as long as the film (${film} s); the disc lists:\n${titles.stdout}`).toBeLessThan(4);
+    expect(Math.abs(secs - film), `the title is as long as the film (${film} s); the disc lists:\n${titles.stdout}`).toBeLessThan(2);
     // The covers open on top and the ready screen is still there afterwards.
     await m.page.getByRole('button', { name: 'Hacer la carátula y la etiqueta del disco' }).click();
     await expect(m.page.getByTestId('covers-dialog')).toBeVisible();
