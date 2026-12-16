@@ -43,24 +43,26 @@ test.describe('video tools', () => {
     await openTool(m, 'Velocidad');
     const slider = m.page.getByRole('slider', { name: 'Velocidad', exact: true });
     const d0 = await m.duration();
+    // one stop under normal (0,75x): slower ones are made with AI where the model is, minutes without a graphics card (31-rife tries that)
+    await slider.focus();
+    await slider.press('ArrowLeft');
+    await m.settle();
+    await expect.poll(() => edits(m).speed, { timeout: 15000 }).toBeLessThan(1);
+    await expect.poll(() => m.duration(), { timeout: 20000 }).toBeGreaterThan(d0);
+    await m.shot('speed-slow', info);
     await slider.focus();
     await slider.press('End');
     await m.settle();
     await expect.poll(() => edits(m).speed, { timeout: 15000 }).toBeGreaterThan(1);
     await m.shot('speed-fast', info);
     await expect.poll(() => m.duration(), { timeout: 20000 }).toBeLessThan(d0);
-    await slider.focus();
-    await slider.press('Home');
-    await m.settle();
-    await expect.poll(() => edits(m).speed, { timeout: 15000 }).toBeLessThan(1);
-    await m.shot('speed-slow', info);
     // back to normal, one stop at a time
-    for (let i = 0; i < 20 && (edits(m).speed ?? 1) < 1; i++) {
+    for (let i = 0; i < 20 && (edits(m).speed ?? 1) > 1; i++) {
       const was = edits(m).speed;
       await slider.focus();
-      await slider.press('ArrowRight');
+      await slider.press('ArrowLeft');
       await m.settle();
-      await expect.poll(() => edits(m).speed ?? 1, { timeout: 15000 }).toBeGreaterThan(was);
+      await expect.poll(() => edits(m).speed ?? 1, { timeout: 15000 }).toBeLessThan(was);
     }
     expect(edits(m).speed ?? 1).toBe(1);
   });
