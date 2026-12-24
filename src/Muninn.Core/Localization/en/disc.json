@@ -39,7 +39,7 @@
   "disc.burn.win.noImapi": "This Windows doesn't have the disc-burning service (IMAPI).",
   "disc.burn.win.noRecorder": "I can't find that drive.",
   "disc.chapter.start": "Start",
-  "disc.dvd.installHint": "Install dvdauthor (on Arch: sudo pacman -S dvdauthor cdrtools) or put its folder in MUNINN_DVDAUTHOR_DIR.",
+  "disc.dvd.installHint": "Creating a DVD needs dvdauthor and either mkisofs or genisoimage (on Arch: sudo pacman -S dvdauthor cdrtools). You can also put their folder in MUNINN_DVDAUTHOR_DIR.",
   "disc.dvd.staticMenu": "A moving background is only available on Blu-ray: the DVD menu is still.",
   "disc.image.tooSmall": "The disc image came out smaller than its files: the tool left some out (for example, a video over 4 GB). It hasn't been saved.",
   "disc.imapi.becomingReady": "The drive is still preparing the disc. Wait a few seconds and try again.",
