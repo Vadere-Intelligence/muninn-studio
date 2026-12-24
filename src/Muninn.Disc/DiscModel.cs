@@ -1,7 +1,8 @@
 namespace Muninn.Disc;
 
 /// <summary>A chapter of a disc title.</summary>
-public sealed record DiscChapter(string Title, double Time);
+/// <param name="InsideScene">The chapter falls inside a scene (a mark of a video): its picture is the one at that moment, not the middle of the scene that follows.</param>
+public sealed record DiscChapter(string Title, double Time, bool InsideScene = false);
 
 /// <summary>One AC-3 audio track of a title.</summary>
 public sealed record DiscAudioTrack(string Id, string Path, string Language, string Label)

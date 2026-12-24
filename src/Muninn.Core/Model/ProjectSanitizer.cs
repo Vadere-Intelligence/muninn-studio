@@ -138,6 +138,12 @@ public static class ProjectSanitizer
         var volume = Range(clip.Volume, 0, 8, 1);
         double? under = clip.MusicUnderVideo is { } u ? Range(u, 0, 1, 1) : null;
         var separation = clip.Separation is { } sep ? (sep.Clamped() is { IsIdentity: false } clamped ? (clamped == sep ? sep : clamped) : null) : null;
+        var marks = SanitizeMarks(clip.ChapterMarks);
+        if (!ReferenceEquals(marks, clip.ChapterMarks))
+        {
+            clip = clip with { ChapterMarks = marks };
+        }
+
         var motion = SanitizeMotion(clip.Motion);
         if (!ReferenceEquals(motion, clip.Motion))
         {
@@ -155,6 +161,13 @@ public static class ProjectSanitizer
         }
 
         return clip with { Duration = duration, Transition = transition, In = inPoint, Speed = speed, Video = video, Volume = volume, MusicUnderVideo = under, Motion = motion, Separation = separation };
+    }
+
+    /// <summary>Marks without a sane time are dropped; the same list comes back when there is nothing to change.</summary>
+    private static List<ChapterMark>? SanitizeMarks(List<ChapterMark>? marks)
+    {
+        static bool Sane(ChapterMark? m) => m is { Title: not null } && double.IsFinite(m.Time) && m.Time is >= 0 and <= MaxSourceOffset;
+        return marks is null || marks.All(Sane) ? marks : marks.Where(Sane).ToList();
     }
 
     /// <summary>A mode that does not exist is the film's, a level is a sane one, a time is a number (the clip is measured again from the file when its numbers make no sense).</summary>

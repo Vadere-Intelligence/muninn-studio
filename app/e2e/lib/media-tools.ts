@@ -12,7 +12,7 @@ export interface Probe {
 }
 
 export function probe(file: string): Probe {
-  const r = spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file], { encoding: 'utf8', maxBuffer: 64 << 20 });
+  const r = spawnSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-show_chapters', '-of', 'json', file], { encoding: 'utf8', maxBuffer: 64 << 20 });
   if (r.status !== 0) {
     throw new Error(`ffprobe failed for ${file}: ${r.stderr}`);
   }
