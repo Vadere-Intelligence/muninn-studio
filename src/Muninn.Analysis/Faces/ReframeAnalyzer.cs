@@ -157,7 +157,7 @@ public sealed class ReframeAnalyzer
     /// <summary>Cache key: the file's content hash, the stretch and the crop size (it decides whether the faces fit in the window).</summary>
     public static string CacheKey(string source, double from, double seconds, bool horizontal, double crop)
     {
-        var raw = string.Create(CultureInfo.InvariantCulture, $"{CacheVersion}|{AnalysisCache.HashFile(source)}|{from:F3}|{seconds:F3}|{Fps}|{FrameWidth}|{horizontal}|{crop:F2}");
+        var raw = string.Create(CultureInfo.InvariantCulture, $"{CacheVersion}|{AnalysisCache.HashVideo(source)}|{from:F3}|{seconds:F3}|{Fps}|{FrameWidth}|{horizontal}|{crop:F2}");
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..24];
     }
 

@@ -104,4 +104,43 @@ public class ChildToolsTests : IDisposable
         Assert.Equal(160, info.Width);
         Assert.Equal(90, info.Height);
     }
+
+    [Fact]
+    public void A_big_video_is_identified_without_reading_it_whole()
+    {
+        var path = Path.Combine(_dir, "big.mp4");
+        using (var f = File.Create(path))
+        {
+            f.SetLength(AnalysisCache.WholeVideoBytes + 12345);
+        }
+
+        var empty = AnalysisCache.HashVideo(path);
+        Assert.Matches("^[0-9a-f]{64}$", empty);
+        Assert.NotEqual(AnalysisCache.HashFile(path), empty);
+        Assert.Equal(empty, AnalysisCache.HashVideo(path));
+
+        // the last byte and the length count
+        using (var f = File.OpenWrite(path))
+        {
+            f.Position = f.Length - 1;
+            f.WriteByte(1);
+        }
+
+        var changed = AnalysisCache.HashVideo(path);
+        Assert.NotEqual(empty, changed);
+        using (var f = File.OpenWrite(path))
+        {
+            f.SetLength(f.Length + 1);
+        }
+
+        Assert.NotEqual(changed, AnalysisCache.HashVideo(path));
+    }
+
+    [Fact]
+    public void A_small_video_keeps_the_hash_of_all_its_content()
+    {
+        var path = Path.Combine(_dir, "small.mp4");
+        File.WriteAllText(path, "short");
+        Assert.Equal(AnalysisCache.HashFile(path), AnalysisCache.HashVideo(path));
+    }
 }

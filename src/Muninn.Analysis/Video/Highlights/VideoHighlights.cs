@@ -44,7 +44,7 @@ public static class VideoHighlights
         var dir = aiCache ?? AnalysisCache.DefaultDirectory();
         Directory.CreateDirectory(dir);
         var index = new FileHashIndex(dir);
-        var hash = index.GetOrCompute(path, AnalysisCache.HashFile);
+        var hash = index.GetOrCompute(path, AnalysisCache.HashVideo);
         index.Save();
         var cache = new HighlightCache(dir);
         if (cache.TryGet(hash) is { } hit)
@@ -113,7 +113,7 @@ public static class VideoHighlights
         }
 
         var index = new FileHashIndex(dir);
-        var hash = index.GetOrCompute(path, AnalysisCache.HashFile);
+        var hash = index.GetOrCompute(path, AnalysisCache.HashVideo);
         index.Save();
         return new HighlightCache(dir).TryGet(hash);
     }

@@ -106,12 +106,13 @@ public sealed class LibraryAnalyzer : IDisposable
         var hashTotal = photoFiles.Count + videoFiles.Count;
         var hashed = 0;
         var hashIndex = new FileHashIndex(_cache.Directory_);
+        var videoSet = videoFiles.ToHashSet(StringComparer.Ordinal);
         Progress?.Invoke(new AnalysisProgress("hashing", 0, hashTotal, null));
         Parallel.ForEach(photoFiles.Concat(videoFiles), new ParallelOptions { MaxDegreeOfParallelism = _options.Parallelism, CancellationToken = CancellationToken }, f =>
         {
             try
             {
-                hashes[f] = hashIndex.GetOrCompute(f, AnalysisCache.HashFile);
+                hashes[f] = hashIndex.GetOrCompute(f, videoSet.Contains(f) ? AnalysisCache.HashVideo : AnalysisCache.HashFile);
             }
             catch (Exception ex)
             {

@@ -158,7 +158,7 @@ public sealed class FaceBlurAnalyzer : IDisposable
     /// <summary>Cache key of an analysis: the file's content hash and the stretch.</summary>
     public static string CacheKey(string source, double from, double seconds)
     {
-        var raw = string.Create(CultureInfo.InvariantCulture, $"{CacheVersion}|{AnalysisCache.HashFile(source)}|{from:F3}|{seconds:F3}|{Fps}|{FrameWidth}|{MinScore}");
+        var raw = string.Create(CultureInfo.InvariantCulture, $"{CacheVersion}|{AnalysisCache.HashVideo(source)}|{from:F3}|{seconds:F3}|{Fps}|{FrameWidth}|{MinScore}");
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..24];
     }
 

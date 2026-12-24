@@ -109,6 +109,39 @@ public sealed class AnalysisCache
         return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
     }
 
+    /// <summary>Videos up to this size are hashed whole, like photos.</summary>
+    public const long WholeVideoBytes = 64L << 20;
+
+    private const int VideoBlocks = 16;
+    private const int VideoBlockBytes = 1 << 20;
+
+    /// <summary>
+    /// What identifies a video in the caches. A big one is not read whole (that is the time of copying it): its size and sixteen blocks of one megabyte
+    /// spread from its beginning to its end. A file changed in place, with the same size and only between those blocks, would pass for the old one; the
+    /// date in <see cref="FileHashIndex"/> does not help there, as this value is what the caches are named after.
+    /// </summary>
+    public static string HashVideo(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.RandomAccess);
+        var length = fs.Length;
+        if (length <= WholeVideoBytes)
+        {
+            return HashFile(path);
+        }
+
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        sha.AppendData(System.Text.Encoding.ASCII.GetBytes($"muninn-video-1|{length.ToString(System.Globalization.CultureInfo.InvariantCulture)}|"));
+        var block = new byte[VideoBlockBytes];
+        for (var i = 0; i < VideoBlocks; i++)
+        {
+            fs.Position = (long)((length - VideoBlockBytes) * (i / (double)(VideoBlocks - 1)));
+            fs.ReadExactly(block);
+            sha.AppendData(block);
+        }
+
+        return Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
+    }
+
     /// <summary>The whole analysis of a photo, or null.</summary>
     public PhotoRaw? TryGetPhoto(string hash) => ReadPhoto(hash, ".photo.json");
 
