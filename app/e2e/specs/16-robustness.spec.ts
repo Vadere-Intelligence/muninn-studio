@@ -291,22 +291,27 @@ test.describe('robustness', () => {
     const data = onDisk(file);
     data.name = 'SECOND-PROJECT';
     writeFileSync(second, JSON.stringify(data));
-    await m.setDialogs({ project: file });
-    const asked = await m.timesAsked();
-    await m.page.keyboard.press('Control+o');
-    // the first one is on its way as soon as its file is chosen (a quick opening shows no notice: there is nothing on screen to wait for)
-    await expect.poll(() => m.timesAsked(), { timeout: 15000, intervals: [10] }).toBe(asked + 1);
-    await m.setDialogs({ project: second });
-    // while the notice of the last save is up the window takes no keys: press until the second is asked for
-    await expect(async () => {
-      if ((await m.timesAsked()) < asked + 2) {
-        await m.page.keyboard.press('Control+o');
-      }
-      expect(await m.timesAsked()).toBeGreaterThanOrEqual(asked + 2);
-    }).toPass({ timeout: 30000, intervals: [100] });
-    await m.waitEditor(240000);
-    await m.settle();
-    await expect(titleButton(m)).toContainText('SECOND-PROJECT', { timeout: 20000 });
+    // the first one can end loading at the very moment the second is asked for: several rounds, because that moment lasts a few milliseconds
+    for (let round = 0; round < 8; round++) {
+      await m.setDialogs({ project: file });
+      const asked = await m.timesAsked();
+      await m.page.keyboard.press('Control+o');
+      // the first one is on its way as soon as its file is chosen (a quick opening shows no notice: there is nothing on screen to wait for)
+      await expect.poll(() => m.timesAsked(), { timeout: 15000, intervals: [10] }).toBe(asked + 1);
+      await m.setDialogs({ project: second });
+      // while the notice of the last save is up the window takes no keys: press until the second is asked for
+      await expect(async () => {
+        if ((await m.timesAsked()) < asked + 2) {
+          await m.page.keyboard.press('Control+o');
+        }
+        expect(await m.timesAsked()).toBeGreaterThanOrEqual(asked + 2);
+      }).toPass({ timeout: 30000, intervals: [100] });
+      // from the second round on the film of the round before has this name too: give the two openings time to end
+      await m.page.waitForTimeout(1000);
+      await m.waitEditor(240000);
+      await m.settle();
+      await expect(titleButton(m)).toContainText('SECOND-PROJECT', { timeout: 20000 });
+    }
   });
 
   test('closing the window right after an edit saves it (FE-02)', async () => {
