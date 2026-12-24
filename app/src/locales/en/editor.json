@@ -83,6 +83,7 @@
   "editor.drawer.showNamed": "Show {name} in the film",
   "editor.drawer.show": "Show",
   "editor.drawer.searching": "Searching…",
+  "editor.drawer.looking": "Looking at what is in the photos: {done} of {total}. More results will appear when it is done.",
   "editor.drawer.noTextModel": "For now only very common single words are understood.",
   "editor.drawer.withFilters": "With: {filters}",
   "editor.drawer.noMatch": "No photos like that.",

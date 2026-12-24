@@ -443,7 +443,7 @@ public sealed partial class AppMethods
             p.Sources,
             p.UseAi,
             p.SkipUnusable,
-            (done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = "probing", done, total, current }),
+            (stage, done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage, done, total, current }),
             ctx.Cancellation).ConfigureAwait(false);
         foreach (var s in skipped)
         {
@@ -467,7 +467,7 @@ public sealed partial class AppMethods
     /// that cannot be read is left out and listed (a whole folder, «Empezar desde cero»), and the short video of a Live Photo stays out as the director leaves it;
     /// without it the first such file fails the call (files the person picked one by one).
     /// </summary>
-    private async Task<(Project Project, List<SkippedMedia> Skipped)> InsertMediaAsync(Project start, IReadOnlyList<string> sources, bool useAi, bool skipUnusable, Action<int, int, string?>? progress, CancellationToken ct)
+    private async Task<(Project Project, List<SkippedMedia> Skipped)> InsertMediaAsync(Project start, IReadOnlyList<string> sources, bool useAi, bool skipUnusable, Action<string, int, int, string?>? progress, CancellationToken ct)
     {
         var film = FirstFilm(start);
         var present = film.Tracks.Visual.Select(c => c.Source).ToHashSet(StringComparer.Ordinal);
@@ -486,12 +486,12 @@ public sealed partial class AppMethods
 
         // Face / saliency framing for the photos the user adds (cached by file hash, so a photo seen before is free).
         var insights = useAi
-            ? await Task.Run(() => PhotoFocusService.Analyze(fresh.Where(MediaProbe.IsPhoto).ToList(), _aiCache, null, ct), ct).ConfigureAwait(false)
+            ? await Task.Run(() => PhotoFocusService.Analyze(fresh.Where(MediaProbe.IsPhoto).ToList(), _aiCache, null, ct, (done, total, current) => progress?.Invoke("photos", done, total, current), framingOnly: true), ct).ConfigureAwait(false)
             : new Dictionary<string, PhotoInsight>();
         // Each file is read on its own (ffprobe, EXIF): several at once, and the answers are then taken in the order the files came in.
         var read = new (MediaItem? Media, Exception? Failure)[fresh.Count];
         var finished = 0;
-        progress?.Invoke(0, fresh.Count, null);
+        progress?.Invoke("probing", 0, fresh.Count, null);
         await Parallel.ForEachAsync(Enumerable.Range(0, fresh.Count), new ParallelOptions { MaxDegreeOfParallelism = ProbesAtOnce, CancellationToken = ct }, async (i, token) =>
         {
             var source = fresh[i];
@@ -511,7 +511,7 @@ public sealed partial class AppMethods
                 read[i] = (null, ex);
             }
 
-            progress?.Invoke(Interlocked.Increment(ref finished), fresh.Count, source);
+            progress?.Invoke("probing", Interlocked.Increment(ref finished), fresh.Count, source);
         }).ConfigureAwait(false);
         var probed = new List<MediaItem>();
         for (var i = 0; i < fresh.Count; i++)
@@ -531,7 +531,7 @@ public sealed partial class AppMethods
             }
         }
 
-        progress?.Invoke(fresh.Count, fresh.Count, null);
+        progress?.Invoke("probing", fresh.Count, fresh.Count, null);
         if (skipUnusable)
         {
             var liveVideos = LivePhotos.CompanionVideos(probed);

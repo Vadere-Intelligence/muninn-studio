@@ -64,7 +64,7 @@ import { isFrozen, offsetInScene, speedOf } from '@/lib/video';
 import type { Session } from '@/lib/session';
 import type { Film, KenBurns, Project, Style, TimeSetting } from '@/lib/types';
 import { durationWords } from '@/components/ExportShell';
-import { clock } from '@/lib/format';
+import { baseName, clock } from '@/lib/format';
 import { runsPastMusic } from '@/lib/fitMusic';
 import { cn } from '@/lib/utils';
 import { t, useT } from '@/lib/i18n';
@@ -612,7 +612,14 @@ function PairSetting({ session }: { session: Session }): React.JSX.Element {
     setNone(null);
     try {
       const base = session.current();
-      const next = await changeProject(session, { title: enabled ? t('inspector.settings.pairsWorking') : t('common.applyingChange') }, () => applyPairs(base, enabled));
+      const next = await changeProject(session, { title: enabled ? t('inspector.settings.pairsWorking') : t('common.applyingChange') }, (_, notice) =>
+        // photos added by hand are looked at now (how alike two are): it can take a while the first time
+        applyPairs(base, enabled, (p) => {
+          if (p.total > 1) {
+            notice.update({ done: p.done, total: p.total, detail: p.current ? baseName(p.current) : null });
+          }
+        }),
+      );
       const made = next.films[0]?.tracks.visual.filter((c) => c.pair).length ?? 0;
       if (enabled && made === 0) {
         // the time and the shape can be checked here; when they are right, the photos did not look like the same moment

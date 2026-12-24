@@ -109,9 +109,15 @@ public sealed class AnalysisCache
         return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
     }
 
-    public PhotoRaw? TryGetPhoto(string hash)
+    /// <summary>The whole analysis of a photo, or null.</summary>
+    public PhotoRaw? TryGetPhoto(string hash) => ReadPhoto(hash, ".photo.json");
+
+    /// <summary>What the framing of a photo needs (faces, subject): from its whole analysis when there is one, otherwise from the short one of a photo added by hand.</summary>
+    public PhotoRaw? TryGetFraming(string hash) => TryGetPhoto(hash) ?? ReadPhoto(hash, ".framing.json");
+
+    private PhotoRaw? ReadPhoto(string hash, string suffix)
     {
-        var path = Path.Combine(_dir, hash + ".photo.json");
+        var path = Path.Combine(_dir, hash + suffix);
         if (!File.Exists(path))
         {
             return null;
@@ -129,10 +135,15 @@ public sealed class AnalysisCache
         }
     }
 
-    public void PutPhoto(PhotoRaw raw)
+    public void PutPhoto(PhotoRaw raw) => WritePhoto(raw, ".photo.json");
+
+    /// <summary>Keeps an analysis made without CLIP apart, so nothing takes it for a whole one.</summary>
+    public void PutFraming(PhotoRaw raw) => WritePhoto(raw, ".framing.json");
+
+    private void WritePhoto(PhotoRaw raw, string suffix)
     {
         raw.Schema = Schema;
-        var path = Path.Combine(_dir, raw.Hash + ".photo.json");
+        var path = Path.Combine(_dir, raw.Hash + suffix);
         var tmp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
         File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(raw, AnalysisJson.Compact));
         File.Move(tmp, path, true);

@@ -1,6 +1,6 @@
 import { PAIR_SUFFIX } from 'muninn-renderer';
 import { rpc } from './rpc';
-import type { Clip, Film, PairSpec, Project } from './types';
+import type { Clip, Film, PairSpec, Progress, Project } from './types';
 
 export { PAIR_SUFFIX };
 
@@ -126,8 +126,8 @@ export function closePortraitNeighbours(film: Film | undefined): number {
 type PairReply = { project: Project };
 
 /** «Juntar fotos verticales» on or off for the whole film: pairs the scenes that belong together, or splits every pair. Returns the new project (the caller adopts it). */
-export async function applyPairs(project: Project, enabled: boolean): Promise<Project> {
-  return (await rpc<PairReply>('pair.apply', { project, enabled }).promise).project;
+export async function applyPairs(project: Project, enabled: boolean, onProgress?: (p: Progress) => void): Promise<Project> {
+  return (await rpc<PairReply>('pair.apply', { project, enabled }, onProgress).promise).project;
 }
 
 export async function joinWithNext(project: Project, clipId: string): Promise<Project> {

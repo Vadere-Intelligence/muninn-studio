@@ -21,7 +21,7 @@ public sealed partial class AppMethods
     }
 
     /// <summary>The faces, subject and CLIP embedding of the portrait photos of the film (cached by file hash; without the models the framing is random and only time decides the pairs).</summary>
-    private async Task<IReadOnlyDictionary<string, PhotoInsight>> PairInsightsAsync(Project project, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<string, PhotoInsight>> PairInsightsAsync(Project project, RpcContext ctx)
     {
         var photos = FirstFilm(project).Tracks.Visual
             .Where(c => c.Kind == ClipKind.Photo)
@@ -29,7 +29,7 @@ public sealed partial class AppMethods
             .Distinct(StringComparer.Ordinal)
             .Where(File.Exists)
             .ToList();
-        return await Task.Run(() => PhotoFocusService.Analyze(photos, _aiCache, null, ct), ct).ConfigureAwait(false);
+        return await Task.Run(() => PhotoFocusService.Analyze(photos, _aiCache, null, ctx.Cancellation, (done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = "photos", done, total, current })), ctx.Cancellation).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -40,7 +40,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<PairApplyParams>();
         var film = FirstFilm(p.Project);
-        var insights = await PairInsightsAsync(p.Project, ctx.Cancellation).ConfigureAwait(false);
+        var insights = await PairInsightsAsync(p.Project, ctx).ConfigureAwait(false);
         if (!p.Enabled)
         {
             return Reply(PortraitPairs.UnpairAll(p.Project, insights), false);
@@ -64,7 +64,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<PairClipParams>();
         FirstFilm(p.Project);
-        var insights = await PairInsightsAsync(p.Project, ctx.Cancellation).ConfigureAwait(false);
+        var insights = await PairInsightsAsync(p.Project, ctx).ConfigureAwait(false);
         var project = PortraitPairs.Join(p.Project, p.ClipId, insights) ?? throw new RpcException(-32602, "These two scenes cannot share a scene.");
         return Reply(project, false);
     }
@@ -74,7 +74,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<PairClipParams>();
         FirstFilm(p.Project);
-        var insights = await PairInsightsAsync(p.Project, ctx.Cancellation).ConfigureAwait(false);
+        var insights = await PairInsightsAsync(p.Project, ctx).ConfigureAwait(false);
         var project = PortraitPairs.Split(p.Project, p.ClipId, insights) ?? throw new RpcException(-32602, "The scene has only one photo.");
         return Reply(project, false);
     }
