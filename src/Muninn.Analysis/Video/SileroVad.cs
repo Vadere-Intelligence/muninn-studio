@@ -17,38 +17,60 @@ public sealed class SileroVad : IDisposable
         _session = factory.Create(ModelLocator.Model("silero_vad.onnx"), allowGpu: false, cpuThreads: 1);
     }
 
-    public float[] Probabilities(float[] samples)
+    /// <summary>Listens to sound that arrives in blocks of any length; the ranges are the same as with all of it at once.</summary>
+    public sealed class Listener
     {
-        var state = new float[2 * 1 * 128];
-        var context = new float[Context];
-        var count = samples.Length / Window;
-        var probs = new float[count];
-        var input = new float[Context + Window];
-        var sr = new long[] { SampleRate };
-        using var run = new RunOptions();
-        for (var i = 0; i < count; i++)
+        private readonly SileroVad _vad;
+        private readonly float[] _state = new float[2 * 1 * 128];
+        private readonly float[] _input = new float[Context + Window];
+        private readonly List<float> _probabilities = new();
+        private int _filled;
+
+        internal Listener(SileroVad vad)
         {
-            Array.Copy(context, 0, input, 0, Context);
-            Array.Copy(samples, i * Window, input, Context, Window);
-            using var inT = OrtValue.CreateTensorValueFromMemory(input, new long[] { 1, Context + Window });
-            using var stT = OrtValue.CreateTensorValueFromMemory(state, new long[] { 2, 1, 128 });
-            using var srT = OrtValue.CreateTensorValueFromMemory(sr, new long[] { });
-            using var outs = _session.Run(run, new[] { "input", "state", "sr" }, new[] { inT, stT, srT }, new[] { "output", "stateN" });
-            probs[i] = outs[0].GetTensorDataAsSpan<float>()[0];
-            outs[1].GetTensorDataAsSpan<float>().CopyTo(state);
-            Array.Copy(input, Window, context, 0, Context);
+            _vad = vad;
         }
 
-        return probs;
+        public void Add(ReadOnlySpan<float> samples)
+        {
+            while (samples.Length > 0)
+            {
+                var n = Math.Min(samples.Length, Window - _filled);
+                samples[..n].CopyTo(_input.AsSpan(Context + _filled));
+                samples = samples[n..];
+                _filled += n;
+                if (_filled == Window)
+                {
+                    _probabilities.Add(_vad.Step(_input, _state));
+                    // the end of this window is the context of the next one
+                    Array.Copy(_input, Window, _input, 0, Context);
+                    _filled = 0;
+                }
+            }
+        }
+
+        public List<TimeRange> Speech() => Ranges(_probabilities);
     }
 
-    public List<TimeRange> Speech(float[] samples, double threshold = 0.5, double minSpeech = 0.3, double mergeGap = 0.4)
+    public Listener Listen() => new(this);
+
+    private float Step(float[] input, float[] state)
     {
-        var probs = Probabilities(samples);
+        using var run = new RunOptions();
+        using var inT = OrtValue.CreateTensorValueFromMemory(input, new long[] { 1, Context + Window });
+        using var stT = OrtValue.CreateTensorValueFromMemory(state, new long[] { 2, 1, 128 });
+        using var srT = OrtValue.CreateTensorValueFromMemory(new long[] { SampleRate }, Array.Empty<long>());
+        using var outs = _session.Run(run, new[] { "input", "state", "sr" }, new[] { inT, stT, srT }, new[] { "output", "stateN" });
+        outs[1].GetTensorDataAsSpan<float>().CopyTo(state);
+        return outs[0].GetTensorDataAsSpan<float>()[0];
+    }
+
+    private static List<TimeRange> Ranges(List<float> probs, double threshold = 0.5, double minSpeech = 0.3, double mergeGap = 0.4)
+    {
         var step = (double)Window / SampleRate;
         var ranges = new List<TimeRange>();
         TimeRange? cur = null;
-        for (var i = 0; i < probs.Length; i++)
+        for (var i = 0; i < probs.Count; i++)
         {
             var t = i * step;
             if (probs[i] >= threshold)

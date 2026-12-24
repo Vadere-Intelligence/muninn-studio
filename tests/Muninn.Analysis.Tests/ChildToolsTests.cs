@@ -105,6 +105,101 @@ public class ChildToolsTests : IDisposable
         Assert.Equal(90, info.Height);
     }
 
+    private string? Video(string name = "two.mp4")
+    {
+        var mp4 = Path.Combine(_dir, name);
+        return Run("-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=6", "-f", "lavfi", "-i", "sine=f=440:d=6", "-pix_fmt", "yuv420p", mp4) ? mp4 : null;
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(double.MaxValue)] // on the graphics card, when there is one
+    public void Two_series_from_one_decode_are_the_frames_of_two_decodes(double load)
+    {
+        if (Video() is not { } mp4)
+        {
+            return;
+        }
+
+        List<byte[]> small = new(), big = new(), smallAlone = new(), bigAlone = new();
+        Ffmpeg.ReadFrames(mp4, 10, 96, 54, (_, b) => smallAlone.Add(b));
+        Ffmpeg.ReadFrames(mp4, 1 / 1.5, 240, 134, (_, b) => bigAlone.Add(b));
+        var counts = Ffmpeg.ReadTwoSeries(
+            mp4,
+            new Ffmpeg.FrameSeries(10, 96, 54, (i, b) =>
+            {
+                Assert.Equal(small.Count, i);
+                small.Add(b);
+            }),
+            new Ffmpeg.FrameSeries(1 / 1.5, 240, 134, (_, b) => big.Add(b)),
+            load);
+
+        Assert.Equal((small.Count, big.Count), counts);
+        Assert.True(small.Count >= 59);
+        Assert.Equal(smallAlone, small);
+        Assert.Equal(bigAlone, big);
+    }
+
+    [Fact]
+    public void A_consumer_that_fails_ends_the_reading_of_both_series()
+    {
+        if (Video() is not { } mp4)
+        {
+            return;
+        }
+
+        var ex = Assert.Throws<InvalidOperationException>(() => Ffmpeg.ReadTwoSeries(
+            mp4,
+            new Ffmpeg.FrameSeries(10, 96, 54, (_, _) => { }),
+            new Ffmpeg.FrameSeries(10, 240, 134, (i, _) =>
+            {
+                if (i == 3)
+                {
+                    throw new InvalidOperationException("mine");
+                }
+            })));
+        Assert.Equal("mine", ex.Message);
+    }
+
+    [Fact]
+    public void Cancelling_ends_the_reading_of_both_series()
+    {
+        if (Video() is not { } mp4)
+        {
+            return;
+        }
+
+        using var cts = new CancellationTokenSource();
+        Assert.ThrowsAny<OperationCanceledException>(() => Ffmpeg.ReadTwoSeries(
+            mp4,
+            new Ffmpeg.FrameSeries(10, 96, 54, (i, _) =>
+            {
+                if (i == 2)
+                {
+                    cts.Cancel();
+                }
+            }),
+            new Ffmpeg.FrameSeries(10, 240, 134, (_, _) => { }),
+            0,
+            cts.Token));
+    }
+
+    [Fact]
+    public void Sound_measured_in_blocks_gives_the_same_loudness()
+    {
+        var random = new Random(3);
+        var audio = Enumerable.Range(0, 16000 * 5 + 5000).Select(i => (float)(random.NextDouble() - 0.5) * (i / 85000f)).ToArray();
+        var whole = VideoAnalyzer.RmsPerHalfSecond(audio, 16000);
+        var meter = new VideoAnalyzer.HalfSecondLoudness(16000);
+        for (var i = 0; i < audio.Length; i += 777)
+        {
+            meter.Add(audio.AsSpan(i, Math.Min(777, audio.Length - i)));
+        }
+
+        Assert.Equal(10, whole.Length);
+        Assert.Equal(whole, meter.Values);
+    }
+
     [Fact]
     public void A_big_video_is_identified_without_reading_it_whole()
     {

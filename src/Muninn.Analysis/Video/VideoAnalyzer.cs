@@ -56,27 +56,25 @@ public sealed class VideoAnalyzer : IDisposable
         var total = System.Diagnostics.Stopwatch.StartNew();
         string Seconds(System.Diagnostics.Stopwatch w) => w.Elapsed.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
 
-        // The three passes read the file independently (separate ffmpeg processes), so they run side by side:
-        // 1. motion: shots + shake, 3. audio: energy + speech, and (on this thread) 2. quality samples.
-        // One pass failing (or the caller cancelling) stops the other two; none outlives this call, so the voice detector is never used after it
+        // The picture is decoded once for 1. motion: shots + shake, on its own thread, and 2. quality samples, on this one; 3. audio: energy + speech
+        // reads the file on its own, side by side. One pass failing (or the caller cancelling) stops the others; none outlives this call, so the voice detector is never used after it
         // is disposed.
         using var passes = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = passes.Token;
-        var swMotion = System.Diagnostics.Stopwatch.StartNew();
-        var motionTask = Task.Run(() =>
-        {
-            var m = MotionPass(path, token);
-            swMotion.Stop();
-            return m;
-        }, token);
+        var motionReader = new MotionReader();
         var swAudio = System.Diagnostics.Stopwatch.StartNew();
         var audioTask = info.HasAudio
             ? Task.Run(() =>
             {
-                var audio = Ffmpeg.ReadAudio(path, SileroVad.SampleRate, ct: token);
-                token.ThrowIfCancellationRequested();
-                var energy = RmsPerHalfSecond(audio, SileroVad.SampleRate);
-                var speech = _vad?.Speech(audio) ?? new List<TimeRange>();
+                var loudness = new HalfSecondLoudness(SileroVad.SampleRate);
+                var listener = _vad?.Listen();
+                Ffmpeg.ReadAudioBlocks(path, SileroVad.SampleRate, block =>
+                {
+                    loudness.Add(block);
+                    listener?.Add(block);
+                }, ct: token);
+                var energy = loudness.Values.ToArray();
+                var speech = listener?.Speech() ?? new List<TimeRange>();
                 swAudio.Stop();
                 return (energy, speech);
             }, token)
@@ -87,12 +85,11 @@ public sealed class VideoAnalyzer : IDisposable
         List<Sample> samples;
         try
         {
-            samples = SamplePass(path, fps, info.Duration, entry, token);
+            samples = SamplePass(path, fps, info.Duration, entry, motionReader, token);
         }
         catch
         {
             passes.Cancel();
-            WaitQuietly(motionTask);
             if (audioTask is not null)
             {
                 WaitQuietly(audioTask);
@@ -105,22 +102,7 @@ public sealed class VideoAnalyzer : IDisposable
         entry.MeanAesthetic = samples.Count > 0 ? Math.Round(samples.Average(s => s.Aesthetic), 2) : 0;
         entry.FacesSeen = samples.Sum(s => s.Faces);
 
-        (List<double> histDiffs, List<double> jerk) motion;
-        try
-        {
-            motion = motionTask.GetAwaiter().GetResult();
-        }
-        catch
-        {
-            passes.Cancel();
-            if (audioTask is not null)
-            {
-                WaitQuietly(audioTask);
-            }
-
-            throw;
-        }
-
+        var motion = motionReader.Result();
         var shots = DetectShots(motion.histDiffs, MotionFps, info.Duration);
         entry.Shots = shots.Select(s => new ShotDto { Start = Math.Round(s.start, 2), End = Math.Round(s.end, 2) }).ToList();
 
@@ -133,7 +115,7 @@ public sealed class VideoAnalyzer : IDisposable
         }
 
         entry.Segments = BuildSegments(shots, samples, motion.jerk, rms, entry.HasSpeech, info.Duration);
-        Log?.Invoke($"  video {System.IO.Path.GetFileName(path)} ({info.Duration:0.#} s, {info.Width}x{info.Height}): {Seconds(total)} s in all (motion {Seconds(swMotion)}, samples {Seconds(swSamples)} for {samples.Count}, audio {Seconds(swAudio)})");
+        Log?.Invoke($"  video {System.IO.Path.GetFileName(path)} ({info.Duration:0.#} s, {info.Width}x{info.Height}): {Seconds(total)} s in all (picture {Seconds(swSamples)} for {samples.Count}, audio {Seconds(swAudio)})");
         return entry;
     }
 
@@ -149,13 +131,15 @@ public sealed class VideoAnalyzer : IDisposable
         }
     }
 
-    private (List<double> histDiffs, List<double> jerk) MotionPass(string path, CancellationToken ct)
+    /// <summary>Compares each small frame with the one before: how much the picture changes and how the camera moves.</summary>
+    private sealed class MotionReader
     {
-        var diffs = new List<double> { 0 };
-        var translations = new List<(int dx, int dy)> { (0, 0) };
-        byte[]? prev = null;
-        float[]? prevGray = null;
-        Ffmpeg.ReadFrames(path, MotionFps, MotionW, MotionH, (i, buf) =>
+        private readonly List<double> _diffs = new() { 0 };
+        private readonly List<(int dx, int dy)> _translations = new() { (0, 0) };
+        private byte[]? _prev;
+        private float[]? _prevGray;
+
+        public void OnFrame(int index, byte[] buf)
         {
             var gray = new float[MotionW * MotionH];
             for (int p = 0, q = 0; p < gray.Length; p++, q += 3)
@@ -163,26 +147,29 @@ public sealed class VideoAnalyzer : IDisposable
                 gray[p] = 0.299f * buf[q] + 0.587f * buf[q + 1] + 0.114f * buf[q + 2];
             }
 
-            if (prev != null && prevGray != null)
+            if (_prev != null && _prevGray != null)
             {
-                diffs.Add(HistDiff(prev, buf));
-                translations.Add(EstimateShift(prevGray, gray));
+                _diffs.Add(HistDiff(_prev, buf));
+                _translations.Add(EstimateShift(_prevGray, gray));
             }
 
-            prev = buf;
-            prevGray = gray;
-        }, ct: ct);
-
-        // jerk = magnitude of change of translation between consecutive frame pairs, as a fraction of frame width
-        var jerk = new List<double> { 0 };
-        for (var i = 1; i < translations.Count; i++)
-        {
-            var dx = translations[i].dx - translations[i - 1].dx;
-            var dy = translations[i].dy - translations[i - 1].dy;
-            jerk.Add(Math.Sqrt(dx * dx + dy * dy) / MotionW);
+            _prev = buf;
+            _prevGray = gray;
         }
 
-        return (diffs, jerk);
+        public (List<double> histDiffs, List<double> jerk) Result()
+        {
+            // jerk = magnitude of change of translation between consecutive frame pairs, as a fraction of frame width
+            var jerk = new List<double> { 0 };
+            for (var i = 1; i < _translations.Count; i++)
+            {
+                var dx = _translations[i].dx - _translations[i - 1].dx;
+                var dy = _translations[i].dy - _translations[i - 1].dy;
+                jerk.Add(Math.Sqrt(dx * dx + dy * dy) / MotionW);
+            }
+
+            return (_diffs, jerk);
+        }
     }
 
     internal static double HistDiff(byte[] a, byte[] b)
@@ -285,7 +272,7 @@ public sealed class VideoAnalyzer : IDisposable
         return shots;
     }
 
-    private List<Sample> SamplePass(string path, double fps, double duration, VideoEntry entry, CancellationToken ct)
+    private List<Sample> SamplePass(string path, double fps, double duration, VideoEntry entry, MotionReader motion, CancellationToken ct)
     {
         var width = SampleWidth;
         var height = entry.Height > 0 && entry.Width > 0 ? (int)Math.Round(width * (double)entry.Height / entry.Width / 2) * 2 : 360;
@@ -335,7 +322,8 @@ public sealed class VideoAnalyzer : IDisposable
             }
         }
 
-        Ffmpeg.ReadFrames(path, fps, width, height, (i, buf) =>
+        var small = new Ffmpeg.FrameSeries(MotionFps, MotionW, MotionH, motion.OnFrame);
+        var stills = new Ffmpeg.FrameSeries(fps, width, height, (i, buf) =>
         {
             pending.Add((i, buf));
             if (pending.Count >= chunk)
@@ -343,7 +331,8 @@ public sealed class VideoAnalyzer : IDisposable
                 ct.ThrowIfCancellationRequested();
                 Process();
             }
-        }, ct: ct);
+        });
+        Ffmpeg.ReadTwoSeries(path, small, stills, (double)entry.Width * entry.Height * duration, ct);
         ct.ThrowIfCancellationRequested();
         Process();
 
@@ -355,22 +344,38 @@ public sealed class VideoAnalyzer : IDisposable
 
     public static double[] RmsPerHalfSecond(float[] audio, int sampleRate)
     {
-        var step = sampleRate / 2;
-        var n = audio.Length / step;
-        var rms = new double[n];
-        for (var i = 0; i < n; i++)
-        {
-            double s = 0;
-            for (var j = 0; j < step; j++)
-            {
-                var v = audio[i * step + j];
-                s += v * v;
-            }
+        var loudness = new HalfSecondLoudness(sampleRate);
+        loudness.Add(audio);
+        return loudness.Values.ToArray();
+    }
 
-            rms[i] = Math.Sqrt(s / step);
+    /// <summary>RMS of every whole half second of a sound that arrives in blocks of any length.</summary>
+    internal sealed class HalfSecondLoudness
+    {
+        private readonly int _step;
+        private double _sum;
+        private int _count;
+
+        public HalfSecondLoudness(int sampleRate)
+        {
+            _step = sampleRate / 2;
         }
 
-        return rms;
+        public List<double> Values { get; } = new();
+
+        public void Add(ReadOnlySpan<float> block)
+        {
+            foreach (var v in block)
+            {
+                _sum += v * v;
+                if (++_count == _step)
+                {
+                    Values.Add(Math.Sqrt(_sum / _step));
+                    _sum = 0;
+                    _count = 0;
+                }
+            }
+        }
     }
 
     private static List<VideoSegment> BuildSegments(
