@@ -424,6 +424,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [glEpoch, setGlEpoch] = useState(0);
   const [glLost, setGlLost] = useState<'recovering' | 'failed' | null>(null);
   const lostAt = useRef(0);
+  // The film was playing when the card dropped the preview: it goes on from there when the preview is back, and meanwhile it has not ended.
+  const [resuming, setResumingState] = useState(false);
+  const resumeRef = useRef(false);
+  const setResume = useCallback((on: boolean) => {
+    resumeRef.current = on;
+    setResumingState(on);
+  }, []);
   const firstPlayer = useRef(true);
   // After a retry that did not help, the panel says the last way out (the graphics driver may refuse a new preview until Muninn starts again).
   const [retried, setRetried] = useState(false);
@@ -473,7 +480,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           setError(e instanceof Error ? e.message : String(e));
           setGlLost((g) => (g === 'recovering' ? 'failed' : g));
         },
-        onContextLost: () => {
+        onContextLost: (wasPlaying) => {
+          setResume(wasPlaying);
           freeze.current.reset();
           setFrozen(false);
           const now = performance.now();
@@ -505,6 +513,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           setPlaying((prev) => (prev === p ? prev : p));
           if (p) {
             setHasPlayed(true);
+            setResume(false);
           }
         },
         onWhole: () => {
@@ -566,6 +575,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     // First time: start on a frame with something to see (the very first one is the fade from black). After an edit: stay where the playhead was.
     player.seek(alone ? player.duration / 2 : firstPlayer.current ? Math.min(1.6, player.duration / 2) : Math.min(timeRef.current, player.duration - 0.05));
     firstPlayer.current = false;
+    if (resumeRef.current && !alone) {
+      player.play();
+    }
     // Hooks for the e2e battery and the review scripts only (see `debugHooks` in the preload).
     const hooks = window.muninn.debugHooks
       ? {
@@ -923,8 +935,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const toggle = useCallback(() => {
     rangeEnd.current = null;
+    if (resumeRef.current) {
+      // the preview is being rebuilt: pressing pause means it stays paused when it is back
+      setResume(false);
+      return;
+    }
     playerRef.current?.toggle();
-  }, []);
+  }, [setResume]);
   /** A moment when the clip is fully on screen: its start plus the transition that brings it in. */
   const shownAt = useCallback(
     (clipId: string): number | null => {
@@ -1466,10 +1483,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       void document.exitFullscreen().catch(() => undefined);
     }
     if (viewRef.current === 'premiere') {
+      setResume(false);
       playerRef.current?.pause();
     }
     setView('normal');
-  }, []);
+  }, [setResume]);
   const toggleFull = useCallback(() => {
     if (viewRef.current === 'normal') {
       setView('full');
@@ -2301,7 +2319,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                       chapters={film.chapters}
                       clipStarts={clipStarts}
                       muted={muted}
-                      showEnd={view === 'premiere' && hasPlayed && !playing}
+                      showEnd={view === 'premiere' && hasPlayed && !playing && !resuming}
                       onToggle={toggle}
                       onSeek={seekTo}
                       onMute={toggleMuted}
