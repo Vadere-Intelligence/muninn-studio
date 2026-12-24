@@ -628,7 +628,7 @@ public sealed class DiscBuilder
             null => EncodeVersion,
             _ => $"{EncodeVersion}:{options.X264Preset}",
         };
-        sb.Append(encoder).Append('|').Append(ProjectJson.Serialize(film)).Append('|').Append(ProjectJson.Serialize(project.Output));
+        sb.Append(encoder).Append('|').Append(ProjectJson.Serialize(WithoutMarkNames(film))).Append('|').Append(ProjectJson.Serialize(project.Output));
         if (options is not null)
         {
             // The render feeds every encode: its quality and encoder change the picture the disc gets.
@@ -657,10 +657,18 @@ public sealed class DiscBuilder
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..16].ToLowerInvariant();
     }
 
+    /// <summary>The name of a chapter inside a video is only written on the menu: changing it must not encode the film again (its place does count, for the menu's picture).</summary>
+    private static Film WithoutMarkNames(Film film)
+    {
+        return film.Tracks.Visual.Any(c => c.ChapterMarks is { Count: > 0 })
+            ? film with { Tracks = film.Tracks with { Visual = film.Tracks.Visual.Select(c => c.ChapterMarks is { Count: > 0 } marks ? c with { ChapterMarks = marks.Select(m => m with { Title = string.Empty }).ToList() } : c).ToList() } }
+            : film;
+    }
+
     /// <summary>The chapter marks of a title: the film's chapters that start before its end, with a first one at 0.</summary>
     public static List<DiscChapter> DiscChapters(Film film, double? duration = null)
     {
-        var chapters = (duration is { } d ? RenderPipeline.ChaptersWithin(film, d) : film.Chapters.OrderBy(c => c.Time).ToList()).Select(c => new DiscChapter(c.Title, c.Time)).ToList();
+        var chapters = (duration is { } d ? RenderPipeline.ChaptersWithin(film, d) : FilmChapters.Of(film)).Select(c => new DiscChapter(c.Title, c.Time, c.FromMark)).ToList();
         if (chapters.Count == 0 || chapters[0].Time > 0.001)
         {
             chapters.Insert(0, new DiscChapter(chapters.Count == 0 ? film.Name : Loc.T("disc.chapter.start"), 0));
@@ -749,7 +757,7 @@ public sealed class DiscBuilder
             await Still(Path.Combine(dir, "film.mp4"), StillTime(plan, plan.Duration * 0.35), 1920, 1080, Path.Combine(dir, "background.jpg"), ct).ConfigureAwait(false);
             for (var c = 0; c < chapters.Count; c++)
             {
-                await Still(Path.Combine(dir, "film.mp4"), StillTime(plan, chapters[c].Time), 480, 270, Path.Combine(dir, $"chapter{c + 1}.jpg"), ct).ConfigureAwait(false);
+                await Still(Path.Combine(dir, "film.mp4"), StillTime(plan, chapters[c]), 480, 270, Path.Combine(dir, $"chapter{c + 1}.jpg"), ct).ConfigureAwait(false);
             }
 
             encodeSeconds = watch.Elapsed.TotalSeconds;
@@ -793,6 +801,29 @@ public sealed class DiscBuilder
         var fps = plan.Fps.Value;
         var clip = plan.Clips.Where(c => c.Intro is null).FirstOrDefault(c => (c.StartFrame / fps) >= time - 0.75) ?? plan.Clips[^1];
         return (clip.StartFrame + (clip.Frames / 2.0)) / fps;
+    }
+
+    /// <summary>
+    /// Time of the picture of a chapter. One inside a scene shows what is on screen just after it begins, moved out of a transition when it starts in one.
+    /// </summary>
+    public static double StillTime(RenderPlan plan, DiscChapter chapter)
+    {
+        if (!chapter.InsideScene)
+        {
+            return StillTime(plan, chapter.Time);
+        }
+
+        var fps = plan.Fps.Value;
+        var time = chapter.Time + 0.2;
+        foreach (var t in plan.Transitions)
+        {
+            if (time >= t.StartFrame / fps && time < (t.StartFrame + t.Frames) / fps)
+            {
+                time = ((t.StartFrame + t.Frames) / fps) + 0.05;
+            }
+        }
+
+        return Math.Clamp(time, 0, Math.Max(0, plan.Duration - 0.1));
     }
 
     internal static async Task Still(string video, double at, int width, int height, string output, CancellationToken ct)

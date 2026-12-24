@@ -431,7 +431,7 @@ public static class DvdBuilder
             await DiscBuilder.Still(Path.Combine(dir, "film.mp4"), DiscBuilder.StillTime(plan, plan.Duration * 0.35), 1920, 1080, Path.Combine(dir, "background.jpg"), ct).ConfigureAwait(false);
             for (var c = 0; c < chapters.Count; c++)
             {
-                await DiscBuilder.Still(Path.Combine(dir, "film.mp4"), DiscBuilder.StillTime(plan, chapters[c].Time), 480, 270, Path.Combine(dir, $"chapter{c + 1}.jpg"), ct).ConfigureAwait(false);
+                await DiscBuilder.Still(Path.Combine(dir, "film.mp4"), DiscBuilder.StillTime(plan, chapters[c]), 480, 270, Path.Combine(dir, $"chapter{c + 1}.jpg"), ct).ConfigureAwait(false);
             }
 
             duration = plan.Duration;

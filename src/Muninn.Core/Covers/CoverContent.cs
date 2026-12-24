@@ -54,7 +54,8 @@ public static class CoverContent
         var towns = placed.GroupBy(p => p.Place.Name, StringComparer.Ordinal).OrderByDescending(g => g.Count()).ThenBy(g => g.First().TakenAt).Select(g => g.Key).Take(3).ToList();
         var minutes = Math.Max(1, (int)Math.Round(seconds / 60));
         var songs = film.Tracks.Audio.Where(t => t.Kind == AudioTrackKind.Music).SelectMany(t => t.Songs).GroupBy(s => s.File, StringComparer.Ordinal).Select(g => g.First()).ToList();
-        var synopsis = Synopsis(lang, minutes, towns, film.Chapters.Count, songs.Count);
+        var chapters = FilmChapters.Of(film);
+        var synopsis = Synopsis(lang, minutes, towns, chapters.Count, songs.Count);
 
         var credits = new List<string>();
         foreach (var song in songs)
@@ -85,7 +86,7 @@ public static class CoverContent
             Duration = DurationText(seconds, lang),
             Tech = Loc.For(lang, "covers.tech.bluray", ("quality", quality)),
             Lang = lang,
-            Chapters = film.Chapters.Select(c => new CoverChapter(c.Title, Clock(c.Time))).ToList(),
+            Chapters = chapters.Select(c => new CoverChapter(c.Title, Clock(c.Time))).ToList(),
             Credits = credits,
             Route = Route(clips),
             FilmStyle = project.Style,

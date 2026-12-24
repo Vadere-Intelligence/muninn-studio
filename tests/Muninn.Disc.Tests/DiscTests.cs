@@ -239,6 +239,32 @@ public class MenuAndProjectTests
     }
 
     [Fact]
+    public void ChaptersInsideAVideoReachTheDiscWithTheirOwnPicture()
+    {
+        Film Marked(string title) => new()
+        {
+            Id = "f", Name = "Boda", Chapters = new List<Chapter> { new("Boda", 0) },
+            Tracks = new FilmTracks { Visual = { new Clip { Id = "v", Kind = ClipKind.Video, Source = "/v.mp4", Duration = 600, ChapterMarks = new List<ChapterMark> { new(120, title), new(300, "Tarta") } } } },
+        };
+        var chapters = DiscBuilder.DiscChapters(Marked("Baile"), 600);
+        Assert.Equal(new[] { new DiscChapter("Boda", 0), new DiscChapter("Baile", 120, true), new DiscChapter("Tarta", 300, true) }, chapters);
+        Assert.Equal("0,0:02:00.00,0:05:00.00", DvdAuthoring.Chapters(chapters));
+
+        var plan = new RenderPlan
+        {
+            FilmId = "f", Width = 1920, Height = 1080, Fps = new Fps(25, 1), TotalFrames = 15000, Duration = 600,
+            Clips = { new PlanClip { Id = "v", Kind = ClipKind.Video, Asset = "v", AssetWidth = 1, AssetHeight = 1, StartFrame = 0, Frames = 15000, Fit = FitMode.Cover } },
+        };
+        // without this every chapter of a long video had the same picture, the one in its middle
+        Assert.Equal(new[] { 300, 120.2, 300.2 }, chapters.Select(c => Math.Round(DiscBuilder.StillTime(plan, c), 2)));
+
+        // the name is only on the menu: a new one does not encode the film again, a new place does (its picture)
+        var output = new OutputSettings();
+        Project Of(Film film) => new() { Name = "p", Output = output, Films = { film } };
+        Assert.Equal(DiscBuilder.StreamKey(Of(Marked("A")), Marked("A")), DiscBuilder.StreamKey(Of(Marked("B")), Marked("B")));
+    }
+
+    [Fact]
     public void StillsAreTakenInTheMiddleOfAClipNeverInATransition()
     {
         var plan = new RenderPlan

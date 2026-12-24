@@ -9,7 +9,7 @@ import { useT } from '@/lib/i18n';
 const FRAMES = 8;
 
 /** Mini filmstrip of a video with two handles: where the clip starts and where it ends. */
-export function TrimEditor({ source, total, start, length, onCommit }: { source: string; total: number; start: number; length: number; onCommit: (start: number, length: number) => void }): React.JSX.Element {
+export function TrimEditor({ source, total, start, length, marks, onCommit }: { source: string; total: number; start: number; length: number; marks?: readonly { time: number; title: string }[]; onCommit: (start: number, length: number) => void }): React.JSX.Element {
   const { t, f } = useT();
   const [frames, setFrames] = useState<(string | null)[]>(Array.from({ length: FRAMES }, () => null));
   const box = useRef<HTMLDivElement>(null);
@@ -83,6 +83,7 @@ export function TrimEditor({ source, total, start, length, onCommit }: { source:
           <span role="slider" tabIndex={0} aria-label={t('inspector.trim.starts')} aria-valuenow={Math.round(a)} onPointerDown={begin('a')} className="absolute -left-0.5 inset-y-0 w-2.5 cursor-ew-resize rounded-l bg-accent" />
           <span role="slider" tabIndex={0} aria-label={t('inspector.trim.ends')} aria-valuenow={Math.round(b)} onPointerDown={begin('b')} className="absolute -right-0.5 inset-y-0 w-2.5 cursor-ew-resize rounded-r bg-accent" />
         </div>
+        {marks?.map((m) => <span key={m.time} aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-accent-text shadow-[0_0_0_1px_rgb(0_0_0/0.5)]" style={{ left: `${(m.time / total) * 100}%` }} />)}
       </div>
       <p className="text-xs text-muted-foreground tabular">
         {t('inspector.trim.summary', { from: clock(a), to: clock(b), length: f.number(b - a, 1), total: f.number(total, 1) })}

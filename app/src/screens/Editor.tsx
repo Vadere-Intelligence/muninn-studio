@@ -57,6 +57,7 @@ import { isCancelled, rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
 import { useJobsGlance } from '@/lib/jobs';
+import { filmChapters } from '@/lib/chapters';
 import { chapterAt, createClock, sceneAt, useClockValue } from '@/lib/playhead';
 import { useSession, type SaveState } from '@/lib/session';
 import { callWorking } from '@/lib/workingCall';
@@ -797,10 +798,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const visible = useMemo(() => film.tracks.visual.map((_, i) => visibleSeconds(film, i)), [film]);
 
   const currentId = useClockValue(playhead, (time) => sceneAt(plan.clips, fps, time));
-  const chapter = useClockValue(playhead, (time) => chapterAt(film.chapters, time));
 
   const currentOverlayIsBlur = selection?.type === 'overlay' && !!selection.id && overlayItems(film).find((o) => o.id === selection.id)?.kind === 'blur';
   const clipStartMap = useMemo(() => new Map(plan.clips.map((c) => [c.id, c.startFrame / fps])), [plan, fps]);
+  const chapters = useMemo(() => filmChapters(film, clipStartMap), [film, clipStartMap]);
+  const chapter = useClockValue(playhead, (time) => chapterAt(chapters, time));
 
   /** Shows a change of an overlay in the preview straight away (sliders and dragging); saving happens when the gesture ends. */
   const liveOverlay = useCallback(
@@ -2316,7 +2318,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                       playing={playing}
                       time={time}
                       duration={duration}
-                      chapters={film.chapters}
+                      chapters={chapters}
                       clipStarts={clipStarts}
                       muted={muted}
                       showEnd={view === 'premiere' && hasPlayed && !playing && !resuming}
@@ -2397,7 +2399,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 <PlayTime clock={playhead} duration={duration} />
                 <MuteButton muted={muted} onClick={toggleMuted} />
               </div>
-              <AtTime clock={playhead}>{(time) => <Scrubber duration={duration} time={time} chapters={film.chapters} clipStarts={clipStarts} onSeek={seekTo} />}</AtTime>
+              <AtTime clock={playhead}>{(time) => <Scrubber duration={duration} time={time} chapters={chapters} clipStarts={clipStarts} onSeek={seekTo} />}</AtTime>
               <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} pressed={audioOpen && audioTab === 'sounds'} onOpen={() => openAudio('sounds', null, 'music')} />
               <MusicLane compact film={film} duration={duration} clock={playhead} onChange={changeSongs} onAdd={pickSongs} />
               {hasLayers ? (
@@ -2514,6 +2516,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                       },
                     }}
                     live={live}
+                    onSeek={seekTo}
                   />
                 )}
               </AtTime>

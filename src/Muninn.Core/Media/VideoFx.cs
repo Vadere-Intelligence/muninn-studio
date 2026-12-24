@@ -230,6 +230,55 @@ public static class VideoFx
         return edit.Reverse ? clip.In + ((clip.Duration - local) * SpeedOf(clip)) : clip.In + (local * SpeedOf(clip));
     }
 
+    /// <summary>
+    /// Seconds after the scene begins when second <paramref name="sourceTime"/> of the file is on screen (the inverse of <see cref="SourceTimeAt"/>). Null when
+    /// the scene does not show that moment, or shows a frozen picture.
+    /// </summary>
+    public static double? OffsetOf(Clip clip, double sourceTime)
+    {
+        const double Slack = 0.001;
+        var edit = EditOf(clip);
+        if (edit.Freeze || clip.Duration <= 0)
+        {
+            return null;
+        }
+
+        double offset;
+        if (RampOf(edit) is { } ramp)
+        {
+            var area = (sourceTime - clip.In) / clip.Duration;
+            var whole = RampIntegral(ramp, 1);
+            if (area < -Slack || area > whole + Slack)
+            {
+                return null;
+            }
+
+            double low = 0;
+            double high = 1;
+            for (var i = 0; i < 40; i++)
+            {
+                var middle = (low + high) / 2;
+                if (RampIntegral(ramp, middle) < area)
+                {
+                    low = middle;
+                }
+                else
+                {
+                    high = middle;
+                }
+            }
+
+            offset = high * clip.Duration;
+        }
+        else
+        {
+            offset = (sourceTime - clip.In) / SpeedOf(clip);
+        }
+
+        offset = edit.Reverse ? clip.Duration - offset : offset;
+        return offset < -Slack || offset > clip.Duration + Slack ? null : Math.Clamp(offset, 0, clip.Duration);
+    }
+
     /// <summary>Seconds of the source a clip uses when it shows <paramref name="visibleSeconds"/> on the timeline.</summary>
     public static double SourceSeconds(Clip clip, double visibleSeconds)
     {
