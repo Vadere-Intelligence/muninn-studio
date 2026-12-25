@@ -191,6 +191,29 @@ public sealed class Lot6fMethodsTests : IDisposable
     }
 
     [Fact]
+    public async Task PreparingTheSearchHasNothingToDoWithoutPhotos()
+    {
+        var project = FilmOf(PhotoClip("c1", Photo("a.jpg", "0x808080")));
+        File.Delete(project.Films[0].Tracks.Visual[0].Source);
+        var reply = await Call("media.prepareSearch", new JsonObject { ["project"] = AsJson(project) });
+        Assert.Null(reply["error"]);
+        Assert.Equal(0, reply["result"]!["prepared"]!.GetValue<int>());
+        Assert.Equal(0, reply["result"]!["pending"]!.GetValue<int>());
+    }
+
+    // Needs the CLIP and face models: CI filters it out with --filter "Requires!=Models".
+    [Fact]
+    [Trait("Requires", "Models")]
+    public async Task APhotoAddedByHandGetsItsContentWhenTheSearchIsPrepared()
+    {
+        var project = FilmOf(PhotoClip("c1", Photo("a.jpg", "0x808080")));
+        var first = await Call("media.prepareSearch", new JsonObject { ["project"] = AsJson(project) });
+        Assert.Equal(1, first["result"]!["prepared"]!.GetValue<int>());
+        var second = await Call("media.prepareSearch", new JsonObject { ["project"] = AsJson(project) });
+        Assert.Equal(0, second["result"]!["prepared"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task PanoramaDetectionAndStitchingNeedAtLeastTwoPhotos()
     {
         var project = FilmOf(PhotoClip("c1", Photo("a.jpg", "0x808080")));
@@ -207,7 +230,7 @@ public sealed class Lot6fMethodsTests : IDisposable
     {
         var info = await Call("server.info", new JsonObject());
         var methods = info["result"]!["methods"]!.AsArray().Select(m => m!.GetValue<string>()).ToList();
-        foreach (var m in new[] { "look.match", "canvas.set", "canvas.list", "media.search", "media.people", "pano.detect", "pano.stitch", "render.limits" })
+        foreach (var m in new[] { "look.match", "canvas.set", "canvas.list", "media.search", "media.people", "media.prepareSearch", "pano.detect", "pano.stitch", "render.limits" })
         {
             Assert.Contains(m, methods);
         }
