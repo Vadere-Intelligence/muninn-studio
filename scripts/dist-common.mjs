@@ -8,6 +8,50 @@ export function sha256(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
 
+const RETRY_WAITS_MS = [5_000, 15_000, 45_000];
+const LONGEST_WAIT_MS = 120_000;
+
+/** How long to wait before trying again: what the server asks for in Retry-After (seconds or a date), up to two minutes, or the usual wait. */
+function retryWait(header, usual) {
+  if (!header) {
+    return usual;
+  }
+  const asked = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+  return Number.isFinite(asked) ? Math.min(Math.max(asked, usual), LONGEST_WAIT_MS) : usual;
+}
+
+/**
+ * The bytes of url. A busy server (429, 408, 5xx) or a cut connection is tried again after each of `waits`; any other answer, such as a 404,
+ * fails at once, because asking again would not change it.
+ * @param {string} url
+ * @param {number[]} waits
+ */
+export async function fetchWithRetries(url, waits = RETRY_WAITS_MS) {
+  for (let attempt = 0; ; attempt++) {
+    let problem;
+    let retryAfter = null;
+    try {
+      const res = await fetch(url, { redirect: 'follow' });
+      if (res.ok) {
+        return Buffer.from(await res.arrayBuffer());
+      }
+      problem = new Error(`${url}: HTTP ${res.status}`);
+      if (res.status !== 429 && res.status !== 408 && res.status < 500) {
+        attempt = waits.length;
+      }
+      retryAfter = res.headers.get('retry-after');
+    } catch (error) {
+      problem = new Error(`${url}: ${error.cause?.message ?? error.message}`, { cause: error });
+    }
+    if (attempt >= waits.length) {
+      throw problem;
+    }
+    const wait = retryWait(retryAfter, waits[attempt]);
+    console.log(`${problem.message}; trying again in ${Math.round(wait / 1000)} s`);
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+}
+
 /**
  * Downloads entry.url into the cache (named by its hash, so two pins never collide) and checks entry.sha256. A cached file is reused when its hash
  * still matches. A mismatch deletes the file and throws.
@@ -21,11 +65,7 @@ export async function download(entry, cacheDir) {
     return file;
   }
   console.log(`download ${entry.url}`);
-  const res = await fetch(entry.url, { redirect: 'follow' });
-  if (!res.ok) {
-    throw new Error(`${entry.url}: HTTP ${res.status}`);
-  }
-  writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+  writeFileSync(file, await fetchWithRetries(entry.url));
   const actual = sha256(file);
   if (actual !== entry.sha256) {
     rmSync(file, { force: true });
