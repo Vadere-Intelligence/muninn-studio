@@ -10,8 +10,10 @@ import os
 import sys
 
 obda_dir, project_json, out_dir, fmt = sys.argv[1], sys.argv[2], sys.argv[3], (sys.argv[4] if len(sys.argv) > 4 else "folder")
-sys.path.insert(0, obda_dir)
+# The folder of this script is added by hand: Python leaves it out in isolated mode and in the embeddable build the Windows installer carries.
+sys.path[:0] = [obda_dir, os.path.dirname(os.path.abspath(__file__))]
 
+import play_all  # noqa: E402
 from core.disc_adapter import build_export_plan  # noqa: E402
 from core.disc_model import load_disc_project  # noqa: E402
 from modules.disc_export import export_disc  # noqa: E402
@@ -19,13 +21,13 @@ from modules.disc_export import export_disc  # noqa: E402
 project = load_disc_project(project_json)
 if os.environ.get("MUNINN_UHD") == "1":
     # Ultra HD Blu-ray: HEVC films and menus, BD-ROM version 3 files (see uhd_patch.py and bluray/UHD.md)
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import uhd_patch  # noqa: E402
 
     import json  # noqa: E402
 
     raw = json.load(open(project_json, encoding="utf-8"))
     uhd_patch.apply(float(raw["films"][0]["fps"]), uhd_patch.disc_language(raw))
+play_all.apply(project)
 os.makedirs(out_dir, exist_ok=True)
 project.settings.output_path = out_dir
 project.settings.export_format = fmt

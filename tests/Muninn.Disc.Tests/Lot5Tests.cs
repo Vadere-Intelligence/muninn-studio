@@ -117,7 +117,7 @@ public class MenuThemeTests
         {
             var disc = Lot5Fixtures.Spec(films, 11);
             var menus = Lot5Fixtures.Menus(disc, theme);
-            var problems = MenuNav.Verify(menus, disc.Films.SelectMany(f => new[] { f.Id, f.Id + "_all" }));
+            var problems = MenuNav.Verify(menus, disc.Films.Select(f => f.Id).Append(ObdaProject.PlayAllId));
             Assert.Empty(problems);
             // Every page has one button per target and unique ids.
             foreach (var page in menus.All())

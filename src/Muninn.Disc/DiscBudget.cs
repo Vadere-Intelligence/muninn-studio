@@ -23,7 +23,7 @@ public sealed record DiscPlan(
 
 /// <summary>
 /// Size budget of a disc. The usable capacity of the medium, minus the audio, the menus and a 3 % safety margin, is shared over the playing time
-/// (films that are played twice by "play all" count twice); that gives the average video rate the films can have. The encoders are capped at it
+/// of the films (each is on the disc once); that gives the average video rate the films can have. The encoders are capped at it
 /// (x264/x265 VBV maxrate, MPEG-2 maxrate), so the size shown before encoding is an upper bound and not a guess of an average.
 /// </summary>
 public static class DiscBudget
@@ -31,7 +31,7 @@ public static class DiscBudget
     public const double SafetyMargin = 0.03;
     public const double AudioKbps = 384;
 
-    /// <summary>Menu streams, stills and file system tables: a reserve instead of a measurement (moving menus are the largest part).</summary>
+    /// <summary>Menu streams, stills, playlists ("play all" too) and file system tables: a reserve instead of a measurement (moving menus are the largest part).</summary>
     public static long MenuReserveBytes(DiscFormat format)
     {
         return format switch
@@ -89,35 +89,24 @@ public static class DiscBudget
         };
     }
 
-    /// <summary>Playing time on the disc: with several films on a menu disc the first n-1 are authored twice (see <see cref="DiscSizing.EstimateDiscBytes"/>).</summary>
-    private static IEnumerable<(BudgetFilm Film, double Weight)> Weighted(DiscFormat format, IReadOnlyList<BudgetFilm> films)
-    {
-        var twice = format is DiscFormat.Bd or DiscFormat.Uhd;
-        for (var i = 0; i < films.Count; i++)
-        {
-            yield return (films[i], twice && i < films.Count - 1 ? 2 : 1);
-        }
-    }
-
     /// <summary>The average video rate in kbit/s the films can have on <paramref name="media"/>.</summary>
     public static double BudgetKbps(DiscFormat format, DiscMedia media, IReadOnlyList<BudgetFilm> films)
     {
-        var weighted = Weighted(format, films).ToList();
-        var seconds = weighted.Sum(w => w.Film.Seconds * w.Weight);
+        var seconds = films.Sum(f => f.Seconds);
         if (seconds <= 0)
         {
             return EncoderMaxKbps(format);
         }
 
-        var audioBytes = weighted.Sum(w => w.Film.Seconds * w.Weight * w.Film.AudioTracks * AudioKbps * 1000.0 / 8.0);
+        var audioBytes = films.Sum(f => f.Seconds * f.AudioTracks * AudioKbps * 1000.0 / 8.0);
         var streamBytes = (media.UsableBytes * (1 - SafetyMargin) - MenuReserveBytes(format)) / DiscSizing.OverheadFactor(format) - audioBytes;
         return Math.Max(0, streamBytes * 8.0 / 1000.0 / seconds);
     }
 
-    /// <summary>Bytes the disc holds when the video runs at <paramref name="videoKbps"/> all the time (audio and play-all copies included, without menus).</summary>
+    /// <summary>Bytes the disc holds when the video runs at <paramref name="videoKbps"/> all the time (audio and the menu reserve included).</summary>
     public static long BytesAt(DiscFormat format, IReadOnlyList<BudgetFilm> films, double videoKbps)
     {
-        var bytes = Weighted(format, films).Sum(w => w.Film.Seconds * w.Weight * ((videoKbps + (w.Film.AudioTracks * AudioKbps)) * 1000.0 / 8.0));
+        var bytes = films.Sum(f => f.Seconds * ((videoKbps + (f.AudioTracks * AudioKbps)) * 1000.0 / 8.0));
         return (long)(bytes * DiscSizing.OverheadFactor(format)) + MenuReserveBytes(format);
     }
 

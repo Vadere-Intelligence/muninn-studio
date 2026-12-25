@@ -48,7 +48,7 @@ Si un reproductor real rechazara BT.709 en UHD, el plan B es convertir a BT.2020
 | tsMuxer UHD (HEVC, 2 pistas AC-3, capítulos) | Sí: `INDX/MOBJ/MPLS/HDMV 0300`, marcado SDR |
 | OpenBDAuth UHD sin parche | No (0200 y H.264) |
 | OpenBDAuth + `uhd_patch.py` | Sí: 3 menús con fondo HEVC 2160p, IG 1080, 2 películas + cadena «Reproducir todo» |
-| Simulador de OpenBDAuth (lee 0300) | 0 errores, 0 avisos; botones: capítulos arrancan en su marca, audio fija PSR1; cadenas `btn1: pl3 > pl2 > menu`, `btn2: pl1 > menu`, `btn3: pl2 > menu` |
+| Simulador de OpenBDAuth (lee 0300) | 0 errores, 0 avisos; botones: capítulos arrancan en su marca, audio fija PSR1; cadenas `btn1: pl3[00000 00003] > menu`, `btn2: pl1[00000] > menu`, `btn3: pl2[00003] > menu` |
 | libbluray 1.5.1 (`bd_info`) | Blu-ray detectado, menú principal soportado, 3 títulos HDMV, 0 BD-J |
 | mpv `bd://` | hevc Main 10 3840x2160 25 fps, 2 audios AC-3, 4 capítulos |
 | tsMuxer lee la ISO | Todos los títulos «SDR» |

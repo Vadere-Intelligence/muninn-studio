@@ -81,7 +81,7 @@ public static class MenuLayout
         return text.Length <= fit ? text : Truncate(text, Math.Max(8, fit));
     }
 
-    /// <param name="playAllTarget">Film id the "Play all" button starts (the first copy of the play-all chain); null with a single film.</param>
+    /// <param name="playAllTarget">Id of the title the "Play all" button starts (see <see cref="ObdaProject.PlayAllTarget"/>); null with a single film.</param>
     public static MenuSet Build(DiscSpec disc, IReadOnlyDictionary<string, string> playTargets, string? playAllTarget, MenuTheme? theme = null, MenuCustomization? custom = null)
     {
         theme ??= MenuThemes.FindOrDefault(custom?.Template);

@@ -273,8 +273,8 @@ public sealed class OpenBdAuthTools
     }
 
     /// <summary>
-    /// Plays every film-starting button of the main menu to its end (bluray/simulate_chain.py) and returns the chain of playlists it goes through,
-    /// e.g. "Reproducir todo" = pl3 > pl2 > menu while a single film = pl1 > menu.
+    /// Plays every film-starting button of the main menu to its end (bluray/simulate_chain.py) and returns the chain of playlists it goes through, each with
+    /// its clips, e.g. "Reproducir todo" = <c>btn1: pl3[00000 00003] > menu</c> while a single film = <c>btn2: pl1[00000] > menu</c>.
     /// </summary>
     public async Task<List<string>> ChainsAsync(string disc, string tempDir, CancellationToken ct)
     {

@@ -41,7 +41,7 @@ public sealed record DvdMenuPage(MenuPageDef Page, int Number, string Mpg);
 /// <summary>
 /// The XML that <c>dvdauthor</c> and <c>spumux</c> read, generated from the same <see cref="MenuSet"/> a Blu-ray menu uses. One titleset:
 /// the menu pages are its menu PGCs (the first is the root menu) and every film is a title. "Reproducir todo" sets a register that makes each title
-/// continue into the next one, so no film is stored twice (a Blu-ray needs a copy per chain element).
+/// continue into the next one, so no film is stored twice.
 /// </summary>
 public static class DvdAuthoring
 {

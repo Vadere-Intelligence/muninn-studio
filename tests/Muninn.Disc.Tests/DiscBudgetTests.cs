@@ -20,12 +20,12 @@ public class DiscBudgetTests
     }
 
     [Fact]
-    public void Films_played_twice_by_play_all_count_twice_on_menu_discs_only()
+    public void Several_films_have_the_budget_of_one_as_long_as_all_of_them()
     {
         var films = new[] { new BudgetFilm(1800), new BudgetFilm(1800) };
         var bd = DiscBudget.BudgetKbps(DiscFormat.Bd, DiscSizing.BluRayMedia[1], films);
         var single = DiscBudget.BudgetKbps(DiscFormat.Bd, DiscSizing.BluRayMedia[1], new[] { new BudgetFilm(3600) });
-        Assert.True(bd < single * 0.8, $"{bd} vs {single}");
+        Assert.Equal(single, bd, 3);
         var dvd = DiscBudget.BudgetKbps(DiscFormat.Dvd, DiscSizing.DvdMedia[0], films);
         var dvdSingle = DiscBudget.BudgetKbps(DiscFormat.Dvd, DiscSizing.DvdMedia[0], new[] { new BudgetFilm(3600) });
         Assert.Equal(dvdSingle, dvd, 3);

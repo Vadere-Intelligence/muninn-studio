@@ -18,7 +18,6 @@
   "server.disc.needBd50Big": "Necesitarás un disco BD-50 (doble capa): no cabe en uno de 25 GB.",
   "server.disc.needDvd9": "Necesitarás un DVD de doble capa (DVD-9): no cabe en uno normal de 4,7 GB.",
   "server.disc.noFit": "No cabe en un {media}. Quita alguna película.",
-  "server.disc.playAllSize": "Con varias películas, el disco incluye «Reproducir todo», que repite las primeras: ocupa más de lo que suman.",
   "server.disc.toolsMissing": "Faltan las herramientas para crear discos: {detail}",
   "server.erase.highModelMissing": "Falta el modelo de calidad alta en este equipo. Descárgalo en Preferencias de Muninn, en Extras.",
   "server.erase.modelMissing": "Falta el modelo para borrar objetos en este equipo.",

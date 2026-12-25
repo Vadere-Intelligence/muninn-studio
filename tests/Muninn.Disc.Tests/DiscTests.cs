@@ -92,7 +92,7 @@ public class MenuAndProjectTests
         var menus = Menus(disc);
         var labels = menus.Main.Buttons.Select(b => b.Label).ToList();
         Assert.Equal(new[] { "Reproducir todo", "Viaje", "Boda", "Capítulos", "Audio" }, labels);
-        Assert.Equal("film1_all", menus.Main.Buttons[0].Target);
+        Assert.Equal(ObdaProject.PlayAllId, menus.Main.Buttons[0].Target);
         Assert.Equal("film1", menus.Main.Buttons[1].Target);
         Assert.Equal("film2", menus.Main.Buttons[2].Target);
         Assert.Equal(MenuLayout.ChapterPageId(0), menus.Main.Buttons[3].Target);
@@ -145,7 +145,7 @@ public class MenuAndProjectTests
     }
 
     [Fact]
-    public void ObdaProjectUsesDuplicatedPlayAllChainAndSnakeCaseFields()
+    public void ObdaProjectHasOnePlayAllTitleWithoutAVideoAndSnakeCaseFields()
     {
         var disc = new DiscSpec("Viajes de prueba", new[] { Film("film1", "Viaje", 2), Film("film2", "Boda", 2), Film("film3", "Fin", 1) });
         var menus = Menus(disc);
@@ -162,10 +162,11 @@ public class MenuAndProjectTests
         Assert.Equal("menu_main", root.GetProperty("start_target").GetString());
 
         var films = root.GetProperty("films").EnumerateArray().ToDictionary(f => f.GetProperty("id").GetString()!);
-        Assert.Equal(new[] { "film1", "film2", "film3", "film1_all", "film2_all" }, films.Keys.ToArray());
-        Assert.Equal("film2_all", films["film1_all"].GetProperty("end_target").GetString());
-        Assert.Equal("film3", films["film2_all"].GetProperty("end_target").GetString());
-        Assert.False(films["film3"].TryGetProperty("end_target", out _));
+        // each film once; «play_all» is the last one and has no video of its own: bluray/openbdauth/play_all.py looks for exactly this
+        Assert.Equal(new[] { "film1", "film2", "film3", "play_all" }, root.GetProperty("films").EnumerateArray().Select(f => f.GetProperty("id").GetString()));
+        Assert.False(films["play_all"].TryGetProperty("video_base", out _));
+        Assert.All(films.Where(f => f.Key != "play_all"), f => Assert.False(string.IsNullOrEmpty(f.Value.GetProperty("video_base").GetString())));
+        Assert.Single(films.Values, f => f.GetProperty("is_main").GetBoolean());
         Assert.Equal(2, films["film1"].GetProperty("audio_tracks").GetArrayLength());
         Assert.Equal("film1_c2", films["film1"].GetProperty("chapters")[1].GetProperty("id").GetString());
         Assert.Equal("00:00:20.000", films["film1"].GetProperty("chapters")[1].GetProperty("time").GetString());
@@ -176,7 +177,7 @@ public class MenuAndProjectTests
         Assert.Equal("triangle_right", menu.GetProperty("button_style").GetProperty("shape").GetString());
         var playAll = menu.GetProperty("buttons")[0];
         Assert.Equal("nav", playAll.GetProperty("kind").GetString());
-        Assert.Equal("film1_all", playAll.GetProperty("target").GetString());
+        Assert.Equal("play_all", playAll.GetProperty("target").GetString());
         var chapterMenu = root.GetProperty("menus").EnumerateArray().First(m => m.GetProperty("id").GetString() == "menu_chapters_1");
         var chapterButton = chapterMenu.GetProperty("buttons").EnumerateArray().First(b => b.GetProperty("kind").GetString() == "chapter");
         Assert.Equal("film1", chapterButton.GetProperty("film_id").GetString());
@@ -389,12 +390,30 @@ public class DiscSizingTests
     }
 
     [Fact]
-    public void StreamsOfAllButTheLastFilmCountTwiceBecauseOfPlayAll()
+    public void EveryFilmIsOnTheDiscOnce()
     {
         Assert.Equal(100, DiscSizing.EstimateDiscBytes(new long[] { 100 }, DiscFormat.Bd));
-        Assert.Equal(100 + 200 + 100, DiscSizing.EstimateDiscBytes(new long[] { 100, 200 }, DiscFormat.Bd));
-        Assert.Equal((long)((100 + 200 + 100) * 1.06), DiscSizing.EstimateDiscBytes(new long[] { 100, 200 }, DiscFormat.Uhd));
+        Assert.Equal(100 + 200, DiscSizing.EstimateDiscBytes(new long[] { 100, 200 }, DiscFormat.Bd));
+        Assert.Equal((long)((100 + 200) * 1.06), DiscSizing.EstimateDiscBytes(new long[] { 100, 200 }, DiscFormat.Uhd));
         Assert.Equal(0, DiscSizing.EstimateDiscBytes(Array.Empty<long>(), DiscFormat.Uhd));
+    }
+
+    [Fact]
+    public void TheChainsOfTheMenuAreChecked()
+    {
+        string[] one = ["btn1: pl1[00000] > menu"];
+        // the button of «play all» may be first or last, as the template puts it
+        string[] three = ["btn1: pl4[00000 00003 00004] > menu", "btn2: pl1[00000] > menu", "btn3: pl2[00003] > menu", "btn4: pl3[00004] > menu"];
+        Assert.Empty(DiscBuilder.ChainProblems(one, 1));
+        Assert.Empty(DiscBuilder.ChainProblems(three, 3));
+        Assert.Empty(DiscBuilder.ChainProblems([.. three[1..], three[0]], 3));
+        // films of different formats: one playlist after the other
+        Assert.Empty(DiscBuilder.ChainProblems(["btn1: pl3[00000] > pl2[00003] > menu", "btn2: pl1[00000] > menu", "btn3: pl2[00003] > menu"], 2));
+
+        Assert.Single(DiscBuilder.ChainProblems(["btn1: pl4[00000 00004 00003] > menu", .. three[1..]], 3)); // another order
+        Assert.Single(DiscBuilder.ChainProblems(["btn1: pl4[00000 00003] > menu", .. three[1..]], 3)); // one is missing
+        Assert.Single(DiscBuilder.ChainProblems(["btn1: pl1[00000] > state3"], 1)); // it does not come back
+        Assert.NotEmpty(DiscBuilder.ChainProblems(three[1..], 3)); // no «play all»
     }
 
     [Fact]
