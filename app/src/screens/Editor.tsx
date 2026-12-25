@@ -2255,16 +2255,16 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 ) : null}
                 {emptyFilm ? (
                   <div data-testid="editor-empty" className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 rounded-2xl bg-black/80 p-6 text-center text-white">
-                    <p className="font-display text-2xl font-semibold">{t('editor.empty.title')}</p>
+                    <p className="font-display text-2xl font-semibold">{t(session.document.films.length > 1 ? 'sections.emptyTitle' : 'editor.empty.title')}</p>
                     <p className="max-w-md text-sm text-white/75">{t('editor.empty.hint')}</p>
                     <div className="flex flex-wrap justify-center gap-2">
                       <Button variant="primary" data-testid="editor-empty-photos" onClick={() => void pickAndAdd()}>
                         <ImagePlus /> {t('editor.empty.addPhotos')}
                       </Button>
-                      <Button variant="outline" data-testid="editor-empty-folder" onClick={() => void pickFolderAndAdd()}>
+                      <Button variant="outline" className="border-white/40 text-white hover:bg-white/15" data-testid="editor-empty-folder" onClick={() => void pickFolderAndAdd()}>
                         <FolderOpen /> {t('editor.empty.addFolder')}
                       </Button>
-                      <Button variant="outline" data-testid="editor-empty-music" onClick={() => void addSongs()}>
+                      <Button variant="outline" className="border-white/40 text-white hover:bg-white/15" data-testid="editor-empty-music" onClick={() => void addSongs()}>
                         <Music /> {t('editor.empty.addMusic')}
                       </Button>
                     </div>

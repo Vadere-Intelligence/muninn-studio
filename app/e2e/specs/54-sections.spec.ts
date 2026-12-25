@@ -207,6 +207,8 @@ test.describe('sections of a film', () => {
     await m.waitEditor();
     await m.settle();
     expect(films(m).map((f) => f.tracks.visual.length)).toEqual([...before.map((f) => f.tracks.visual.length), 0]);
+    await expect(page.getByTestId('editor-empty')).toContainText('Esta sección está vacía');
+    await page.waitForTimeout(400);
     await m.shot('empty-section', info);
     await page.getByRole('button', { name: /^Opciones de la sección/ }).click();
     await page.getByRole('menuitem', { name: 'Quitar la sección' }).click();

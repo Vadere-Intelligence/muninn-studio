@@ -11,6 +11,7 @@
   "sections.moveAfter": "Mover después",
   "sections.remove": "Quitar la sección",
   "sections.removed": "«{name}» ya no está en la película",
+  "sections.emptyTitle": "Esta sección está vacía",
   "sections.opening": "Abriendo «{name}»…",
   "sections.openFailed": "No se pudo abrir la sección",
   "sections.defaultName": "Sección {number}",
