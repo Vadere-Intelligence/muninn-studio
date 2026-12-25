@@ -63,6 +63,13 @@ function sampleTree(root) {
   return { rssMb, serverMb, tools };
 }
 
+/** The engine that is running, one at a time: however this script ends, it does not stay behind. */
+let running = null;
+process.on('exit', () => running?.kill('SIGKILL'));
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => process.exit(1));
+}
+
 class Engine {
   constructor(dir, home) {
     const cache = join(home, 'cache');
@@ -75,6 +82,7 @@ class Engine {
       stdio: ['pipe', 'pipe', 'ignore'],
       env: { ...process.env, MUNINN_APP_CACHE: cache, XDG_CACHE_HOME: join(home, 'xdg') },
     });
+    running = this.child;
     let pending = [];
     this.child.stdout.on('data', (chunk) => {
       let from = 0;
@@ -122,6 +130,7 @@ class Engine {
     const gone = new Promise((r) => this.child.once('exit', r));
     this.child.stdin.end();
     await gone;
+    running = null;
   }
 }
 

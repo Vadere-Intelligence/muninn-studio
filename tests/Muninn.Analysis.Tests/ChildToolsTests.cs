@@ -140,6 +140,63 @@ public class ChildToolsTests : IDisposable
         Assert.Equal(bigAlone, big);
     }
 
+    [Theory]
+    [InlineData("libx265", "yuv420p10le", 0)]
+    [InlineData("libx264", "yuv420p", 90)]
+    [InlineData("libx265", "yuv420p10le", 90)]
+    public void Ten_bit_and_turned_videos_give_the_same_frames_too(string codec, string format, int turn)
+    {
+        var plain = Path.Combine(_dir, "plain.mp4");
+        var mp4 = Path.Combine(_dir, "turned.mp4");
+        if (!Run("-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=4", "-pix_fmt", format, "-c:v", codec, "-preset", "ultrafast", plain)
+            || !Run("-v", "error", "-y", "-display_rotation", turn.ToString(System.Globalization.CultureInfo.InvariantCulture), "-i", plain, "-c", "copy", mp4))
+        {
+            return;
+        }
+
+        List<byte[]> small = new(), big = new(), smallAlone = new(), bigAlone = new();
+        Ffmpeg.ReadFrames(mp4, 10, 96, 54, (_, b) => smallAlone.Add(b));
+        Ffmpeg.ReadFrames(mp4, 1, 134, 240, (_, b) => bigAlone.Add(b));
+        Ffmpeg.ReadTwoSeries(mp4, new Ffmpeg.FrameSeries(10, 96, 54, (_, b) => small.Add(b)), new Ffmpeg.FrameSeries(1, 134, 240, (_, b) => big.Add(b)), double.MaxValue);
+
+        Assert.True(small.Count >= 39);
+        Assert.Equal(smallAlone, small);
+        Assert.Equal(bigAlone, big);
+    }
+
+    [Fact]
+    public void Text_in_the_pipe_of_the_second_series_is_noticed_and_the_series_is_read_again()
+    {
+        if (OperatingSystem.IsWindows() || Video() is not { } mp4 || Muninn.Core.Platforms.ToolLocator.Find("ffmpeg") is not { } real)
+        {
+            return;
+        }
+
+        // an ffmpeg whose driver prints a line of its own, only when it gives two series
+        var chatty = Path.Combine(_dir, "chatty.sh");
+        File.WriteAllText(chatty, $"#!/bin/sh\ncase \"$*\" in *pipe:2*) echo 'driver: hello' >&2;; esac\nexec '{real}' \"$@\"\n");
+        File.SetUnixFileMode(chatty, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        List<byte[]> small = new(), big = new(), smallAlone = new(), bigAlone = new();
+        Ffmpeg.ReadFrames(mp4, 10, 96, 54, (_, b) => smallAlone.Add(b));
+        Ffmpeg.ReadFrames(mp4, 1, 240, 134, (_, b) => bigAlone.Add(b));
+        var restarts = 0;
+        var counts = Ffmpeg.ReadTwoSeries(
+            mp4,
+            new Ffmpeg.FrameSeries(10, 96, 54, (_, b) => small.Add(b)),
+            new Ffmpeg.FrameSeries(1, 240, 134, (_, b) => big.Add(b), () =>
+            {
+                restarts++;
+                big.Clear();
+            }),
+            program: chatty);
+
+        Assert.Equal(1, restarts);
+        Assert.Equal((smallAlone.Count, bigAlone.Count), counts);
+        Assert.Equal(smallAlone, small);
+        Assert.Equal(bigAlone, big);
+    }
+
     [Fact]
     public void A_consumer_that_fails_ends_the_reading_of_both_series()
     {

@@ -331,6 +331,10 @@ public sealed class VideoAnalyzer : IDisposable
                 ct.ThrowIfCancellationRequested();
                 Process();
             }
+        }, () =>
+        {
+            pending.Clear();
+            samples.Clear();
         });
         Ffmpeg.ReadTwoSeries(path, small, stills, (double)entry.Width * entry.Height * duration, ct);
         ct.ThrowIfCancellationRequested();

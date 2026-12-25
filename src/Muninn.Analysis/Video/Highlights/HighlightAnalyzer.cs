@@ -512,6 +512,10 @@ public sealed class HighlightAnalyzer
                     ct.ThrowIfCancellationRequested();
                     Process();
                 }
+            }, () =>
+            {
+                pending.Clear();
+                samples.Clear();
             });
             Ffmpeg.ReadTwoSeries(path, small, stills, (double)width * height * duration, ct);
             ct.ThrowIfCancellationRequested();

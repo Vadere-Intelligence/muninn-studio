@@ -36,7 +36,9 @@ Solo la descodificación, sin modelos (40 s de vídeo 4K, 120 s de 1080p), tiemp
 | 1080p H.264 | 8,3 s, 70 s | 6,7 s, 34 s | 5,3 s, 6 s |
 
 **El resultado no cambia.** Los proyectos de 100 fotos y de la película automática salen idénticos byte a byte; las medidas de los vídeos y los fotogramas que
-las alimentan, también, en el procesador y en la tarjeta.
+las alimentan, también, en el procesador y en la tarjeta. Con clips cortos se ha comprobado además, byte a byte, HEVC de 10 bits (normal y HDR), vídeo girado
+por metadatos (también HEVC de 10 bits HDR), rango completo, entrelazado y tamaños que no son múltiplo de 16. El 4:2:2 de 10 bits no lo hace esta tarjeta: lo
+descodifica el procesador, con los mismos fotogramas.
 
 ## Causas y cambios
 
@@ -47,7 +49,8 @@ las alimentan, también, en el procesador y en la tarjeta.
   núcleos, sin bloquear. Cerrar el cajón lo para; al volver sigue donde estaba.
 - **Cada vídeo se descodificaba dos veces**, una para el movimiento y otra para las muestras (`VideoAnalyzer`, `HighlightAnalyzer`). Ahora un solo ffmpeg da las dos
   series (`Ffmpeg.ReadTwoSeries`). Los vídeos largos se descodifican en la tarjeta NVIDIA, de uno en uno; si no hay, o si falla a medias, sigue el procesador.
-  `MUNINN_HW_DECODE=0` lo desactiva.
+  `MUNINN_HW_DECODE=0` lo desactiva. La segunda serie sale por stderr: si una biblioteca escribe ahí por su cuenta, sobra un trozo de fotograma al final, y entonces
+  esa serie se tira y se lee otra vez sola, como antes.
 - **El sonido entero de un vídeo se guardaba en memoria.** Ahora se mide según llega.
 - **Los vídeos se leían enteros para identificarlos** (`AnalysisCache.HashFile`), y en el desenfoque de caras y el reencuadre, en cada llamada. Por encima de 64 MB
   basta con el tamaño y dieciséis muestras de 1 MB (`AnalysisCache.HashVideo`).
