@@ -21,6 +21,9 @@ import { sizeRangeText, useSizeRanges } from '@/lib/exportSize';
 import { DEFAULT_CUSTOM, FORMATS, KEEPS_VIDEO, PROFILES, extensionOf, formatHint, profileHint, profileTitle, isVertical, settingsFor, suffixFor, type CustomChoice, type FormatId, type FpsChoice, type ProfileId, type QualityChoice, type SizeChoice } from '@/lib/exportProfiles';
 import { BurnPanel } from '@/components/BurnPanel';
 import { CoversDialog } from '@/components/covers/CoversDialog';
+import { ExportScopePicker, scopedProject, type ExportScope } from '@/components/ExportScope';
+import { sectionLengths } from '@/lib/sectionInfo';
+import { filledViews } from '@/lib/sections';
 import { ExportFinished } from '@/components/ExportFinished';
 import { PanelShell, renderAt, renderFraction, renderLines, RenderPeek, roughSize, RunningPanel, StepIndicator, type DialogHeader } from '@/components/ExportShell';
 import { ExtrasPanel, filmSeconds, YOUTUBE_UPLOAD_URL, type ExtraView } from '@/components/ExtrasPanel';
@@ -134,11 +137,13 @@ function ProfileText({ id, size, time, sizing }: { id: ProfileId; size: string |
   );
 }
 
-function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDisc, onUseCanvas }: { project: Project; /** The choices this destination offers; the first one is chosen. */ profiles: ProfileId[]; onBack: () => void; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; /** «Hacer un disco» on the finished screen. */ onDisc: () => void; onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
+function Mp4Panel({ whole, section, profiles, onBack, onClose, setBusy, setHeader, onDisc, onUseCanvas }: { /** The film with all its sections. */ whole: Project; /** The one on screen. */ section: Project; /** The choices this destination offers; the first one is chosen. */ profiles: ProfileId[]; onBack: () => void; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; /** «Hacer un disco» on the finished screen. */ onDisc: () => void; onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
   const { t } = useT();
   const [profile, setProfile] = useState<ProfileId>(profiles[0] ?? 'hq');
   const [custom, setCustom] = useState<CustomChoice>(DEFAULT_CUSTOM);
   const settings = settingsFor(profile, custom);
+  const [scope, setScope] = useState<ExportScope>('all');
+  const project = scopedProject(whole, section, scope);
   // The film is cut for the shape of the export: a vertical export of a wide film follows the people, the centre, or keeps the bars.
   const [reframe, setReframe] = useState<ReframeMode>(project.reframe ?? 'smart');
   const shapeChanges = isVertical(settings.resolution) !== project.output.height > project.output.width;
@@ -204,13 +209,35 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heavy, settings.resolution, settings.codec, settings.hdr, settings.format]);
 
-  const renderParams = (out: string, hw: 'auto' | null): Record<string, unknown> => ({ project, out, resolution: settings.resolution, hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true, reframe: shapeChanges ? reframe : undefined, smoothFps: settings.smoothFps === true && canSmooth });
+  const renderParams = (out: string, hw: 'auto' | null, film = project): Record<string, unknown> => ({ project: film, out, resolution: settings.resolution, hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true, reframe: shapeChanges ? reframe : undefined, smoothFps: settings.smoothFps === true && canSmooth });
   const fileBase = (): string => (project.name || t('export.defaultFilmName')) + suffixFor(profile);
+
+  /** «Un vídeo por sección»: one job each, in the folder the person picks. A video that is already there is never written over. */
+  const enqueueEach = async (): Promise<void> => {
+    const views = filledViews(whole);
+    // numbered, so they sort in the order of the film
+    const outs = await window.muninn.pickOutputFiles(views.map((v, i) => `${whole.name || t('export.defaultFilmName')} - ${i + 1} ${v.name}${suffixFor(profile)}`), extensionOf(settings.format));
+    if (!outs) {
+      return;
+    }
+    const info = await window.muninn.appInfo();
+    views.forEach((film, i) => {
+      const out = outs[i]!;
+      jobs.enqueue({ kind: 'film', title: `${film.name} · ${profileTitle(profile)}`, detail: baseName(out), method: 'render.start', params: renderParams(out, info.hw, film), allow: [out], input: filmInput(film, settings, filmSeconds(film), info.hw !== null) });
+    });
+    toast.success(t('sections.export.queued', { count: views.length }));
+    jobs.setPanelOpen(true);
+    onClose();
+  };
 
   /** Puts the export in the queue with the settings as they are now; the film can be edited meanwhile. */
   const enqueue = async (): Promise<void> => {
     if (limits && !limits.ok) {
       toast.error(t('export.mp4.cannotExport'), { description: limits.problems.join(' ') });
+      return;
+    }
+    if (scope === 'each') {
+      await enqueueEach();
       return;
     }
     const out = await window.muninn.pickExportPath(fileBase(), extensionOf(settings.format));
@@ -227,6 +254,10 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
   const start = async (): Promise<void> => {
     if (limits && !limits.ok) {
       toast.error(t('export.mp4.cannotExport'), { description: limits.problems.join(' ') });
+      return;
+    }
+    if (scope === 'each') {
+      await enqueueEach();
       return;
     }
     if (jobs.running) {
@@ -297,6 +328,7 @@ function Mp4Panel({ project, profiles, onBack, onClose, setBusy, setHeader, onDi
       }
     >
     <div className="space-y-5">
+      <ExportScopePicker whole={whole} section={section} value={scope} onChange={setScope} each />
       {profiles.length > 1 ? (
         // One Tab stop; the arrows move and choose, as in any group of radio buttons.
         <RadioGroup.Root value={profile} onValueChange={(v) => setProfile(v as ProfileId)} aria-label={t('export.mp4.purposeLabel')} className="space-y-1.5">
@@ -433,6 +465,14 @@ interface DiscEntry {
   seconds: number;
   /** The film being edited travels as a project object; the others as files. */
   path?: string;
+  /** One section of the film being edited, as a project of its own. */
+  section?: Project;
+}
+
+/** What the film being edited puts on the disc: itself, or each of its sections (they are in the menu one by one). */
+function ownEntries(project: Project): DiscEntry[] {
+  const views = project.films.length > 1 ? filledViews(project) : [];
+  return views.length > 1 ? views.map((section, i) => ({ key: `section:${project.films.find((f) => f.id === section.films[0]!.id)?.id ?? i}`, name: section.name, seconds: filmSeconds(section), section })) : [{ key: 'current', name: project.name, seconds: 0 }];
 }
 
 /** Song file -> the title the film's own lane shows (never the file name). */
@@ -464,7 +504,8 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
   const [title, setTitle] = useState(project.name || t('export.defaultFilmName'));
   // An empty title falls back to the film's name, in the menu and in the file name alike.
   const discTitle = title.trim() || project.name || t('export.defaultFilmName');
-  const [entries, setEntries] = useState<DiscEntry[]>([{ key: 'current', name: project.name, seconds: 0 }]);
+  const [entries, setEntries] = useState<DiscEntry[]>(() => ownEntries(project));
+  const sections = entries.filter((e) => e.section).length;
   // A Blu-ray menu moves and plays the film's first song, as the film itself would.
   const [menu, setMenu] = useState<MenuCustomization>({ ...DEFAULT_MENU, animated: kind === 'bluray', musicFile: kind === 'bluray' ? (songsOf(project)[0] ?? null) : null });
   const themes = useThemes();
@@ -518,7 +559,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
   useEffect(() => {
     void window.muninn.appInfo().then((info) => setHardware(info.hw !== null));
   }, []);
-  const filmsParam = React.useMemo(() => entries.map((e) => (e.path ? { path: e.path } : { project })), [project, entries]);
+  const filmsParam = React.useMemo(() => entries.map((e) => (e.path ? { path: e.path } : { project: e.section ?? project })), [project, entries]);
   const discSeconds = estimate ? estimate.films.reduce((n, f) => n + f.seconds, 0) : 0;
   const discTime = discSeconds > 0 ? timeText(jobs.estimate(discInput(project, format, discSeconds, hardware))) : null;
   const filmNames = entries.map((e) => (e.key === 'current' ? project.name : e.name));
@@ -545,7 +586,9 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
     }
     try {
       const r = await runWorking({ title: t('export.disc.openingOther'), detail: baseName(path) }, () => rpc<ProjectReply>('project.open', { path }).promise);
-      setEntries((prev) => [...prev, { key: path, path, name: r.project.name, seconds: r.plan.duration }]);
+      // a film with sections goes on the disc with all of them
+      const lengths = r.project.films.length > 1 ? await sectionLengths(r.project).catch(() => null) : null;
+      setEntries((prev) => [...prev, { key: path, path, name: r.project.name, seconds: lengths ? [...lengths.values()].reduce((sum, x) => sum + x, 0) : r.plan.duration }]);
     } catch (e) {
       toast.error(t('export.disc.openFailed'), { description: friendlyError(e) });
     }
@@ -736,7 +779,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
           <ul className="space-y-1.5">
             {entries.map((o, i) => (
               <li key={o.key} className="flex h-10 items-center gap-2 rounded-lg bg-raised px-3 text-sm">
-                <Disc3 className={cn('size-4', o.key === 'current' ? 'text-accent-text' : 'text-muted-foreground')} />
+                <Disc3 className={cn('size-4', o.key === 'current' || o.section ? 'text-accent-text' : 'text-muted-foreground')} />
                 <span className="min-w-0 flex-1 truncate">{filmNames[i]}</span>
                 {o.key === 'current' ? <span className="text-xs text-muted-foreground">{t('export.disc.thisFilm')}</span> : <span className="text-xs text-muted-foreground tabular">{clock(o.seconds)}</span>}
                 {entries.length > 1 ? (
@@ -749,7 +792,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
                     </button>
                   </>
                 ) : null}
-                {o.key !== 'current' ? (
+                {o.key !== 'current' && entries.length > 1 ? (
                   <button type="button" aria-label={t('export.queue.removeJob', { title: o.name })} onClick={() => setEntries((prev) => prev.filter((x) => x.key !== o.key))} className="grid size-8 place-items-center rounded text-muted-foreground hover:text-destructive">
                     <X className="size-3.5" />
                   </button>
@@ -757,6 +800,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
               </li>
             ))}
           </ul>
+          {sections > 1 ? <p className="text-xs text-muted-foreground">{t('sections.disc.hint')}</p> : null}
           <Button variant="ghost" onClick={() => void addOther()}>
             <Plus /> {t('export.disc.addOther')}
           </Button>
@@ -909,7 +953,7 @@ function QueueScreen({ onBack }: { onBack: () => void }): React.JSX.Element {
   );
 }
 
-export function ExportDialog({ open, onOpenChange, project, projectPath, playhead, onUseCanvas }: { open: boolean; onOpenChange: (open: boolean) => void; project: Project; /** The project file, to find the saved cover design beside it. */ projectPath?: string | null; playhead?: number; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
+export function ExportDialog({ open, onOpenChange, project, whole, projectPath, playhead, onUseCanvas }: { open: boolean; onOpenChange: (open: boolean) => void; /** The section on screen (the film itself when it has only one). */ project: Project; /** The film with all its sections. */ whole: Project; /** The project file, to find the saved cover design beside it. */ projectPath?: string | null; playhead?: number; /** Puts the film in another shape in the editor (so the preview shows it). */ onUseCanvas?: (aspect: string, reframe: ReframeMode) => Promise<void> }): React.JSX.Element {
   const { t } = useT();
   const [dest, setDest] = useState<Dest>('home');
   const [coversOpen, setCoversOpen] = useState(false);
@@ -963,17 +1007,17 @@ export function ExportDialog({ open, onOpenChange, project, projectPath, playhea
     }
     switch (dest) {
       case 'computer':
-        return <Mp4Panel key="computer" project={project} profiles={['hq', 'small']} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} onDisc={() => go('tv')} onUseCanvas={onUseCanvas} />;
+        return <Mp4Panel key="computer" whole={whole} section={project} profiles={['hq', 'small']} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} onDisc={() => go('tv')} onUseCanvas={onUseCanvas} />;
       case 'vertical':
-        return <Mp4Panel key="vertical" project={project} profiles={['mobile']} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} onDisc={() => go('tv')} onUseCanvas={onUseCanvas} />;
+        return <Mp4Panel key="vertical" whole={whole} section={project} profiles={['mobile']} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} onDisc={() => go('tv')} onUseCanvas={onUseCanvas} />;
       case 'youtube':
-        return <Mp4Panel key="youtube" project={project} profiles={['youtube']} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} onDisc={() => go('tv')} onUseCanvas={onUseCanvas} />;
+        return <Mp4Panel key="youtube" whole={whole} section={project} profiles={['youtube']} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} onDisc={() => go('tv')} onUseCanvas={onUseCanvas} />;
       case 'custom':
-        return <Mp4Panel key="custom" project={project} profiles={['custom']} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} onDisc={() => go('tv')} onUseCanvas={onUseCanvas} />;
+        return <Mp4Panel key="custom" whole={whole} section={project} profiles={['custom']} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} onDisc={() => go('tv')} onUseCanvas={onUseCanvas} />;
       case 'bluray':
-        return <DiscPanel key="bd" kind="bluray" project={project} projectPath={projectPath} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} />;
+        return <DiscPanel key="bd" kind="bluray" project={whole} projectPath={projectPath} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} />;
       case 'dvd':
-        return <DiscPanel key="dvd" kind="dvd" project={project} projectPath={projectPath} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} />;
+        return <DiscPanel key="dvd" kind="dvd" project={whole} projectPath={projectPath} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} />;
       case 'photobook':
         return <PhotobookPanel key="photobook" project={project} projectPath={projectPath} onBack={back} onClose={close} setBusy={setBusy} setHeader={setHeader} guardRef={guard} />;
       case 'covers':
@@ -981,7 +1025,7 @@ export function ExportDialog({ open, onOpenChange, project, projectPath, playhea
       case 'queue':
         return <QueueScreen key="queue" onBack={back} />;
       default:
-        return <ExtrasPanel key={dest} view={dest} project={project} onBack={back} onHome={() => go('home')} onClose={close} setBusy={setBusy} setHeader={setHeader} playhead={playhead} />;
+        return <ExtrasPanel key={dest} view={dest} project={project} whole={whole} onBack={back} onHome={() => go('home')} onClose={close} setBusy={setBusy} setHeader={setHeader} playhead={playhead} />;
     }
   };
   return (
@@ -1002,7 +1046,7 @@ export function ExportDialog({ open, onOpenChange, project, projectPath, playhea
       >
         {header?.step && header.step > 1 ? <StepIndicator step={header.step} noMenu={header.noMenu} /> : null}
         {panel()}
-        <CoversDialog open={coversOpen} onOpenChange={setCoversOpen} project={project} projectPath={projectPath ?? null} />
+        <CoversDialog open={coversOpen} onOpenChange={setCoversOpen} project={whole} projectPath={projectPath ?? null} />
       </DialogContent>
     </Dialog>
   );

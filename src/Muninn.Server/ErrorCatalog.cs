@@ -26,6 +26,7 @@ public static partial class ErrorCatalog
     public const string DiskFull = "disk-full";
     public const string NameTooLong = "name-too-long";
     public const string ProjectInvalid = "project-invalid";
+    public const string ProjectNewer = "project-newer";
     public const string ProjectMissing = "project-missing";
     public const string ProjectLocked = "project-locked";
     public const string RenderBusy = "render-busy";
@@ -44,7 +45,7 @@ public static partial class ErrorCatalog
     private static readonly string[] Codes =
     {
         Cancelled, UnreadableFile, MissingFile, MissingFiles, MissingFolder, MissingSong, UnreadableSong, NoMedia, NoUsableMedia, NoSongs, CannotWrite, DiskFull, NameTooLong,
-        ProjectInvalid, ProjectMissing, ProjectLocked, RenderBusy, DiscBusy, DiscTooBig, DiscBurningUnavailable, ProcessingFailed, OutOfMemory, OutputInUse, OutputKept, ModelMissing, InvalidParams, Failed, Internal,
+        ProjectInvalid, ProjectNewer, ProjectMissing, ProjectLocked, RenderBusy, DiscBusy, DiscTooBig, DiscBurningUnavailable, ProcessingFailed, OutOfMemory, OutputInUse, OutputKept, ModelMissing, InvalidParams, Failed, Internal,
     };
 
     /// <summary>Every code with its message template in the current language (for the docs and the tests).</summary>
@@ -69,6 +70,12 @@ public static partial class ErrorCatalog
     public static RpcException Error(string code, string? file = null, string? detail = null, IReadOnlyList<string>? files = null, int rpcCode = -32000)
     {
         return new RpcException(rpcCode, Message(code, file), new ErrorData(code, detail, file, files));
+    }
+
+    /// <summary>What to say of a project file that cannot be read: it is damaged, or it is fine and made by a newer Muninn.</summary>
+    public static string ProjectCode(Exception ex)
+    {
+        return Muninn.Core.Model.ProjectStore.IsNewerVersion(ex) ? ProjectNewer : ProjectInvalid;
     }
 
     /// <summary>What an unexpected exception means for a person: the catalogue error, with the technical text as the detail.</summary>

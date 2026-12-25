@@ -57,6 +57,8 @@ public sealed record SaveParams(string Path, Project Project, System.Text.Json.J
 /// <param name="Folder">Where a copy would go, to say how much room it has (optional).</param>
 public sealed record MediaSizeParams(Project Project, string? Folder = null);
 
+public sealed record SectionsParams(Project Project);
+
 public sealed record RetimeParams(Project Project, Timing? Timing = null, double? TargetDuration = null, bool UseAi = true, bool IncludePlan = true, bool FitNow = false);
 
 public sealed record PreviewParams(Project Project, int Width = 960, bool DeferAudio = false);
@@ -168,6 +170,7 @@ public sealed partial class AppMethods
         rpc.Register("project.open", OpenProject);
         rpc.Register("project.save", SaveProject);
         rpc.Register("project.mediaSize", MediaSize);
+        rpc.Register("project.sections", SectionLengths);
         rpc.Register("project.retime", Retime);
         rpc.Register("preview.prepare", PreparePreview);
         rpc.Register("preview.detail", PrepareDetail);
@@ -234,9 +237,27 @@ public sealed partial class AppMethods
         }
 
         var fps = p.Fps is { } wanted and >= 10 and <= 120 ? wanted : target.Fps.Value;
-        var seconds = PreviewBuilder.SourcePlan(FirstFilm(p.Project), target).Duration;
+        var seconds = Seconds(p.Project, target);
         var size = ExportSizeEstimator.Estimate(seconds, target.Width, target.Height, fps, format.Id, p.Codec, p.Crf);
         return Task.FromResult<object?>(new { bytes = size.Bytes, low = size.Low, high = size.High, seconds });
+    }
+
+    /// <summary>How long the export of a project is: that of its film, or of all its sections one after the other.</summary>
+    private static double Seconds(Project project, OutputSettings output)
+    {
+        return project.Films.Count <= 1
+            ? PreviewBuilder.SourcePlan(FirstFilm(project), output).Duration
+            : ProjectSections.WithScenes(project).Sum(p => PreviewBuilder.SourcePlan(p.Films[0], output).Duration);
+    }
+
+    /// <summary><c>project.sections</c>: how long each section of the project is, in its order (0 for one that has no scenes yet).</summary>
+    private Task<object?> SectionLengths(RpcContext ctx)
+    {
+        var project = ctx.Get<SectionsParams>().Project;
+        var sections = project.Films
+            .Select(f => new { id = f.Id, seconds = f.Tracks.Visual.Count == 0 ? 0 : PreviewBuilder.SourcePlan(f, project.Output).Duration })
+            .ToList();
+        return Task.FromResult<object?>(new { sections });
     }
 
     private static Film FirstFilm(Project project)
@@ -350,7 +371,7 @@ public sealed partial class AppMethods
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException)
         {
-            throw ErrorCatalog.Error(ErrorCatalog.ProjectInvalid, p.Path, ex.Message);
+            throw ErrorCatalog.Error(ErrorCatalog.ProjectCode(ex), p.Path, ex.Message);
         }
 
         var project = loaded.Project;
@@ -888,20 +909,23 @@ public sealed partial class AppMethods
 
             target = target with { SmoothFrames = p.SmoothFps };
 
-            var project = p.Project;
-            if (OutputReframer.NeedsReframe(project.Output, target))
+            if (OutputReframer.NeedsReframe(p.Project.Output, target))
             {
-                // Another picture shape (vertical for the phone): photos get a new fit and a Ken Burns that aims at their faces in the new frame.
                 ctx.Notify("log", new { requestId = ctx.Id, line = $"reframing for {target.Width}x{target.Height}" });
-                project = await FaceBlurWorkflow.ReframeAsync(project, target, p.Reframe, _aiCache, _cacheDir, cts.Token, line => ctx.Notify("log", new { requestId = ctx.Id, line })).ConfigureAwait(false);
-            }
-            else
-            {
-                project = project with { Output = target };
             }
 
-            // Scenes that hide faces and were trimmed longer than what was searched are searched again (cached stretches cost nothing).
-            project = await FaceBlurWorkflow.EnsureAsync(project, _cacheDir, cts.Token).ConfigureAwait(false);
+            async Task<Project> Prepare(Project section)
+            {
+                // Another picture shape (vertical for the phone): photos get a new fit and a Ken Burns that aims at their faces in the new frame.
+                var shaped = OutputReframer.NeedsReframe(section.Output, target)
+                    ? await FaceBlurWorkflow.ReframeAsync(section, target, p.Reframe, _aiCache, _cacheDir, cts.Token, line => ctx.Notify("log", new { requestId = ctx.Id, line })).ConfigureAwait(false)
+                    : section with { Output = target };
+
+                // Scenes that hide faces and were trimmed longer than what was searched are searched again (cached stretches cost nothing).
+                return await FaceBlurWorkflow.EnsureAsync(shaped, _cacheDir, cts.Token).ConfigureAwait(false);
+            }
+
+            var project = await ProjectSections.ChangeEachAsync(p.Project, Prepare).ConfigureAwait(false);
 
             // 8K and HDR10: HEVC only, and the machine must have the memory and the encoder for them (checked now, not half an hour in)
             var hardware = p.Hw is null ? null : HardwareEncoders.Resolve(p.Hw, p.Codec);
@@ -924,8 +948,12 @@ public sealed partial class AppMethods
 
             // Intermediate files go to the app cache and are removed afterwards: the person's folder only ever gets the film.
             workDir = Path.Combine(_cacheDir, "render-work", Guid.NewGuid().ToString("N"));
-            var options = new RenderOptions { OutputPath = p.Out, WorkDir = workDir, ChaptersBesideVideo = false, CacheDir = _cacheDir, Hardware = check.Hardware is null && hardware is not null ? "none" : p.Hw, Crf = p.Crf, Codec = p.Codec, Share = share, Hdr = p.Hdr, Format = format.Id, Loudness = loudness, FilmId = FirstFilm(project).Id };
-            void Log(string line)
+            var options = new RenderOptions { OutputPath = p.Out, WorkDir = workDir, ChaptersBesideVideo = false, CacheDir = _cacheDir, Hardware = check.Hardware is null && hardware is not null ? "none" : p.Hw, Crf = p.Crf, Codec = p.Codec, Share = share, Hdr = p.Hdr, Format = format.Id, Loudness = loudness };
+
+            // a project with several sections is one video with all of them; the frames are counted for the whole
+            var sections = ProjectSections.WithScenes(project);
+            var frames = sections.Select(s => PreviewBuilder.SourcePlan(s.Films[0], s.Output).TotalFrames).ToList();
+            void Log(string line, int section = 0)
             {
                 var n = NormalisedLine.Match(line);
                 if (n.Success)
@@ -937,16 +965,17 @@ public sealed partial class AppMethods
                 var f = FrameLine.Match(line);
                 if (f.Success)
                 {
-                    ctx.Notify("progress", new { requestId = ctx.Id, task = "render", stage = "rendering", done = int.Parse(f.Groups[1].Value, CultureInfo.InvariantCulture), total = int.Parse(f.Groups[2].Value, CultureInfo.InvariantCulture), fps = double.Parse(f.Groups[3].Value, CultureInfo.InvariantCulture) });
+                    ctx.Notify("progress", new { requestId = ctx.Id, task = "render", stage = "rendering", done = frames.Take(section).Sum() + int.Parse(f.Groups[1].Value, CultureInfo.InvariantCulture), total = sections.Count > 1 ? frames.Sum() : int.Parse(f.Groups[2].Value, CultureInfo.InvariantCulture), fps = double.Parse(f.Groups[3].Value, CultureInfo.InvariantCulture) });
                     return;
                 }
 
                 ctx.Notify("log", new { requestId = ctx.Id, line });
             }
 
-            ctx.Notify("progress", new { requestId = ctx.Id, task = "render", stage = "preparing", done = 0, total = project.Films[0].Tracks.Visual.Count });
-            var results = await RenderPipeline.RenderAsync(project, options, Log, cts.Token).ConfigureAwait(false);
-            var r = results[0];
+            ctx.Notify("progress", new { requestId = ctx.Id, task = "render", stage = "preparing", done = 0, total = sections[0].Films[0].Tracks.Visual.Count });
+            var r = sections.Count > 1
+                ? await RenderPipeline.RenderJoinedAsync(sections, project.Name, options, i => line => Log(line, i), cts.Token).ConfigureAwait(false)
+                : (await RenderPipeline.RenderAsync(sections[0], options, line => Log(line), cts.Token).ConfigureAwait(false))[0];
             ctx.Notify("progress", new { requestId = ctx.Id, task = "render", stage = "done", done = 1, total = 1 });
             var video = r.VideoPath ?? throw new InvalidOperationException("The render produced no file.");
             return new RenderReply(video, null, r.RenderSeconds, r.RenderFps, r.Warnings);

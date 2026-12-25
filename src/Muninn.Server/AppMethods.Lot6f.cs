@@ -89,16 +89,12 @@ public sealed partial class AppMethods
         }
 
         var target = p.Project.Output.WithCanvas(p.Aspect);
-        var project = p.Project;
-        var modeChanged = p.Reframe is not null && ReframeModes.Normalize(p.Reframe) != ReframeModes.Normalize(project.Reframe);
-        if (OutputReframer.NeedsReframe(project.Output, target) || modeChanged)
-        {
-            project = await FaceBlurWorkflow.ReframeAsync(project, target, p.Reframe, _aiCache, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
-        }
-        else
-        {
-            project = project with { Output = target };
-        }
+        var modeChanged = p.Reframe is not null && ReframeModes.Normalize(p.Reframe) != ReframeModes.Normalize(p.Project.Reframe);
+
+        // the shape is the project's: all its sections change with it
+        var project = await ProjectSections.ChangeEachAsync(p.Project, async section => OutputReframer.NeedsReframe(section.Output, target) || modeChanged
+            ? await FaceBlurWorkflow.ReframeAsync(section, target, p.Reframe, _aiCache, _cacheDir, ctx.Cancellation).ConfigureAwait(false)
+            : section with { Output = target }).ConfigureAwait(false);
 
         return Reply(project, p.IncludePlan);
     }

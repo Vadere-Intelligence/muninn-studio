@@ -144,7 +144,7 @@ public sealed class ProjectFileRobustnessTests : IDisposable
         Assert.NotEmpty(ProjectStore.Backups(path));
 
         var newer = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        newer["version"] = Project.CurrentVersion + 1;
+        newer["version"] = Project.NewestVersion + 1;
         Film(newer)["tracks"]!["visual"]![0]!["kind"] = "hologram";
         File.WriteAllText(path, newer.ToJsonString());
 

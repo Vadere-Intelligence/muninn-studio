@@ -1230,7 +1230,7 @@ public sealed class ProjectPackageTests : IDisposable
         var path = Path.Combine(_dir, "Trip.muninn");
         var good = JsonSerializer.SerializeToNode(project with { Name = "good" }, ProjectJson.Options)!;
         var newer = JsonSerializer.SerializeToNode(project with { Name = "newer" }, ProjectJson.Options)!;
-        newer["version"] = Project.CurrentVersion + 1;
+        newer["version"] = Project.NewestVersion + 1;
         var history = new JsonObject { ["version"] = 1, ["past"] = new JsonArray(good, newer, JsonValue.Create("not a project")), ["future"] = new JsonArray() };
         ProjectPackage.Save(project, path, new PackageSaveOptions { CacheDir = _cache, HistoryJson = history.ToJsonString() });
 

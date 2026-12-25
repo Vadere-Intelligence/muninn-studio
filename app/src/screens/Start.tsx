@@ -1,4 +1,4 @@
-import { ArrowRight, Camera, FolderOpen, Images, Library, PenLine, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Camera, FolderOpen, Images, Library, PenLine, SlidersHorizontal, Sparkles } from 'lucide-react';
 import * as React from 'react';
 import { toast } from 'sonner';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -51,6 +51,8 @@ interface Props {
   prefillTheme?: string | null;
   onLibrary: () => void;
   onImport: () => void;
+  /** «+ Sección»: what is chosen here is one more part of this film, not a film of its own. */
+  section?: { name: string; onBack: () => void } | null;
 }
 
 type DropTarget = 'folder' | 'songs' | null;
@@ -96,7 +98,7 @@ function useMosaic(folder: string | null): { listing: FolderListing | null; thum
   return { listing, thumbs };
 }
 
-export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onOpen, onForgetRecent, prefillFolder = null, prefillSongs, prefillTheme = null, onLibrary, onImport }: Props): React.JSX.Element {
+export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onOpen, onForgetRecent, prefillFolder = null, prefillSongs, prefillTheme = null, onLibrary, onImport, section = null }: Props): React.JSX.Element {
   const { t } = useT();
   const [folder, setFolder] = useState<string | null>(prefillFolder);
   const [songs, setSongs] = useState<string[]>(prefillSongs ?? []);
@@ -382,24 +384,36 @@ export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onO
       onDrop={(e) => void handleDrop(e)}
     >
       <header className="mx-auto flex h-12 w-full max-w-[1500px] items-center justify-between">
-        <Brand />
+        {section ? (
+          <Button variant="ghost" className="min-w-0 max-w-[50%] px-3" onClick={section.onBack} data-testid="section-back">
+            <ArrowLeft /> <span className="truncate">{t('sections.new.back', { name: section.name })}</span>
+          </Button>
+        ) : (
+          <Brand />
+        )}
         <div className="flex items-center gap-2">
-          <Tip label={t('start.library.tip')}>
-            <Button variant="outline" onClick={onLibrary}>
-              <Library /> {t('start.library.button')}
-            </Button>
-          </Tip>
-          <Tip label={t('start.clean.tip')}>
-            <Button variant="outline" onClick={() => setCleanOpen(true)}>
-              <Sparkles /> {t('start.clean.button')}
-            </Button>
-          </Tip>
+          {section ? null : (
+            <>
+              <Tip label={t('start.library.tip')}>
+                <Button variant="outline" onClick={onLibrary}>
+                  <Library /> {t('start.library.button')}
+                </Button>
+              </Tip>
+              <Tip label={t('start.clean.tip')}>
+                <Button variant="outline" onClick={() => setCleanOpen(true)}>
+                  <Sparkles /> {t('start.clean.button')}
+                </Button>
+              </Tip>
+            </>
+          )}
           {queuedJobs > 0 ? <QueueButton /> : null}
-          <Tip label={t('start.import.tip')}>
-            <Button variant="outline" onClick={onImport}>
-              <Camera /> {t('start.import.button')}
-            </Button>
-          </Tip>
+          {section ? null : (
+            <Tip label={t('start.import.tip')}>
+              <Button variant="outline" onClick={onImport}>
+                <Camera /> {t('start.import.button')}
+              </Button>
+            </Tip>
+          )}
           {memories.items.length > 0 ? (
             <Popover open={memoriesOpen} onOpenChange={setMemoriesOpen}>
               <Tip label={t('memories.button.tip')}>
@@ -432,9 +446,9 @@ export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onO
               </PopoverContent>
             </Popover>
           ) : null}
-          <Tip label={t('start.openProject.tip')} shortcut="Ctrl+O">
-            <Button variant="outline" onClick={() => void window.muninn.pickProject().then((p) => p && onOpen(p))}>
-              <FolderOpen /> {t('start.openProject.button')}
+          <Tip label={section ? t('sections.new.fromFilmTip') : t('start.openProject.tip')} shortcut={section ? undefined : 'Ctrl+O'}>
+            <Button variant="outline" onClick={() => void window.muninn.pickProject().then((p) => p && onOpen(p))} data-testid={section ? 'section-from-film' : undefined}>
+              <FolderOpen /> {section ? t('sections.new.fromFilm') : t('start.openProject.button')}
             </Button>
           </Tip>
           <ThemeToggle theme={theme} toggle={toggleTheme} />
@@ -445,10 +459,10 @@ export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onO
         <div className="flex items-end justify-between gap-6">
           <div className="min-w-0">
             {/* a short window gives the height to the folder and the music */}
-            <h1 className="font-display text-[clamp(32px,4.2vw,52px)] font-semibold leading-[1.05] tracking-tight [@media(max-height:800px)]:text-[clamp(30px,3.2vw,40px)]">{t('start.hero.title')}</h1>
-            <p className="mt-2 text-base text-muted-foreground [@media(max-height:800px)]:mt-1">{t('start.hero.subtitle')}</p>
+            <h1 className="font-display text-[clamp(32px,4.2vw,52px)] font-semibold leading-[1.05] tracking-tight [@media(max-height:800px)]:text-[clamp(30px,3.2vw,40px)]">{section ? t('sections.new.title') : t('start.hero.title')}</h1>
+            <p className="mt-2 text-base text-muted-foreground [@media(max-height:800px)]:mt-1">{section ? t('sections.new.subtitle') : t('start.hero.subtitle')}</p>
           </div>
-          <ContinueCard recent={recent} onOpen={onOpen} onForget={onForgetRecent} className="w-[min(480px,42%)] shrink-0" />
+          {section ? null : <ContinueCard recent={recent} onOpen={onOpen} onForget={onForgetRecent} className="w-[min(480px,42%)] shrink-0" />}
         </div>
 
         {memories.items.length > 0 ? (
@@ -545,7 +559,7 @@ export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onO
               </Button>
             </Tip>
             <Button variant="primary" size="lg" disabled={!ready || creating} onClick={() => void create()}>
-              {t('start.create')} <ArrowRight />
+              {section ? t('sections.new.create') : t('start.create')} <ArrowRight />
             </Button>
           </div>
         </div>

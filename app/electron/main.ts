@@ -15,6 +15,7 @@ import { registerModelRemoval } from './modelRemoval';
 import { startCommand } from './ozone';
 import { restartApp } from './restart';
 import { graphicsLogLine, readGraphics, WEBGL_RENDERER_SCRIPT, windowSystem } from './graphics';
+import { freePaths } from './freePaths';
 import { cacheFileFor, OutputGuard, trustedQueueOutputs } from './guards';
 import { RpcClient, type RpcError } from './rpcClient';
 import { languageState, setMainLocale, tm, type LanguageState } from './language';
@@ -684,7 +685,7 @@ function registerIpc(): void {
     const r = await dialog.showSaveDialog(mainWindow!, { title: pdf ? tm('main.dialog.savePdf') : tm('main.dialog.saveAs'), defaultPath: path.join(app.getPath(pdf ? 'documents' : 'videos'), `${fileNameFor(defaultName)}.${ext}`), filters: [{ name: label, extensions: [ext] }] });
     return r.canceled ? null : chosenFile(r.filePath);
   });
-  ipcMain.handle('dialog:out-folder', async () => {
+  const pickOutputFolder = async (): Promise<string | null> => {
     const r = await dialog.showOpenDialog(mainWindow!, { title: tm('main.dialog.outFolder'), properties: ['openDirectory', 'createDirectory'] });
     const folder = r.canceled ? null : (r.filePaths[0] ?? null);
     if (folder) {
@@ -692,6 +693,12 @@ function registerIpc(): void {
       rememberChosen('folders', path.resolve(folder));
     }
     return folder;
+  };
+  ipcMain.handle('dialog:out-folder', pickOutputFolder);
+  // Several videos at once (one for each section): the folder is asked for once, and nothing that is already there is written over.
+  ipcMain.handle('dialog:out-files', async (_event, names: string[], ext: string) => {
+    const folder = await pickOutputFolder();
+    return folder && freePaths(path.resolve(folder), names.map(fileNameFor), String(ext).replace(/[^a-z0-9]/gi, ''), existsSync);
   });
   ipcMain.handle('dialog:file', async (_event, kind: 'image' | 'video' | 'audio') => {
     const filters =

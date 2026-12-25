@@ -26,7 +26,8 @@ public sealed record PackageFile(string Path, string? Relative, long Size, DateT
 /// Hash of the removals it was made for (<see cref="VideoEraseResult.OpsKey"/>): a result kept while its video was not on disk is only given back
 /// to a clip whose removals are still the same. Null in packages saved before it was written.
 /// </param>
-public sealed record PackageResult(string Kind, string ClipId, string Entry, string? Ops = null);
+/// <param name="Film">The section the clip is in: every section numbers its scenes from <c>c001</c>. Null in packages saved before there were sections.</param>
+public sealed record PackageResult(string Kind, string ClipId, string Entry, string? Ops = null, string? Film = null);
 
 /// <summary><c>manifest.json</c> of a <c>.muninn</c> package.</summary>
 public sealed record PackageManifest
@@ -46,6 +47,9 @@ public sealed record PackageManifest
     /// project can be newer than its history: its redo steps then lead to a branch the person had left, and are dropped on opening.
     /// </summary>
     public string? HistoryOf { get; init; }
+
+    /// <summary>The ids of the project's sections, in order: a save that leaves one of them out keeps a backup first. Null in packages saved before there were sections.</summary>
+    public List<string>? Sections { get; init; }
 }
 
 /// <summary>How a package is written.</summary>
@@ -327,8 +331,7 @@ public static class ProjectPackage
             }
         }
 
-        var previousResults = previous?.Results.Where(r => r.Kind == VideoEraseKind && r.Ops is not null).GroupBy(r => r.ClipId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal)
-            ?? new Dictionary<string, PackageResult>(StringComparer.Ordinal);
+        var previousResults = previous?.Results.Where(r => r.Kind == VideoEraseKind && r.Ops is not null).ToList() ?? [];
 
         // what is carried over is written again whole: a disk without room for it is said at once, not after writing GB (R3-4)
         var carriedBytes = carried.Where(c => c.Entry is not null).Sum(c => c.Size);
@@ -380,7 +383,7 @@ public static class ProjectPackage
                     }
 
                     var results = new List<PackageResult>();
-                    foreach (var clip in project.Films.SelectMany(f => f.Tracks.Visual))
+                    foreach (var (film, clip) in project.Films.SelectMany(f => f.Tracks.Visual.Select(c => (f, c))))
                     {
                         options.Cancellation.ThrowIfCancellationRequested();
                         var ops = VideoEraseResult.Active(clip);
@@ -399,13 +402,13 @@ public static class ProjectPackage
                         {
                             var entry = UniqueEntry(ResultsFolder + VideoEraseKind + "/", Path.GetFileName(result), used);
                             AddFile(zip, entry, result, options.Cancellation, null);
-                            results.Add(new PackageResult(VideoEraseKind, clip.Id, entry, opsKey));
+                            results.Add(new PackageResult(VideoEraseKind, clip.Id, entry, opsKey, film.Id));
                         }
-                        else if (previousResults.TryGetValue(clip.Id, out var kept) && kept.Ops == opsKey && KeepResult(before, zip, kept.Entry, used, options.Cancellation) is { } entry)
+                        else if (ResultOf(previousResults, project, film.Id, clip.Id, opsKey) is { } kept && KeepResult(before, zip, kept.Entry, used, options.Cancellation) is { } entry)
                         {
                             // Not in the cache (its video is on an unplugged disk, or the cache was emptied): the one in the package may be the only one
                             // left, minutes of work. It is carried over while its removals stay the same, also by the automatic saves (R3-3).
-                            results.Add(kept with { Entry = entry });
+                            results.Add(kept with { ClipId = clip.Id, Entry = entry, Film = film.Id });
                             if (result is not null)
                             {
                                 // the video is back: the cache gets the result again, so the preview and the export use it without opening the film anew
@@ -434,7 +437,7 @@ public static class ProjectPackage
                     }
 
                     // The manifest goes last: a package cut short before it is plainly damaged and opens from a backup.
-                    var manifest = new PackageManifest { SavedAt = DateTimeOffset.Now, IncludesMedia = options.IncludeMedia, Files = files, Results = results, HistoryOf = historyOf };
+                    var manifest = new PackageManifest { SavedAt = DateTimeOffset.Now, IncludesMedia = options.IncludeMedia, Files = files, Results = results, HistoryOf = historyOf, Sections = project.Films.Select(f => f.Id).ToList() };
                     AddText(zip, ManifestEntry, JsonSerializer.Serialize(manifest, ManifestOptions));
                 }
 
@@ -445,7 +448,9 @@ public static class ProjectPackage
             {
                 // a copy with the photos and videos is as big as they are: ten backups of it would fill the disk. The backups of a package leave
                 // out the slow results (hundreds of MB each, and still in the cache): only the project, its history and its small assets.
-                ProjectStore.KeepBackup(full, CopyWithoutResults);
+                // A save that leaves a whole section out keeps the file as it was, however recent the last backup is.
+                var gone = previous?.Sections is { } sections && SamePath(sourcePackage, full) && sections.Except(project.Films.Select(f => f.Id), StringComparer.Ordinal).Any();
+                ProjectStore.KeepBackup(full, CopyWithoutResults, always: gone);
             }
 
             File.Move(temp, full, overwrite: true);
@@ -1208,13 +1213,30 @@ public static class ProjectPackage
         }
     }
 
+    /// <summary>
+    /// The result the last save kept for a clip, made for the removals it has now: that of its own section, or, for a scene that was moved to another
+    /// section, the one it had there, when that is the only one it can be and the scene is no longer in that section.
+    /// </summary>
+    private static PackageResult? ResultOf(List<PackageResult> results, Project project, string film, string clip, string ops)
+    {
+        var same = results.Where(r => r.Ops == ops).ToList();
+        if (same.FirstOrDefault(r => r.ClipId == clip && (r.Film is null || r.Film == film)) is { } own)
+        {
+            return own;
+        }
+
+        var left = same.Where(r => r.Film is { } from && from != film && !project.Films.Any(f => f.Id == from && f.Tracks.Visual.Any(c => c.Id == r.ClipId && VideoEraseResult.OpsKey(VideoEraseResult.Active(c)) == ops))).ToList();
+        return left.Count == 1 ? left[0] : null;
+    }
+
     /// <summary>Puts the removed-object videos back in the cache under the key their clip has now (the source may have moved).</summary>
     private static void RestoreResults(ZipArchive zip, PackageManifest manifest, Project project, string cacheDir)
     {
-        var clips = project.Films.SelectMany(f => f.Tracks.Visual).GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         foreach (var result in manifest.Results.Where(r => r.Kind == VideoEraseKind))
         {
-            if (!clips.TryGetValue(result.ClipId, out var clip) || !File.Exists(clip.Source))
+            // a package from before there were sections says no film: it has only one
+            var films = result.Film is { } id ? project.Films.Where(f => f.Id == id) : project.Films.Take(1);
+            if (films.SelectMany(f => f.Tracks.Visual).FirstOrDefault(c => c.Id == result.ClipId) is not { } clip || !File.Exists(clip.Source))
             {
                 continue;
             }
@@ -1374,12 +1396,12 @@ public static class ProjectPackage
         try
         {
             var project = step.Deserialize<Project>(ProjectJson.Options);
-            if (project is null || project.Version != Project.CurrentVersion)
+            if (project is null || !ProjectStore.Reads(project.Version))
             {
                 return null;
             }
 
-            return JsonSerializer.SerializeToNode(ProjectSanitizer.Sanitize(project), ProjectJson.Options);
+            return JsonSerializer.SerializeToNode(ProjectSections.Normalize(ProjectSanitizer.Sanitize(project)), ProjectJson.Options);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException or ArgumentException or NullReferenceException)
         {

@@ -827,6 +827,10 @@ public sealed record Film
 {
     public required string Id { get; init; }
     public required string Name { get; init; }
+
+    /// <summary>The style of this section when the project has several (see <see cref="ProjectSections"/>). Null = the project's.</summary>
+    public string? Style { get; init; }
+
     public FilmTracks Tracks { get; init; } = new();
     public Ducking Ducking { get; init; } = new();
 
@@ -902,7 +906,14 @@ public sealed record Film
 
 public sealed record Project
 {
+    /// <summary>A project of one film, as every version of Muninn reads it.</summary>
     public const int CurrentVersion = 1;
+
+    /// <summary>A project of several films (its sections, see <see cref="ProjectSections"/>): Muninn 1.2 and older refuse it and ask to be updated.</summary>
+    public const int SectionsVersion = 2;
+
+    /// <summary>The newest version this Muninn reads.</summary>
+    public const int NewestVersion = SectionsVersion;
 
     public int Version { get; init; } = CurrentVersion;
     public string Name { get; init; } = "Untitled";

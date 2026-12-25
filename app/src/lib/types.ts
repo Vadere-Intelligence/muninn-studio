@@ -415,6 +415,8 @@ export interface ExcludedMedia {
 export interface Film {
   id: string;
   name: string;
+  /** The style of this section when the project has several («Secciones», see `lib/sections.ts`). Absent = the project's. */
+  style?: string | null;
   tracks: { visual: Clip[]; audio: AudioTrack[] };
   ducking?: Ducking;
   /** How loud the music plays while a video scene is on screen (0..1). Missing = 1, unchanged. */
@@ -634,4 +636,8 @@ export interface Loaded {
   package?: PackageState | null;
   /** The undo history saved in a `.muninn` (restored by the editor's session). */
   history?: unknown;
+  /** This film with one more section, just made or picked: the editor opens on it (`preview` is its), as a step to undo (`lib/sections.ts`). */
+  added?: { document: Project; section: string } | null;
+  /** How long the whole film is when it has several sections (`preview` only knows one of them). */
+  seconds?: number | null;
 }

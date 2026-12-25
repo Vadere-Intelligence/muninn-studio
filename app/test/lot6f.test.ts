@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CANVASES, canvasOf } from '../src/components/inspector/CanvasSection';
+import { CANVASES, canvasOf } from '../src/lib/canvas';
 import { DEFAULT_CUSTOM, settingsFor } from '../src/lib/exportProfiles';
 import { availableParts, copySettings, pasteSettings } from '../src/lib/pasteSettings';
 import type { Clip, Project } from '../src/lib/types';

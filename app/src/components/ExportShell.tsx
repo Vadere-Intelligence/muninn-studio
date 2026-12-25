@@ -248,14 +248,31 @@ export function sceneAt(film: Film, at: number | null): number {
   return clips.length - 1;
 }
 
+/** The section on screen at `at` seconds of the whole film, and the seconds into it. */
+export function sectionAt(project: Project, at: number | null): [Film | undefined, number | null] {
+  const films = project.films.filter((film) => film.tracks.visual.length > 0);
+  if (films.length < 2 || at === null) {
+    return [films[0] ?? project.films[0], at];
+  }
+  let start = 0;
+  for (const film of films) {
+    const seconds = film.tracks.visual.reduce((sum, _, i) => sum + visibleSeconds(film, i), 0);
+    if (at < start + seconds) {
+      return [film, at - start];
+    }
+    start += seconds;
+  }
+  return [films.at(-1), Number.POSITIVE_INFINITY];
+}
+
 /**
  * The scene a film render is drawing now (the middle one while the photos are prepared), so the wait shows the film instead of an empty
  * box. A map or a collage keeps the picture before it.
  */
 export function RenderPeek({ project, at }: { project: Project; /** Seconds into the film, or null before the drawing starts. */ at: number | null }): React.JSX.Element {
   const { t } = useT();
-  const film = project.films[0];
-  const clip = film ? film.tracks.visual[sceneAt(film, at)] : undefined;
+  const [film, inFilm] = sectionAt(project, at);
+  const clip = film ? film.tracks.visual[sceneAt(film, inFilm)] : undefined;
   const source = clip && (clip.kind === 'photo' || clip.kind === 'video') ? clip.source : null;
   const offset = clip?.kind === 'video' ? (clip.in ?? 0) : 0;
   const [url, setUrl] = useState<string | null>(null);

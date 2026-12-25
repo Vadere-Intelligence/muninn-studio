@@ -1,4 +1,4 @@
-import { ImagePlus, LayoutGrid, Library, Map as MapIcon, Mic, Music2, PictureInPicture2, Plus, ScanFace, Snowflake, Sticker, Type } from 'lucide-react';
+import { ImagePlus, LayoutGrid, Library, Map as MapIcon, Mic, Music2, PictureInPicture2, Plus, ScanFace, Snowflake, SquareStack, Sticker, Type } from 'lucide-react';
 import * as React from 'react';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -7,7 +7,7 @@ import { Tip } from '@/components/ui/tooltip';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-export type AddKind = 'media' | 'music' | 'library' | 'voice' | 'map' | 'text' | 'photo' | 'sticker' | 'collage' | 'blur' | 'particles';
+export type AddKind = 'media' | 'music' | 'library' | 'voice' | 'map' | 'text' | 'photo' | 'sticker' | 'collage' | 'blur' | 'particles' | 'section';
 
 interface AddItem {
   kind: AddKind;
@@ -27,6 +27,7 @@ function groups(t: ReturnType<typeof useT>['t']): { title: string; items: AddIte
       { kind: 'library', title: t('overlay.add.library.title'), hint: t('overlay.add.library.hint'), icon: <Library /> },
       { kind: 'voice', title: t('overlay.add.voice.title'), hint: t('overlay.add.voice.hint'), icon: <Mic /> },
       { kind: 'map', title: t('overlay.add.map.title'), hint: t('overlay.add.map.hint'), icon: <MapIcon /> },
+      { kind: 'section', title: t('sections.add'), hint: t('sections.addHint'), icon: <SquareStack /> },
     ],
   },
   {

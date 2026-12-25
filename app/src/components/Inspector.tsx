@@ -11,7 +11,8 @@ import { AutoTextSettings, autoTextSummary, MapStartSettings, mapSummary } from 
 import { SuggestBox } from '@/components/text/SuggestBox';
 import { suggest } from '@/lib/suggest';
 import { TextPanel, type TextPanelProps } from '@/components/text/TextPanel';
-import { CanvasSection, canvasOf } from '@/components/inspector/CanvasSection';
+import { CanvasSection } from '@/components/inspector/CanvasSection';
+import { canvasOf } from '@/lib/canvas';
 import { JoinPanorama } from '@/components/inspector/JoinPanorama';
 import { FaceBlurSection } from '@/components/inspector/FaceBlurSection';
 import { SoundSeparationSection } from '@/components/inspector/SoundSeparationSection';
@@ -26,6 +27,7 @@ import { PairIcon, PairSection, type PairSide } from '@/components/inspector/Pai
 import { MiniMapSection } from '@/components/map/GpxSection';
 import { applyTransitionToAll } from '@/lib/bulk';
 import { BulkSections } from '@/components/inspector/BulkSections';
+import { MoveToSection } from '@/components/inspector/MoveToSection';
 import { Section, SecondsLock, Shell, SummaryFold, TabbedShell, useRememberedTab } from '@/components/inspector/parts';
 import { TransitionPrefsSection, transitionPrefsSummary } from '@/components/SettingsPanel';
 import { useTransitionPrefs } from '@/lib/transitionPrefs';
@@ -82,6 +84,8 @@ interface Props {
   onClose: () => void;
   onSelect: (s: Selection) => void;
   onRemove: (ids: string[]) => void;
+  /** Takes scenes to another section of the film. */
+  onMoveToSection: (section: string, ids: string[]) => void;
   onVary: () => void;
   projectName?: string;
   /** The film this one was made from with «Otra versión», to go back to it. */
@@ -110,7 +114,7 @@ function Thumb({ src, className }: { src: string | null; className?: string }): 
 
 // ---- clips ----
 
-function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRemove, onAddText, live, onSeek, onOpenPhotoEditor, photoMode }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; time: number; clipStarts: Map<string, number>; onClose: () => void; onRemove: (ids: string[]) => void; onAddText: (clipId: string) => void; live: LiveLook; onSeek: (time: number) => void; onOpenPhotoEditor?: (clipId: string) => void; photoMode?: boolean }): React.JSX.Element | null {
+function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRemove, onMoveToSection, onAddText, live, onSeek, onOpenPhotoEditor, photoMode }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; time: number; clipStarts: Map<string, number>; onClose: () => void; onRemove: (ids: string[]) => void; onMoveToSection: Props['onMoveToSection']; onAddText: (clipId: string) => void; live: LiveLook; onSeek: (time: number) => void; onOpenPhotoEditor?: (clipId: string) => void; photoMode?: boolean }): React.JSX.Element | null {
   const { t } = useT();
   const { project, preview, edit } = session;
   const film = project.films[0]!;
@@ -173,6 +177,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         <LookSection session={session} ids={chosen.filter((c) => c.kind === 'photo').map((c) => c.id)} live={live} />
         <PasteSettings session={session} ids={ids} />
         <JoinPanorama session={session} ids={ids} />
+        <MoveToSection session={session} onMove={(section) => onMoveToSection(section, ids)} />
       </Shell>
     );
   }
@@ -315,6 +320,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
       {isVideo ? null : <LookSection key={target.id} session={session} ids={[target.id]} live={live} part="more" />}
       <PasteSettings session={session} ids={[first.id]} />
       <MiniMapSection session={session} clipId={first.id} />
+      <MoveToSection session={session} onMove={(section) => onMoveToSection(section, [first.id])} />
       {whyBlock}
     </>
   );
@@ -848,10 +854,15 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
           <Shuffle /> {t('inspector.settings.varyTransitions')}
         </Button>
         <p className="text-xs text-muted-foreground">{t('inspector.settings.varyTransitionsHint')}</p>
-        <Button variant="secondary" className="w-full" onClick={() => setConfirmVary(true)} data-testid="other-version">
-          <FilmIcon /> {t('inspector.settings.otherVersion')}
-        </Button>
-        <p className="text-xs text-muted-foreground">{t('inspector.settings.otherVersionHint')}</p>
+        {/* another version is made from one folder and its songs: it would leave the other sections out */}
+        {session.document.films.length > 1 ? null : (
+          <>
+            <Button variant="secondary" className="w-full" onClick={() => setConfirmVary(true)} data-testid="other-version">
+              <FilmIcon /> {t('inspector.settings.otherVersion')}
+            </Button>
+            <p className="text-xs text-muted-foreground">{t('inspector.settings.otherVersionHint')}</p>
+          </>
+        )}
       </div>
       <Dialog open={confirmVary} onOpenChange={setConfirmVary}>
         <DialogContent title={t('inspector.settings.confirmTitle')} description={t('inspector.settings.confirmDescription')}>
@@ -876,7 +887,7 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
   );
 }
 
-export function Inspector({ session, selection, settingsOpen, autoKenBurns, onClose, onSelect, onRemove, onVary, projectName, previousVersion, text, overlay, live, onSeek, onOpenPhotoEditor, photoMode }: Props): React.JSX.Element | null {
+export function Inspector({ session, selection, settingsOpen, autoKenBurns, onClose, onSelect, onRemove, onMoveToSection, onVary, projectName, previousVersion, text, overlay, live, onSeek, onOpenPhotoEditor, photoMode }: Props): React.JSX.Element | null {
   if (settingsOpen) {
     return <SettingsPanel session={session} onClose={onClose} onSelect={onSelect} onVary={onVary} projectName={projectName} previousVersion={previousVersion} live={live} />;
   }
@@ -890,7 +901,7 @@ export function Inspector({ session, selection, settingsOpen, autoKenBurns, onCl
     return <OverlayPanel session={session} id={selection.id} onSelect={(id) => onSelect({ type: 'overlay', id })} onClose={onClose} {...overlay} />;
   }
   if (selection?.type === 'clips') {
-    return <ClipPanel session={session} ids={selection.ids} autoKenBurns={autoKenBurns} time={text.time} clipStarts={text.clipStarts} onClose={onClose} onRemove={onRemove} onAddText={(clipId) => onSelect({ type: 'text', id: null, clipId })} live={live} onSeek={onSeek} onOpenPhotoEditor={onOpenPhotoEditor} photoMode={photoMode} />;
+    return <ClipPanel session={session} ids={selection.ids} autoKenBurns={autoKenBurns} time={text.time} clipStarts={text.clipStarts} onClose={onClose} onRemove={onRemove} onMoveToSection={onMoveToSection} onAddText={(clipId) => onSelect({ type: 'text', id: null, clipId })} live={live} onSeek={onSeek} onOpenPhotoEditor={onOpenPhotoEditor} photoMode={photoMode} />;
   }
   if (selection?.type === 'transition') {
     return <TransitionPanel session={session} clipId={selection.clipId} onClose={onClose} />;

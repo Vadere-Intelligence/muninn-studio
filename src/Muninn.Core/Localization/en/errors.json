@@ -27,6 +27,7 @@
   "errors.project-invalid": "“{name}” isn’t a Muninn project, or it is damaged.",
   "errors.project-locked": "This project is already open in another Muninn window. Close it there to open it here.",
   "errors.project-missing": "Can’t find the project “{name}”. It may have been moved or deleted.",
+  "errors.project-newer": "“{name}” was saved with a newer version of Muninn. Update Muninn to open it: the file is fine.",
   "errors.render-busy": "A film is already being made. Wait for it to finish.",
   "errors.unreadable-file": "Can’t read “{name}”. It may be damaged, or it isn’t a photo or video.",
   "errors.unreadable-song": "Can’t read the song “{name}”. It may be damaged."

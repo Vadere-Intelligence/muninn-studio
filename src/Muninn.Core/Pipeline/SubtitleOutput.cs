@@ -62,7 +62,7 @@ public sealed class SubtitleOutput
         };
     }
 
-    public static async Task<SubtitleOutput> PrepareAsync(Film film, RenderPlan plan, string workDir, string videoPath, string outputFull, string codec, CancellationToken cancellationToken, Action<string>? log = null)
+    public static async Task<SubtitleOutput> PrepareAsync(Film film, double duration, string workDir, string videoPath, string outputFull, string codec, CancellationToken cancellationToken, Action<string>? log = null)
     {
         var result = new SubtitleOutput { Video = videoPath };
         if (film.Subtitles is not { Enabled: true } subs || subs.Cues.Count == 0)
@@ -71,7 +71,7 @@ public sealed class SubtitleOutput
         }
 
         var srt = Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.srt");
-        var text = SubtitleWriter.ToSrt(WithinFilm(subs.Cues, plan.Duration));
+        var text = SubtitleWriter.ToSrt(WithinFilm(subs.Cues, duration));
         await File.WriteAllTextAsync(srt, text, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         result._temporary.Add(srt);
 

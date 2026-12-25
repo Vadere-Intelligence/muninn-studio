@@ -21,8 +21,7 @@ public sealed partial class AppMethods
             throw RpcException.Say(-32602, "server.share.unknownPreset", ("preset", preset));
         }
 
-        var film = FirstFilm(project);
-        var seconds = PreviewBuilder.SourcePlan(film, project.Output).Duration;
+        var seconds = Seconds(project, project.Output);
         return SharePresets.Plan(preset, project.Output.Width, project.Output.Height, project.Output.Fps.Value, seconds);
     }
 
@@ -31,7 +30,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<SharePlanParams>();
         var plan = PlanShare(p.Project, p.Preset);
-        var name = SharePresets.SafeFileName(p.Project.Name, FirstFilm(p.Project).Name);
+        var name = SharePresets.SafeFileName(p.Project.Name, p.Project.Films.Count > 1 ? p.Project.Name : FirstFilm(p.Project).Name);
         return Task.FromResult<object?>(new
         {
             preset = plan.Preset,

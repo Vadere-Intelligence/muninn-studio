@@ -22,6 +22,9 @@ import { errorDetails, friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
 import { flushEditor } from '@/lib/session';
+import { makeSection, type SectionSource } from '@/lib/sectionJob';
+import { sectionLengths } from '@/lib/sectionInfo';
+import { viewOf } from '@/lib/sections';
 import { WorkingOverlay } from '@/components/WorkingOverlay';
 import { runWorking } from '@/lib/working';
 import { useTheme } from '@/lib/theme';
@@ -34,16 +37,26 @@ import { Loading, type Job } from '@/screens/Loading';
 import { Start } from '@/screens/Start';
 import type { RecentProject } from '@shared/api';
 
-type Screen = { name: 'check' } | { name: 'start'; prefill?: string | null; prefillSongs?: string[]; prefillTheme?: string | null } | { name: 'library' } | { name: 'import'; from: 'start' | 'library' } | { name: 'loading'; job: Job; back: string | null; fromName: string; request?: NewProjectRequest } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string; details: string };
+type Screen = { name: 'check' } | { name: 'start'; prefill?: string | null; prefillSongs?: string[]; prefillTheme?: string | null; /** «+ Sección»: the film the new part is for. */ into?: SectionFor | null } | { name: 'library' } | { name: 'import'; from: 'start' | 'library' } | { name: 'loading'; job: Job; back: string | null; fromName: string; request?: NewProjectRequest; into?: SectionFor } | { name: 'editor'; loaded: Loaded } | { name: 'error'; message: string; details: string };
+
+/** A film that is getting one more section. */
+interface SectionFor {
+  path: string;
+  name: string;
+}
 
 /** What the «Recientes» poster needs: the first picture that has a thumbnail, and how long the film is. */
 function recentCard(loaded: Loaded | null): { cover: string | null; seconds: number | null } {
   if (!loaded) {
     return { cover: null, seconds: null };
   }
+  if (loaded.added) {
+    // the pictures at hand are those of the new section: the poster stays as it was
+    return { cover: null, seconds: loaded.seconds ? Math.round(loaded.seconds) : null };
+  }
   const clips = loaded.project.films[0]?.tracks.visual ?? [];
   const first = clips.find((c) => loaded.preview.thumbnails[c.id]);
-  return { cover: first ? (loaded.preview.thumbnails[first.id] ?? null) : null, seconds: loaded.preview.plan.duration > 0 ? Math.round(loaded.preview.plan.duration) : null };
+  return { cover: first ? (loaded.preview.thumbnails[first.id] ?? null) : null, seconds: Math.round(loaded.seconds ?? loaded.preview.plan.duration) || null };
 }
 
 /** What made a project that was opened from disk, so "Otra versión" can make it again; null when its photo folder is not clear. */
@@ -51,7 +64,7 @@ function requestFor(project: Project, home: string | null): NewProjectRequest | 
   const film = project.films[0];
   const folder = mediaFolderOf((film?.tracks.visual ?? []).filter((c) => c.kind === 'photo' || c.kind === 'video').map((c) => c.source), home);
   const songs = film?.tracks.audio.filter((a) => a.kind === 'music').flatMap((a) => a.songs.map((s) => s.file)) ?? [];
-  if (!film || !folder || songs.length === 0) {
+  if (!film || !folder || songs.length === 0 || project.films.length > 1) {
     return null;
   }
   return { mediaFolder: folder, songs: [...new Set(songs)], style: project.style as NewProjectRequest['style'], seed: project.seed, timing: film.timing, theme: film.theme ?? null, name: project.name === introTitle(film.intro) ? undefined : project.name };
@@ -186,12 +199,20 @@ export function App(): React.JSX.Element {
         current = opened;
         const reply = await opened.promise;
         const { project } = reply;
-        const prep = preparePreview(project, onProgress);
+        const prep = preparePreview(viewOf(project, project.films[0]?.id ?? ''), onProgress);
         current = prep;
-        return { project, preview: await prep.promise, path, request: requestFor(project, home.current), missing: reply.missing, mediaTotal: reply.mediaTotal, lastPlaces: reply.lastPlaces, notice: reply.notice, recoveredFrom: reply.recoveredFrom, package: reply.package ?? null, history: reply.history ?? null };
+        const lengths = project.films.length > 1 ? sectionLengths(project).catch(() => null) : null;
+        return { project, preview: await prep.promise, path, seconds: (await lengths) ? [...(await lengths)!.values()].reduce((sum, s) => sum + s, 0) : null, request: requestFor(project, home.current), missing: reply.missing, mediaTotal: reply.mediaTotal, lastPlaces: reply.lastPlaces, notice: reply.notice, recoveredFrom: reply.recoveredFrom, package: reply.package ?? null, history: reply.history ?? null };
       })();
       return { promise, cancel: () => current.cancel() };
     },
+  }), []);
+
+  const sectionJob = useCallback((into: SectionFor, source: SectionSource): Job => ({
+    id: crypto.randomUUID(),
+    title: t('sections.new.creating'),
+    mosaicFolder: 'film' in source ? source.film.mediaFolder : 'blank' in source ? source.blank.mediaFolder : null,
+    run: (onProgress) => makeSection(into.path, source, onProgress),
   }), []);
 
   /** Leaves the editor (if it is open) only once its last edits are on disk; when they cannot be saved, asks first. Asked again meanwhile, only the last one goes on. */
@@ -242,6 +263,12 @@ export function App(): React.JSX.Element {
     });
   }, [blankJob, leaveEditor]);
 
+  const startSection = useCallback((into: SectionFor, source: SectionSource) => {
+    const job = sectionJob(into, source);
+    loadingJob.current = job;
+    setScreen({ name: 'loading', job, back: null, fromName: '', request: 'film' in source ? source.film : undefined, into });
+  }, [sectionJob]);
+
   const editorPath = useRef<string | null>(null);
   const editorLoaded = useRef<Loaded | null>(null);
   const onSaved = useCallback(
@@ -267,6 +294,17 @@ export function App(): React.JSX.Element {
       setScreen({ name: 'loading', job, back: null, fromName: '' });
     });
   }, [openJob, leaveEditor]);
+
+  /** «+ Sección»: the film goes to its file first; the new part is chosen on the start screen, like a new film. */
+  const chooseSection = useCallback((name: string) => {
+    void leaveEditor().then((ok) => {
+      const path = editorPath.current;
+      if (ok && path) {
+        setExportOpen(false);
+        setScreen({ name: 'start', into: { path, name } });
+      }
+    });
+  }, [leaveEditor]);
 
   const goHome = useCallback(() => {
     void leaveEditor().then((ok) => {
@@ -329,10 +367,11 @@ export function App(): React.JSX.Element {
             onNewFilm={(folder) => setScreen({ name: 'start', prefill: folder })}
           />
         );
-      case 'start':
+      case 'start': {
+        const { into } = screen;
         return (
           <Start
-            key={screen.prefill ?? 'start'}
+            key={`${into?.path ?? ''}:${screen.prefill ?? 'start'}`}
             prefillFolder={screen.prefill ?? null}
             prefillSongs={screen.prefillSongs}
             prefillTheme={screen.prefillTheme ?? null}
@@ -341,12 +380,15 @@ export function App(): React.JSX.Element {
             theme={theme}
             toggleTheme={toggle}
             recent={recent}
-            onCreate={startCreate}
-            onCreateBlank={startBlank}
-            onOpen={open}
+            onCreate={into ? (film) => startSection(into, { film }) : startCreate}
+            onCreateBlank={into ? (blank) => startSection(into, { blank }) : startBlank}
+            // the film itself, chosen by mistake, is just opened again
+            onOpen={into ? (saved) => (saved === into.path ? open(saved) : startSection(into, { saved })) : open}
+            section={into ? { name: into.name, onBack: () => open(into.path) } : null}
             onForgetRecent={(p) => void window.muninn.recent.remove(p).then(refreshRecent)}
           />
         );
+      }
       case 'loading':
         return (
           <Loading
@@ -384,11 +426,17 @@ export function App(): React.JSX.Element {
               if (screen.back) {
                 open(screen.back);
               } else {
-                setScreen({ name: 'start', prefill: screen.request?.mediaFolder ?? null, prefillSongs: screen.request?.songs });
+                setScreen({ name: 'start', prefill: screen.request?.mediaFolder ?? null, prefillSongs: screen.request?.songs, into: screen.into });
               }
             }}
             onError={(e) => {
               if (finishJob(screen.job)) {
+                if (screen.into) {
+                  // the film is as it was: only the new section could not be made
+                  toast.error(t('sections.new.failed'), { description: friendlyError(e), duration: 12000 });
+                  setScreen({ name: 'start', prefill: screen.request?.mediaFolder ?? null, prefillSongs: screen.request?.songs, into: screen.into });
+                  return;
+                }
                 setScreen({ name: 'error', message: friendlyError(e), details: errorDetails(e) });
               }
             }}
@@ -409,6 +457,7 @@ export function App(): React.JSX.Element {
             openExport={exportOpen}
             onExportOpenChange={setExportOpen}
             onOpenProject={open}
+            onAddSection={chooseSection}
             onReopen={() => {
               const path = editorPath.current;
               if (path) {

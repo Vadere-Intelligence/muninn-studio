@@ -36,6 +36,11 @@ public static class CoverContent
 {
     public static CoverBasics From(Project project, string? language = null)
     {
+        if (project.Films.Count > 1)
+        {
+            return OfSections(project, language);
+        }
+
         var film = project.Films.FirstOrDefault() ?? throw new ArgumentException("The project has no film.", nameof(project));
         var lang = Loc.Normalize(language ?? Loc.Current);
         var clips = film.Tracks.Visual.Where(c => c.Kind is ClipKind.Photo or ClipKind.Video).ToList();
@@ -94,6 +99,39 @@ public static class CoverContent
             ThemePalette = theme is null ? null : PaletteOfSwatch(theme.Swatch),
             Seed = Math.Abs(HashCode(title)) % 9973 + 1,
         };
+    }
+
+    /// <summary>
+    /// The covers of a project with several sections (one box, one disc): the project's name, what all the sections have between them (places, dates, songs,
+    /// length), and the sections as the list of chapters. The look is that of the first one.
+    /// </summary>
+    private static CoverBasics OfSections(Project project, string? language)
+    {
+        var sections = ProjectSections.WithScenes(project) is { Count: > 0 } withScenes ? withScenes : ProjectSections.Views(project);
+        var chapters = new List<Chapter>();
+        double at = 0;
+        foreach (var film in sections.Select(s => s.Films[0]))
+        {
+            chapters.Add(new Chapter(film.Name, at));
+            at += TimelineResolver.TotalDuration(film);
+        }
+
+        var first = sections[0].Films[0];
+        var whole = first with
+        {
+            Name = project.Name,
+            Intro = null,
+            Chapters = chapters,
+            Tracks = new FilmTracks
+            {
+                // the marks inside the videos are chapters of their section: the box lists the sections
+                Visual = sections.SelectMany(s => s.Films[0].Tracks.Visual).Select(c => c.ChapterMarks is null ? c : c with { ChapterMarks = null }).ToList(),
+                Audio = sections.SelectMany(s => s.Films[0].Tracks.Audio).ToList(),
+            },
+        };
+        var basics = From(ProjectSections.View(project, first) with { Films = new List<Film> { whole } }, language);
+        var lang = Loc.Normalize(language ?? Loc.Current);
+        return basics with { Duration = DurationText(at, lang) };
     }
 
     /// <summary>Two plain sentences: what the film is and where it was shot, then how it is told (chapters) and what plays in it.</summary>
