@@ -85,7 +85,7 @@ public sealed partial class AppMethods
                 }
                 catch (Exception ex) when (ex is JsonException or InvalidDataException)
                 {
-                    throw ErrorCatalog.Error(ErrorCatalog.ProjectInvalid, r.Path, ex.Message);
+                    throw ErrorCatalog.Error(ErrorCatalog.ProjectCode(ex), r.Path, ex.Message);
                 }
             }
             else

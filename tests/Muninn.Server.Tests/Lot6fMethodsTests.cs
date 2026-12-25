@@ -93,6 +93,20 @@ public sealed class Lot6fMethodsTests : IDisposable
     }
 
     [Fact]
+    public async Task AProjectOfANewerMuninnIsNotCalledDamaged()
+    {
+        var file = Path.Combine(_dir, "future.muninn.json");
+        var json = AsJson(TwoSections()).AsObject();
+        json["version"] = Project.NewestVersion + 1;
+        File.WriteAllText(file, json.ToJsonString());
+        var error = (await Call("project.open", new JsonObject { ["path"] = file }))["error"]!;
+        Assert.Equal("project-newer", (string)error["data"]!["code"]!);
+        File.WriteAllText(file, "{ not json");
+        error = (await Call("project.open", new JsonObject { ["path"] = file }))["error"]!;
+        Assert.Equal("project-invalid", (string)error["data"]!["code"]!);
+    }
+
+    [Fact]
     public async Task TheShapeOfTheFilmChangesInAllItsSections()
     {
         var reply = await Call("canvas.set", new JsonObject { ["project"] = AsJson(TwoSections()), ["aspect"] = "9:16", ["reframe"] = "bands", ["includePlan"] = false });

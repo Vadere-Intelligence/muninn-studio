@@ -27,6 +27,7 @@
   "errors.project-invalid": "«{name}» no es un proyecto de Muninn o está dañado.",
   "errors.project-locked": "Este proyecto ya está abierto en otra ventana de Muninn. Ciérralo allí para abrirlo aquí.",
   "errors.project-missing": "No encuentro el proyecto «{name}». Puede que se haya movido o borrado.",
+  "errors.project-newer": "«{name}» se ha guardado con una versión más nueva de Muninn. Actualiza Muninn para abrirlo: el archivo está bien.",
   "errors.render-busy": "Ya se está creando un vídeo. Espera a que termine.",
   "errors.unreadable-file": "No se puede leer «{name}»: puede que esté dañado o que no sea una foto ni un vídeo.",
   "errors.unreadable-song": "No se puede leer la canción «{name}»: puede que esté dañada."
