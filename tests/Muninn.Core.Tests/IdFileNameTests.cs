@@ -83,7 +83,7 @@ public sealed class IdFileNameTests : IDisposable
             Subtitles = new SubtitleTrack { Cues = new List<SubtitleCue> { new() { Start = 0, End = 1, Text = "Hola" } } },
         };
         var plan = new RenderPlan { FilmId = "x", Fps = new Fps(25, 1), Width = 320, Height = 240, TotalFrames = 25, Duration = 1 };
-        var subs = await SubtitleOutput.PrepareAsync(film, plan, work, Path.Combine(work, "v.mp4"), Path.Combine(_dir, "film.mp4"), "h264", CancellationToken.None);
+        var subs = await SubtitleOutput.PrepareAsync(film, plan.Duration, work, Path.Combine(work, "v.mp4"), Path.Combine(_dir, "film.mp4"), "h264", CancellationToken.None);
         Assert.Empty(Directory.EnumerateFiles(_dir, "ESCAPED*", SearchOption.AllDirectories));
         Assert.Equal(work, Path.GetDirectoryName(subs.SoftSrt));
     }

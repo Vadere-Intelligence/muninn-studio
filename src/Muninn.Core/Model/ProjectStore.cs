@@ -58,21 +58,27 @@ public static class ProjectStore
     /// </summary>
     public static Project FromText(string text, string projectDir)
     {
-        if (VersionOf(text) is { } version && version > Project.CurrentVersion)
+        if (VersionOf(text) is { } version && version > Project.NewestVersion)
         {
             // checked before reading the rest: a newer project may have fields or kinds this version does not know
-            var newer = new InvalidDataException($"The project was made by a newer version of Muninn (project version {version}, this one reads {Project.CurrentVersion}). Update Muninn to open it.");
+            var newer = new InvalidDataException($"The project was made by a newer version of Muninn (project version {version}, this one reads {Project.NewestVersion}). Update Muninn to open it.");
             newer.Data[NewerVersionKey] = version;
             throw newer;
         }
 
         var project = Parse(text, projectDir);
-        if (project.Version != Project.CurrentVersion)
+        if (!Reads(project.Version))
         {
-            throw new InvalidDataException($"Unsupported project version {project.Version} (expected {Project.CurrentVersion}).");
+            throw new InvalidDataException($"Unsupported project version {project.Version} (expected {Project.CurrentVersion} to {Project.NewestVersion}).");
         }
 
-        return ProjectSanitizer.Sanitize(project);
+        return ProjectSections.Normalize(ProjectSanitizer.Sanitize(project));
+    }
+
+    /// <summary>Whether this Muninn reads projects of a version.</summary>
+    internal static bool Reads(int version)
+    {
+        return version is >= Project.CurrentVersion and <= Project.NewestVersion;
     }
 
     /// <summary>The <c>version</c> field of a project text, or null when it cannot be read (the full parse then says what is wrong).</summary>
@@ -119,9 +125,9 @@ public static class ProjectStore
                 {
                     var full = Path.GetFullPath(path);
                     var project = ProjectSanitizer.Sanitize(Parse(File.ReadAllText(backup), Path.GetDirectoryName(full)!));
-                    if (project.Version == Project.CurrentVersion)
+                    if (Reads(project.Version))
                     {
-                        return new LoadedProject(project, backup);
+                        return new LoadedProject(ProjectSections.Normalize(project), backup);
                     }
                 }
                 catch (Exception bad) when (bad is JsonException or InvalidDataException or IOException or ArgumentException or NullReferenceException)
@@ -189,7 +195,7 @@ public static class ProjectStore
     /// <summary>The project as it is written to disk: paths inside <paramref name="projectDir"/> made relative, and the folder remembered.</summary>
     public static string Serialize(Project project, string projectDir)
     {
-        var node = JsonSerializer.SerializeToNode(project, ProjectJson.Options)!.AsObject();
+        var node = JsonSerializer.SerializeToNode(ProjectSections.Normalize(project), ProjectJson.Options)!.AsObject();
         var root = Path.GetFullPath(projectDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         Rewrite(node, value => Path.IsPathRooted(value) && value.StartsWith(root, StringComparison.Ordinal) ? RelativePrefix + value[root.Length..].Replace(Path.DirectorySeparatorChar, '/') : value);
         node[SavedInProperty] = root.TrimEnd(Path.DirectorySeparatorChar);
@@ -292,7 +298,8 @@ public static class ProjectStore
         }
     }
 
-    internal static void KeepBackup(string full, Action<string, string>? copy = null)
+    /// <param name="always">Also when the last backup is newer than <see cref="BackupEvery"/>: what is about to be written leaves something out for good.</param>
+    internal static void KeepBackup(string full, Action<string, string>? copy = null, bool always = false)
     {
         if (!File.Exists(full))
         {
@@ -303,7 +310,7 @@ public static class ProjectStore
         {
             var dir = Path.Combine(Path.GetDirectoryName(full)!, BackupFolder);
             var existing = Backups(full);
-            if (existing.Count > 0 && DateTime.UtcNow - File.GetLastWriteTimeUtc(existing[0]) < BackupEvery)
+            if (!always && existing.Count > 0 && DateTime.UtcNow - File.GetLastWriteTimeUtc(existing[0]) < BackupEvery)
             {
                 return;
             }

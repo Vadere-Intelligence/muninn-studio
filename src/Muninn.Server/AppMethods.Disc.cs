@@ -93,7 +93,9 @@ public sealed partial class AppMethods
                 throw new RpcException(-32602, "Each film needs a project or a path.");
             }
 
-            sources.AddRange(project.Films.Select(f => new DiscBuilder.FilmSource(project, f)));
+            // every section is a film of the disc, with its own style; one that is still empty is left out (unless there is nothing else, which is said below)
+            var sections = ProjectSections.WithScenes(project);
+            sources.AddRange((sections.Count > 0 ? sections : ProjectSections.Views(project)).Select(s => new DiscBuilder.FilmSource(s, s.Films[0])));
         }
 
         if (sources.Count == 0)

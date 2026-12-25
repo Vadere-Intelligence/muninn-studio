@@ -69,6 +69,40 @@ public sealed class Lot6fMethodsTests : IDisposable
         return new Project { Name = "Prueba", Films = new List<Film> { new() { Id = "f1", Name = "Prueba", Tracks = new FilmTracks { Visual = clips.ToList() } } } };
     }
 
+    /// <summary>Two sections of 4 s photos: one of three (with fades) and one of two, in a style of its own.</summary>
+    private Project TwoSections()
+    {
+        var red = Photo("red.jpg", "red");
+        var blue = Photo("blue.jpg", "blue");
+        var first = FilmOf(PhotoClip("c001", red), PhotoClip("c002", blue), PhotoClip("c003", red)).Films[0] with { Id = "film-1", Name = "Boda", Style = "soft" };
+        var second = FilmOf(PhotoClip("c001", blue), PhotoClip("c002", red)).Films[0] with { Id = "film-2", Name = "Viaje", Style = "energetic" };
+        return new Project { Version = Project.SectionsVersion, Name = "El año", Style = "soft", Films = new List<Film> { first, second, first with { Id = "film-3", Name = "Vacía", Tracks = new FilmTracks() } } };
+    }
+
+    [Fact]
+    public async Task TheLengthOfEverySectionIsToldAndTheirSumIsThatOfTheExport()
+    {
+        var project = TwoSections();
+        var sections = (await Call("project.sections", new JsonObject { ["project"] = AsJson(project) }))["result"]!["sections"]!.AsArray();
+        Assert.Equal(new[] { "film-1", "film-2", "film-3" }, sections.Select(s => (string)s!["id"]!));
+        var seconds = sections.Select(s => (double)s!["seconds"]!).ToList();
+        Assert.True(seconds[0] > seconds[1] && seconds[1] > 0);
+        Assert.Equal(0, seconds[2]);
+        var whole = (await Call("render.estimate", new JsonObject { ["project"] = AsJson(project) }))["result"]!;
+        Assert.Equal(seconds.Sum(), (double)whole["seconds"]!, 3);
+    }
+
+    [Fact]
+    public async Task TheShapeOfTheFilmChangesInAllItsSections()
+    {
+        var reply = await Call("canvas.set", new JsonObject { ["project"] = AsJson(TwoSections()), ["aspect"] = "9:16", ["reframe"] = "bands", ["includePlan"] = false });
+        var project = reply["result"]!["project"]!.Deserialize<Project>(RpcJson.Options)!;
+        Assert.Equal((1080, 1920, Project.SectionsVersion, "El año"), (project.Output.Width, project.Output.Height, project.Version, project.Name));
+        Assert.Equal(new[] { "soft", "energetic", "soft" }, project.Films.Select(f => f.Style));
+        Assert.Equal(new[] { 3, 2, 0 }, project.Films.Select(f => f.Tracks.Visual.Count));
+        Assert.All(project.Films.SelectMany(f => f.Tracks.Visual), c => Assert.Equal(FitMode.ContainBlur, c.Fit));
+    }
+
     [Fact]
     public async Task ShotMatchBringsADarkAndABrightPhotoCloserAndNeedsTwoPhotos()
     {

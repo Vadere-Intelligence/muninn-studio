@@ -66,7 +66,7 @@ public sealed class FilmEndTests : IDisposable
         var plan = new RenderPlan { FilmId = "f1", Fps = new Fps(25, 1), Width = 320, Height = 240, TotalFrames = 150, Duration = 6 };
         var work = Directory.CreateDirectory(Path.Combine(_dir, "work")).FullName;
 
-        var subs = await SubtitleOutput.PrepareAsync(Film(), plan, work, Path.Combine(work, "v.mp4"), output, "h264", CancellationToken.None);
+        var subs = await SubtitleOutput.PrepareAsync(Film(), plan.Duration, work, Path.Combine(work, "v.mp4"), output, "h264", CancellationToken.None);
 
         // A cancel or a failed mux here must leave the earlier export's subtitles alone.
         Assert.Equal("the earlier export's subtitles", File.ReadAllText(sidecar));

@@ -149,6 +149,132 @@ public static class RenderPipeline
     }
 
     /// <summary>
+    /// Several sections (each one a project of a single film, see <see cref="ProjectSections.Views"/>) as one video, one after the other: every section is drawn
+    /// and mixed as it would be on its own, the pictures are put together without encoding them again, and the last step runs once for the whole. So it is the same for every format, a
+    /// share preset fits the whole video in its limit, and the chapters and subtitles keep their place.
+    /// </summary>
+    /// <param name="name">Title of the video.</param>
+    /// <param name="logOf">Where the lines of section n go (their <c>frame a/b</c> are of that section alone).</param>
+    public static async Task<RenderResult> RenderJoinedAsync(IReadOnlyList<Project> sections, string name, RenderOptions options, Func<int, Action<string>> logOf, CancellationToken cancellationToken = default)
+    {
+        var missing = sections.SelectMany(p => p.Films).SelectMany(MediaGuard.Missing).Distinct(StringComparer.Ordinal).ToList();
+        if (missing.Count > 0)
+        {
+            throw new MissingMediaException(missing);
+        }
+
+        var outputFull = System.IO.Path.GetFullPath(options.OutputPath);
+        var cacheDir = System.IO.Path.GetFullPath(options.CacheDir);
+        var workDir = System.IO.Path.GetFullPath(options.WorkDir ?? System.IO.Path.Combine(cacheDir, "work", Guid.NewGuid().ToString("N")));
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(outputFull)!);
+        Directory.CreateDirectory(workDir);
+        try
+        {
+            // the room for all of it, before the first one is drawn: the pictures are there twice while they are put together
+            var seconds = sections.Sum(p => TimelineResolver.TotalDuration(p.Films[0]));
+            EnsureSpace(seconds, sections[0].Output, options, workDir, outputFull, pictures: 2);
+
+            var drawn = new List<Drawn>();
+            for (var i = 0; i < sections.Count; i++)
+            {
+                var film = sections[i].Films[0];
+                await MediaGuard.EnsureSilentTracksAsync(film, cancellationToken).ConfigureAwait(false);
+                var folder = System.IO.Path.Combine(workDir, $"section-{i + 1}");
+                Directory.CreateDirectory(folder);
+                drawn.Add(await DrawFilmAsync(sections[i], film, options, logOf(i), cancellationToken, cacheDir, folder).ConfigureAwait(false));
+            }
+
+            var log = logOf(sections.Count - 1);
+            var whole = JoinedFilm(name, drawn.Select(d => (d.Film, d.Plan.Duration)).ToList());
+            var total = drawn.Sum(d => d.Plan.Duration);
+            var (video, audio) = await JoinAsync(drawn, workDir, cancellationToken).ConfigureAwait(false);
+            await MuxAsync(whole, total, video, audio, options, workDir, outputFull, log, cancellationToken).ConfigureAwait(false);
+            log($"[{whole.Id}] wrote {outputFull} ({sections.Count} sections, {total:F1} s)");
+            var renderSeconds = drawn.Sum(d => d.Stats.Seconds);
+            return new RenderResult(whole.Id, outputFull, renderSeconds > 0 ? drawn.Sum(d => d.Plan.TotalFrames) / renderSeconds : 0, renderSeconds, Array.Empty<string>())
+            {
+                Warnings = drawn.SelectMany(d => d.Warnings).Distinct(StringComparer.Ordinal).ToList(),
+            };
+        }
+        finally
+        {
+            if (options.WorkDir is null)
+            {
+                TryDeleteDirectory(workDir);
+            }
+
+            _ = Task.Run(() => CacheJanitor.PruneDerived(cacheDir, null, CacheJanitor.Recent), CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// What several sections one after the other are for the last step: their chapters and subtitles at the time they come to have. The start of every section is a
+    /// chapter with its name, together with the name of the chapter it opens with, if it has one.
+    /// </summary>
+    public static Film JoinedFilm(string name, IReadOnlyList<(Film Film, double Duration)> sections)
+    {
+        var chapters = new List<Chapter>();
+        var cues = new List<SubtitleCue>();
+        SubtitleTrack? track = null;
+        double at = 0;
+        foreach (var (film, duration) in sections)
+        {
+            var own = ChaptersWithin(film, duration);
+            var opening = own.FirstOrDefault(c => c.Time < 1);
+            chapters.Add(new Chapter(opening is null || string.IsNullOrWhiteSpace(opening.Title) || opening.Title == film.Name ? film.Name : $"{film.Name} · {opening.Title}", at));
+            chapters.AddRange(own.Where(c => c != opening && c.Time >= 1).Select(c => c with { Time = c.Time + at }));
+
+            // a section with its words painted on the picture has them already: the track is for the others
+            if (film.Subtitles is { Enabled: true, Burn: false, Cues.Count: > 0 } subtitles)
+            {
+                track ??= subtitles;
+                var offset = at;
+                cues.AddRange(SubtitleOutput.WithinFilm(subtitles.Cues, duration).Select(c => c with { Start = c.Start + offset, End = c.End + offset, Words = c.Words.Select(w => w with { Start = w.Start + offset, End = w.End + offset }).ToList() }));
+            }
+
+            at += duration;
+        }
+
+        return new Film { Id = "sections", Name = name, Chapters = chapters, Subtitles = track is null ? null : track with { Cues = cues } };
+    }
+
+    /// <summary>The pictures one after the other as they were encoded, and the sounds cut or filled to the exact length of their picture, so nothing drifts from one section to the next.</summary>
+    private static async Task<(string Video, string Audio)> JoinAsync(List<Drawn> drawn, string workDir, CancellationToken ct)
+    {
+        var video = System.IO.Path.Combine(workDir, "sections.video.mp4");
+        var audio = System.IO.Path.Combine(workDir, "sections.audio.wav");
+        var list = System.IO.Path.Combine(workDir, "sections.txt");
+        // the lengths are written: the container's own one is rounded, and the next section would start a frame early or late
+        File.WriteAllLines(list, drawn.SelectMany(d => new[] { $"file '{d.Video.Replace("'", "'\\''")}'", $"duration {d.Plan.Duration.ToString("0.######", CultureInfo.InvariantCulture)}" }), new UTF8Encoding(false));
+        var pictures = new List<string> { "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list, "-map", "0:v:0", "-c", "copy", "-f", "mp4", video };
+
+        var sounds = new List<string> { "-v", "error", "-y" };
+        foreach (var d in drawn)
+        {
+            sounds.AddRange(new[] { "-i", d.Audio });
+        }
+
+        var filters = drawn.Select((d, i) =>
+        {
+            var samples = ((long)Math.Round(d.Plan.Duration * 48000)).ToString(CultureInfo.InvariantCulture);
+            return $"[{i}:a]aresample=48000,apad=whole_len={samples},atrim=end_sample={samples},asetpts=N/SR/TB[a{i}]";
+        });
+        sounds.AddRange(new[] { "-filter_complex", string.Join(";", filters) + ";" + string.Concat(drawn.Select((_, i) => $"[a{i}]")) + $"concat=n={drawn.Count}:v=0:a=1[out]", "-map", "[out]", "-c:a", "pcm_s16le", "-rf64", "auto", audio });
+
+        await LinkedTasks.RunTogetherAsync(
+            token => ProcessRunner.RunCheckedAsync("ffmpeg", pictures, cancellationToken: token),
+            token => ProcessRunner.RunCheckedAsync("ffmpeg", sounds, cancellationToken: token),
+            ct).ConfigureAwait(false);
+        foreach (var d in drawn)
+        {
+            OutputFiles.TryDelete(d.Video);
+            OutputFiles.TryDelete(d.Audio);
+        }
+
+        return (video, audio);
+    }
+
+    /// <summary>
     /// Long side of the whole photo for the scenes that bend it (planet, 3D, image effects): room for a 1.6x zoom at the output size, never more than 4K.
     /// The other scenes get what their own framing needs (<see cref="PhotoScenes"/>).
     /// (A 1080p film does not need 3840 px intermediates: at 1600 photos they were 24 GB of PNGs.)
@@ -211,7 +337,50 @@ public static class RenderPipeline
         return OutputFiles.PartPath(outputFull);
     }
 
+    /// <summary>A film drawn and mixed, before the last step: its silent picture and its sound in the work folder.</summary>
+    /// <param name="Film">The film as it was drawn (its motion measured).</param>
+    /// <param name="PreviewFiles">The frames written instead, when only those were asked for (<see cref="RenderOptions.PreviewFrames"/>).</param>
+    private sealed record Drawn(Film Film, RenderPlan Plan, string Video, string Audio, RendererStats Stats, List<string> Warnings, IReadOnlyList<string>? PreviewFiles = null);
+
     private static async Task<RenderResult> RenderFilmCoreAsync(Project project, Film film, RenderOptions options, Action<string> log, CancellationToken ct, string outputFull, string cacheDir, string workDir)
+    {
+        var previewDir = System.IO.Path.GetFullPath(options.PreviewDir ?? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(outputFull)!, "review"));
+        var drawn = await DrawFilmAsync(project, film, options, log, ct, cacheDir, workDir, previewDir, seconds => EnsureSpace(seconds, project.Output, options, workDir, outputFull)).ConfigureAwait(false);
+        if (drawn.PreviewFiles is { } files)
+        {
+            return new RenderResult(film.Id, null, 0, 0, files) { Warnings = drawn.Warnings };
+        }
+
+        film = drawn.Film;
+        var (plan, videoPath, audioPath) = (drawn.Plan, drawn.Video, drawn.Audio);
+
+        // 3. mux with chapters.
+        await MuxAsync(film, plan.Duration, videoPath, audioPath, options, workDir, outputFull, log, ct).ConfigureAwait(false);
+
+        // 4. chapters.json for the Blu-ray step (next to the video, or in the work folder when only the film should land in the person's folder).
+        var chaptersPath = options.ChaptersBesideVideo ? System.IO.Path.ChangeExtension(outputFull, ".chapters.json") : System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.chapters.json");
+        File.WriteAllText(chaptersPath, ProjectJson.Serialize(BuildChaptersFile(film, plan, outputFull)));
+        log($"[{film.Id}] wrote {outputFull} and {chaptersPath}");
+
+        if (!options.KeepWork)
+        {
+            foreach (var path in new[] { videoPath, audioPath })
+            {
+                File.Delete(path);
+            }
+        }
+
+        return new RenderResult(film.Id, outputFull, drawn.Stats.Fps, drawn.Stats.Seconds, Array.Empty<string>())
+        {
+            WorkVideoPath = options.KeepWork ? videoPath : null,
+            WorkAudioPath = options.KeepWork ? audioPath : null,
+            Plan = plan,
+            Warnings = drawn.Warnings,
+        };
+    }
+
+    /// <summary>The picture (GPU) and the sound of a film, or only some frames of it. <paramref name="ensureRoom"/> gets its length before anything is drawn.</summary>
+    private static async Task<Drawn> DrawFilmAsync(Project project, Film film, RenderOptions options, Action<string> log, CancellationToken ct, string cacheDir, string workDir, string? previewDir = null, Action<double>? ensureRoom = null)
     {
         var output = project.Output;
         film = await MotionAnalysis.PrepareAsync(film, cacheDir, ct).ConfigureAwait(false);
@@ -220,7 +389,7 @@ public static class RenderPipeline
         var draft = TimelineResolver.Resolve(film, output, c => new ResolvedAsset(c.Source, c.SourceWidth, c.SourceHeight));
         if (options.PreviewFrames <= 0)
         {
-            EnsureSpace(draft.Duration, output, options, workDir, outputFull);
+            ensureRoom?.Invoke(draft.Duration);
         }
 
         log($"[{film.Id}] {draft.TotalFrames} frames, {draft.Duration:F1} s, {output.Width}x{output.Height}@{output.Fps}, {film.Tracks.Visual.Count} clips");
@@ -278,8 +447,7 @@ public static class RenderPipeline
         var renderer = RendererLocator.Find();
         if (options.PreviewFrames > 0)
         {
-            var previewDir = System.IO.Path.GetFullPath(options.PreviewDir ?? System.IO.Path.Combine(System.IO.Path.GetDirectoryName(outputFull)!, "review"));
-            Directory.CreateDirectory(previewDir);
+            Directory.CreateDirectory(previewDir!);
             var picks = options.PreviewClips.Count > 0 ? PreviewPicker.PickClips(plan, options.PreviewClips, options.PreviewFraction) : PreviewPicker.Pick(plan, options.PreviewFrames);
             var args = renderer.BaseArgs.Concat(new[] { "--plan", planPath, "--frames", string.Join(',', picks.Select(p => p.Frame)), "--frames-dir", workDir }).ToList();
             await RunRendererAsync(renderer, args, log, ct).ConfigureAwait(false);
@@ -287,12 +455,12 @@ public static class RenderPipeline
             for (var i = 0; i < picks.Count; i++)
             {
                 var from = System.IO.Path.Combine(workDir, $"f{picks[i].Frame:D6}.png");
-                var to = System.IO.Path.Combine(previewDir, $"{i + 1:D2}_f{picks[i].Frame:D5}_{picks[i].Label}.png");
+                var to = System.IO.Path.Combine(previewDir!, $"{i + 1:D2}_f{picks[i].Frame:D5}_{picks[i].Label}.png");
                 File.Move(from, to, overwrite: true);
                 files.Add(to);
             }
 
-            return new RenderResult(film.Id, null, 0, 0, files) { Warnings = warnings };
+            return new Drawn(film, plan, string.Empty, string.Empty, new RendererStats(), warnings, files);
         }
 
         // 2. GPU render (video only) and audio mix in parallel.
@@ -331,10 +499,18 @@ public static class RenderPipeline
             token => RenderWithFallbackAsync(renderer, RendererArgs, hardware, log, token, stats),
             ct).ConfigureAwait(false);
 
-        // 3. mux with chapters.
+        return new Drawn(film, plan, videoPath, audioPath, stats, warnings);
+    }
+
+    /// <summary>
+    /// The last step of an export: the drawn picture and its sound into one file, with the chapters and the subtitles of <paramref name="film"/>, written beside
+    /// the target and renamed over it when it is whole.
+    /// </summary>
+    private static async Task MuxAsync(Film film, double duration, string videoPath, string audioPath, RenderOptions options, string workDir, string outputFull, Action<string> log, CancellationToken ct)
+    {
         var metaPath = System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.ffmetadata");
-        File.WriteAllText(metaPath, BuildFfMetadata(film, plan.Duration), new UTF8Encoding(false));
-        var subtitles = await SubtitleOutput.PrepareAsync(film, plan, workDir, videoPath, outputFull, options.Codec, ct, log).ConfigureAwait(false);
+        File.WriteAllText(metaPath, BuildFfMetadata(film, duration), new UTF8Encoding(false));
+        var subtitles = await SubtitleOutput.PrepareAsync(film, duration, workDir, videoPath, outputFull, options.Codec, ct, log).ConfigureAwait(false);
 
         // Mux beside the target under a unique name and rename at the end: a failure never destroys an earlier export with the same name.
         var partPath = PartPath(outputFull);
@@ -366,40 +542,20 @@ public static class RenderPipeline
         }
 
         subtitles.Cleanup();
-
-        // 4. chapters.json for the Blu-ray step (next to the video, or in the work folder when only the film should land in the person's folder).
-        var chaptersPath = options.ChaptersBesideVideo ? System.IO.Path.ChangeExtension(outputFull, ".chapters.json") : System.IO.Path.Combine(workDir, $"{OutputFiles.SafeName(film.Id)}.chapters.json");
-        File.WriteAllText(chaptersPath, ProjectJson.Serialize(BuildChaptersFile(film, plan, outputFull)));
-        log($"[{film.Id}] wrote {outputFull} and {chaptersPath}");
-
-        if (!options.KeepWork)
-        {
-            foreach (var path in new[] { videoPath, audioPath })
-            {
-                File.Delete(path);
-            }
-        }
-
-        return new RenderResult(film.Id, outputFull, stats.Fps, stats.Seconds, Array.Empty<string>())
-        {
-            WorkVideoPath = options.KeepWork ? videoPath : null,
-            WorkAudioPath = options.KeepWork ? audioPath : null,
-            Plan = plan,
-            Warnings = warnings,
-        };
     }
 
     /// <summary>
     /// Refuses a render that would not fit, before anything is drawn: the renderer's video and the sound mix in the work folder, the film at its
     /// target (the high end of <see cref="ExportSizeEstimator"/>). The normalised scenes are not counted (most are usually cached already).
     /// </summary>
-    public static void EnsureSpace(double seconds, OutputSettings output, RenderOptions options, string workDir, string outputFull)
+    /// <param name="pictures">How many times the drawn picture is in the work folder at once.</param>
+    public static void EnsureSpace(double seconds, OutputSettings output, RenderOptions options, string workDir, string outputFull, int pictures = 1)
     {
         var fps = output.Fps.Value;
         var intermediate = ExportSizeEstimator.Estimate(seconds, output.Width, output.Height, fps, OutputFormats.Mp4, options.Codec, options.Crf).High;
         var mix = (long)Math.Ceiling(seconds * 48000 * 2 * 4);
         var film = ExportSizeEstimator.Estimate(seconds, output.Width, output.Height, fps, options.Format, options.Codec, options.Crf).High;
-        DiskSpace.Ensure(new[] { (workDir, intermediate + mix), (outputFull, film) });
+        DiskSpace.Ensure(new[] { (workDir, pictures * (intermediate + mix)), (outputFull, film) });
     }
 
     /// <summary>What the film asks for and this machine cannot do, as sentences for the person (empty when everything can be done).</summary>
