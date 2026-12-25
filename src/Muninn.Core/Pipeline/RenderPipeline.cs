@@ -473,7 +473,7 @@ public static class RenderPipeline
     /// <summary>The chapters of a film in order, without the ones at or after its end (a chapter past the end makes a dead mark on a disc and a longer file).</summary>
     public static List<Chapter> ChaptersWithin(Film film, double duration)
     {
-        return film.Chapters.Where(c => c.Time < duration - 0.5 || c.Time <= 0.001).OrderBy(c => c.Time).ToList();
+        return FilmChapters.Of(film).Where(c => c.Time < duration - 0.5 || c.Time <= 0.001).ToList();
     }
 
     private static string Escape(string text)

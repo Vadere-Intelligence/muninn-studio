@@ -30,6 +30,7 @@ import { Section, SecondsLock, Shell, SummaryFold, TabbedShell, useRememberedTab
 import { TransitionPrefsSection, transitionPrefsSummary } from '@/components/SettingsPanel';
 import { useTransitionPrefs } from '@/lib/transitionPrefs';
 import { RandomButton, randomTransition, TransitionPicker, useTransitions } from '@/components/inspector/TransitionPicker';
+import { ChaptersSection } from '@/components/inspector/ChaptersSection';
 import { TrimEditor } from '@/components/inspector/TrimEditor';
 import { BestMoments } from '@/components/inspector/BestMoments';
 import { LongVideosSettings, longVideosSummary } from '@/components/inspector/LongVideosSettings';
@@ -90,6 +91,8 @@ interface Props {
   /** What the overlay panels need from the editor (playhead, live preview). */
   overlay: Omit<OverlayPanelProps, 'session' | 'id' | 'onSelect' | 'onClose'> & { onCollageCreated: (clipId: string) => void };
   live: LiveLook;
+  /** Moves the playhead of the film. */
+  onSeek: (time: number) => void;
   /** «Editor grande» of a photo scene: opens the big photo editor on it. */
   onOpenPhotoEditor?: (clipId: string) => void;
   /** The inspector is the side panel of the big photo editor: wider, the retouch history in a «Historial» tab of its own, and «Cerrar» closes the editor. */
@@ -107,7 +110,7 @@ function Thumb({ src, className }: { src: string | null; className?: string }): 
 
 // ---- clips ----
 
-function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRemove, onAddText, live, onOpenPhotoEditor, photoMode }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; time: number; clipStarts: Map<string, number>; onClose: () => void; onRemove: (ids: string[]) => void; onAddText: (clipId: string) => void; live: LiveLook; onOpenPhotoEditor?: (clipId: string) => void; photoMode?: boolean }): React.JSX.Element | null {
+function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRemove, onAddText, live, onSeek, onOpenPhotoEditor, photoMode }: { session: Session; ids: string[]; autoKenBurns: Props['autoKenBurns']; time: number; clipStarts: Map<string, number>; onClose: () => void; onRemove: (ids: string[]) => void; onAddText: (clipId: string) => void; live: LiveLook; onSeek: (time: number) => void; onOpenPhotoEditor?: (clipId: string) => void; photoMode?: boolean }): React.JSX.Element | null {
   const { t } = useT();
   const { project, preview, edit } = session;
   const film = project.films[0]!;
@@ -226,6 +229,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
             total={info.duration}
             start={first.in ?? 0}
             length={isFrozen(first) ? Math.min(visible, 1) : visible * speedOf(first)}
+            marks={first.chapterMarks ?? undefined}
             onCommit={(start, length) => {
               edit(
                 (p) => mapClip(p, first.id, (c) => ({ ...c, in: start, durationLocked: true })),
@@ -256,6 +260,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
         />
         {first.kenBurns ? <KenBurnsEditor key={first.id} clip={first} thumbnail={thumb} frameAspect={frameAspect} value={first.kenBurns} onChange={(kb) => edit((p) => setKenBurns(p, first.id, kb), { kind: 'update' })} /> : null}
       </Section>
+      <ChaptersSection key={`chapters-${first.id}`} session={session} film={film} clip={first} start={clipStarts.get(first.id) ?? 0} playhead={offsetInScene(time, clipStarts.get(first.id) ?? 0, first.duration)} onSeek={onSeek} />
       <VideoTools
         session={session}
         clip={first}
@@ -871,7 +876,7 @@ function SettingsPanel({ session, onClose, onSelect, onVary, projectName, previo
   );
 }
 
-export function Inspector({ session, selection, settingsOpen, autoKenBurns, onClose, onSelect, onRemove, onVary, projectName, previousVersion, text, overlay, live, onOpenPhotoEditor, photoMode }: Props): React.JSX.Element | null {
+export function Inspector({ session, selection, settingsOpen, autoKenBurns, onClose, onSelect, onRemove, onVary, projectName, previousVersion, text, overlay, live, onSeek, onOpenPhotoEditor, photoMode }: Props): React.JSX.Element | null {
   if (settingsOpen) {
     return <SettingsPanel session={session} onClose={onClose} onSelect={onSelect} onVary={onVary} projectName={projectName} previousVersion={previousVersion} live={live} />;
   }
@@ -885,7 +890,7 @@ export function Inspector({ session, selection, settingsOpen, autoKenBurns, onCl
     return <OverlayPanel session={session} id={selection.id} onSelect={(id) => onSelect({ type: 'overlay', id })} onClose={onClose} {...overlay} />;
   }
   if (selection?.type === 'clips') {
-    return <ClipPanel session={session} ids={selection.ids} autoKenBurns={autoKenBurns} time={text.time} clipStarts={text.clipStarts} onClose={onClose} onRemove={onRemove} onAddText={(clipId) => onSelect({ type: 'text', id: null, clipId })} live={live} onOpenPhotoEditor={onOpenPhotoEditor} photoMode={photoMode} />;
+    return <ClipPanel session={session} ids={selection.ids} autoKenBurns={autoKenBurns} time={text.time} clipStarts={text.clipStarts} onClose={onClose} onRemove={onRemove} onAddText={(clipId) => onSelect({ type: 'text', id: null, clipId })} live={live} onSeek={onSeek} onOpenPhotoEditor={onOpenPhotoEditor} photoMode={photoMode} />;
   }
   if (selection?.type === 'transition') {
     return <TransitionPanel session={session} clipId={selection.clipId} onClose={onClose} />;

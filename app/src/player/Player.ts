@@ -225,8 +225,8 @@ export interface PlayerEvents {
   onPart?(view: PhotoView | null): void;
   /** The canvas holds the whole frame right now and a part of it is what goes on screen next: the moment to copy it, to be seen around the part. */
   onWhole?(): void;
-  /** The graphics card dropped the drawing context: this player cannot draw any more (build a new one on a new canvas). */
-  onContextLost?(): void;
+  /** The graphics card dropped the drawing context: this player cannot draw any more (build a new one on a new canvas). `wasPlaying`: the film was playing. */
+  onContextLost?(wasPlaying: boolean): void;
   /** The preview could not be started (its shaders do not compile on this machine). */
   onError?(error: unknown): void;
 }
@@ -372,8 +372,9 @@ export class Player {
       return;
     }
     this.lost = true;
+    const wasPlaying = this.playing;
     this.pause();
-    this.events.onContextLost?.();
+    this.events.onContextLost?.(wasPlaying);
   };
 
   /** A mix shorter than the film must not stop the picture before its end. */

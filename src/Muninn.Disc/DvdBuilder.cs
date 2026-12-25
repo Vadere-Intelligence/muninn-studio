@@ -32,22 +32,44 @@ public sealed record DvdTools(string DvdAuthor, string Spumux, string IsoTool, s
             return dirs.Select(d => Path.Combine(d, name + Muninn.Core.Platforms.Platform.ExeSuffix)).FirstOrDefault(File.Exists) ?? Muninn.Core.Platforms.ToolLocator.Find(name);
         }
 
-        var author = Find("dvdauthor");
-        var spumux = Find("spumux");
+        return Pick(Find);
+    }
+
+    /// <summary>
+    /// The programs among those <paramref name="find"/> knows. xorriso does not count for the image: it has no <c>-dvd-video</c>, so the disc would be
+    /// encoded whole to fail at its last step. Some distributions call it <c>mkisofs</c> (a link to xorriso), so the real file is what is looked at.
+    /// </summary>
+    public static DvdTools? Pick(Func<string, string?> find)
+    {
+        var author = find("dvdauthor");
+        var spumux = find("spumux");
         if (author is null || spumux is null)
         {
             return null;
         }
 
-        foreach (var (name, kind) in new[] { ("genisoimage", "genisoimage"), ("mkisofs", "genisoimage"), ("xorriso", "xorriso"), (Burning.MacIso.Tool, "hdiutil") })
+        foreach (var (name, kind) in new[] { ("genisoimage", "genisoimage"), ("mkisofs", "genisoimage"), (Burning.MacIso.Tool, "hdiutil") })
         {
-            if (Find(name) is { } iso)
+            if (find(name) is { } iso && !IsXorriso(iso))
             {
                 return new DvdTools(author, spumux, iso, kind);
             }
         }
 
         return null;
+    }
+
+    private static bool IsXorriso(string path)
+    {
+        try
+        {
+            var real = File.ResolveLinkTarget(path, returnFinalTarget: true)?.Name ?? Path.GetFileName(path);
+            return real.StartsWith("xorriso", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     public static DvdTools Locate()
@@ -69,9 +91,7 @@ public sealed record DvdTools(string DvdAuthor, string Spumux, string IsoTool, s
             return Burning.MacIso.Args(folder, iso, volume, "1.02");
         }
 
-        return IsoKind == "xorriso"
-            ? new List<string> { "-as", "mkisofs", "-dvd-video", "-V", volume, "-o", iso, folder }
-            : new List<string> { "-dvd-video", "-V", volume, "-o", iso, folder };
+        return new List<string> { "-dvd-video", "-V", volume, "-o", iso, folder };
     }
 }
 
@@ -431,7 +451,7 @@ public static class DvdBuilder
             await DiscBuilder.Still(Path.Combine(dir, "film.mp4"), DiscBuilder.StillTime(plan, plan.Duration * 0.35), 1920, 1080, Path.Combine(dir, "background.jpg"), ct).ConfigureAwait(false);
             for (var c = 0; c < chapters.Count; c++)
             {
-                await DiscBuilder.Still(Path.Combine(dir, "film.mp4"), DiscBuilder.StillTime(plan, chapters[c].Time), 480, 270, Path.Combine(dir, $"chapter{c + 1}.jpg"), ct).ConfigureAwait(false);
+                await DiscBuilder.Still(Path.Combine(dir, "film.mp4"), DiscBuilder.StillTime(plan, chapters[c]), 480, 270, Path.Combine(dir, $"chapter{c + 1}.jpg"), ct).ConfigureAwait(false);
             }
 
             duration = plan.Duration;

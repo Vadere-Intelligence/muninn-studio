@@ -177,6 +177,12 @@ export interface PairSpec {
   why?: string[];
 }
 
+/** A chapter put by hand inside a video; `time` is a second of the source file. */
+export interface ChapterMark {
+  time: number;
+  title: string;
+}
+
 export interface Clip {
   id: string;
   kind: 'photo' | 'video' | 'map' | 'collage';
@@ -224,6 +230,8 @@ export interface Clip {
   takenAt?: string | null;
   /** Photos only: the clip of a motion photo (Samsung, Google or Apple); null or absent = a plain photo. */
   motion?: MotionSpec | null;
+  /** Video only: the chapters inside this video (see chapters.ts). */
+  chapterMarks?: ChapterMark[] | null;
   /** Photos and videos: hides faces with a tracked blur. */
   faceBlur?: FaceBlurSpec | null;
   /** The path of the crop window that follows the subject (smart reframe); the server writes it. */

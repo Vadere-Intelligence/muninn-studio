@@ -57,6 +57,7 @@ import { isCancelled, rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
 import { useJobsGlance } from '@/lib/jobs';
+import { filmChapters } from '@/lib/chapters';
 import { chapterAt, createClock, sceneAt, useClockValue } from '@/lib/playhead';
 import { useSession, type SaveState } from '@/lib/session';
 import { callWorking } from '@/lib/workingCall';
@@ -424,6 +425,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [glEpoch, setGlEpoch] = useState(0);
   const [glLost, setGlLost] = useState<'recovering' | 'failed' | null>(null);
   const lostAt = useRef(0);
+  // The film was playing when the card dropped the preview: it goes on from there when the preview is back, and meanwhile it has not ended.
+  const [resuming, setResumingState] = useState(false);
+  const resumeRef = useRef(false);
+  const setResume = useCallback((on: boolean) => {
+    resumeRef.current = on;
+    setResumingState(on);
+  }, []);
   const firstPlayer = useRef(true);
   // After a retry that did not help, the panel says the last way out (the graphics driver may refuse a new preview until Muninn starts again).
   const [retried, setRetried] = useState(false);
@@ -473,7 +481,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           setError(e instanceof Error ? e.message : String(e));
           setGlLost((g) => (g === 'recovering' ? 'failed' : g));
         },
-        onContextLost: () => {
+        onContextLost: (wasPlaying) => {
+          setResume(wasPlaying);
           freeze.current.reset();
           setFrozen(false);
           const now = performance.now();
@@ -505,6 +514,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
           setPlaying((prev) => (prev === p ? prev : p));
           if (p) {
             setHasPlayed(true);
+            setResume(false);
           }
         },
         onWhole: () => {
@@ -566,6 +576,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     // First time: start on a frame with something to see (the very first one is the fade from black). After an edit: stay where the playhead was.
     player.seek(alone ? player.duration / 2 : firstPlayer.current ? Math.min(1.6, player.duration / 2) : Math.min(timeRef.current, player.duration - 0.05));
     firstPlayer.current = false;
+    if (resumeRef.current && !alone) {
+      player.play();
+    }
     // Hooks for the e2e battery and the review scripts only (see `debugHooks` in the preload).
     const hooks = window.muninn.debugHooks
       ? {
@@ -785,10 +798,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const visible = useMemo(() => film.tracks.visual.map((_, i) => visibleSeconds(film, i)), [film]);
 
   const currentId = useClockValue(playhead, (time) => sceneAt(plan.clips, fps, time));
-  const chapter = useClockValue(playhead, (time) => chapterAt(film.chapters, time));
 
   const currentOverlayIsBlur = selection?.type === 'overlay' && !!selection.id && overlayItems(film).find((o) => o.id === selection.id)?.kind === 'blur';
   const clipStartMap = useMemo(() => new Map(plan.clips.map((c) => [c.id, c.startFrame / fps])), [plan, fps]);
+  const chapters = useMemo(() => filmChapters(film, clipStartMap), [film, clipStartMap]);
+  const chapter = useClockValue(playhead, (time) => chapterAt(chapters, time));
 
   /** Shows a change of an overlay in the preview straight away (sliders and dragging); saving happens when the gesture ends. */
   const liveOverlay = useCallback(
@@ -923,8 +937,13 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const toggle = useCallback(() => {
     rangeEnd.current = null;
+    if (resumeRef.current) {
+      // the preview is being rebuilt: pressing pause means it stays paused when it is back
+      setResume(false);
+      return;
+    }
     playerRef.current?.toggle();
-  }, []);
+  }, [setResume]);
   /** A moment when the clip is fully on screen: its start plus the transition that brings it in. */
   const shownAt = useCallback(
     (clipId: string): number | null => {
@@ -1466,10 +1485,11 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       void document.exitFullscreen().catch(() => undefined);
     }
     if (viewRef.current === 'premiere') {
+      setResume(false);
       playerRef.current?.pause();
     }
     setView('normal');
-  }, []);
+  }, [setResume]);
   const toggleFull = useCallback(() => {
     if (viewRef.current === 'normal') {
       setView('full');
@@ -2298,10 +2318,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                       playing={playing}
                       time={time}
                       duration={duration}
-                      chapters={film.chapters}
+                      chapters={chapters}
                       clipStarts={clipStarts}
                       muted={muted}
-                      showEnd={view === 'premiere' && hasPlayed && !playing}
+                      showEnd={view === 'premiere' && hasPlayed && !playing && !resuming}
                       onToggle={toggle}
                       onSeek={seekTo}
                       onMute={toggleMuted}
@@ -2379,7 +2399,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 <PlayTime clock={playhead} duration={duration} />
                 <MuteButton muted={muted} onClick={toggleMuted} />
               </div>
-              <AtTime clock={playhead}>{(time) => <Scrubber duration={duration} time={time} chapters={film.chapters} clipStarts={clipStarts} onSeek={seekTo} />}</AtTime>
+              <AtTime clock={playhead}>{(time) => <Scrubber duration={duration} time={time} chapters={chapters} clipStarts={clipStarts} onSeek={seekTo} />}</AtTime>
               <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} pressed={audioOpen && audioTab === 'sounds'} onOpen={() => openAudio('sounds', null, 'music')} />
               <MusicLane compact film={film} duration={duration} clock={playhead} onChange={changeSongs} onAdd={pickSongs} />
               {hasLayers ? (
@@ -2496,6 +2516,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                       },
                     }}
                     live={live}
+                    onSeek={seekTo}
                   />
                 )}
               </AtTime>

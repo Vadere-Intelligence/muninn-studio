@@ -210,10 +210,24 @@ export function App(): React.JSX.Element {
     });
   }));
 
+  // The work the loading screen is for. A film asked for while another one loads replaces it at once, but its screen is still there for a moment: what the
+  // first one brings by then must not take the place of the second (FE-06).
+  const loadingJob = useRef<Job | null>(null);
+  /** True when this work is still the one wanted; it is over then. */
+  const finishJob = (job: Job): boolean => {
+    if (loadingJob.current !== job) {
+      return false;
+    }
+    loadingJob.current = null;
+    return true;
+  };
+
   const startCreate = useCallback((request: NewProjectRequest) => {
     void leaveEditor().then((ok) => {
       if (ok) {
-        setScreen((s) => ({ name: 'loading', job: createJob(request), back: s.name === 'editor' ? editorPath.current : null, fromName: s.name === 'editor' ? s.loaded.project.name || t('misc.app.defaultFilmName') : '', request }));
+        const job = createJob(request);
+        loadingJob.current = job;
+        setScreen((s) => ({ name: 'loading', job, back: s.name === 'editor' ? editorPath.current : null, fromName: s.name === 'editor' ? s.loaded.project.name || t('misc.app.defaultFilmName') : '', request }));
       }
     });
   }, [createJob, leaveEditor]);
@@ -221,7 +235,9 @@ export function App(): React.JSX.Element {
   const startBlank = useCallback((request: BlankProjectRequest) => {
     void leaveEditor().then((ok) => {
       if (ok) {
-        setScreen({ name: 'loading', job: blankJob(request), back: null, fromName: '' });
+        const job = blankJob(request);
+        loadingJob.current = job;
+        setScreen({ name: 'loading', job, back: null, fromName: '' });
       }
     });
   }, [blankJob, leaveEditor]);
@@ -243,7 +259,12 @@ export function App(): React.JSX.Element {
       }
       editorPath.current = path;
       // The same project asked for again while it is opening (a repeated Ctrl+O) goes on loading; another one replaces it.
-      setScreen((s) => (s.name === 'loading' && s.job.path === path ? s : { name: 'loading', job: openJob(path), back: null, fromName: '' }));
+      if (loadingJob.current?.path === path) {
+        return;
+      }
+      const job = openJob(path);
+      loadingJob.current = job;
+      setScreen({ name: 'loading', job, back: null, fromName: '' });
     });
   }, [openJob, leaveEditor]);
 
@@ -332,6 +353,9 @@ export function App(): React.JSX.Element {
             key={screen.job.id}
             job={screen.job}
             onDone={(loaded) => {
+              if (!finishJob(screen.job)) {
+                return;
+              }
               if (loaded.path) {
                 void window.muninn.recent.add({ path: loaded.path, name: loaded.project.name || baseName(loaded.path), ...recentCard(loaded) }).then(refreshRecent);
               }
@@ -353,8 +377,21 @@ export function App(): React.JSX.Element {
               }
             }}
             // cancelling the analysis goes back to the start screen with the same folder and songs (RB-25)
-            onCancel={() => (screen.back ? open(screen.back) : setScreen({ name: 'start', prefill: screen.request?.mediaFolder ?? null, prefillSongs: screen.request?.songs }))}
-            onError={(e) => setScreen({ name: 'error', message: friendlyError(e), details: errorDetails(e) })}
+            onCancel={() => {
+              if (!finishJob(screen.job)) {
+                return;
+              }
+              if (screen.back) {
+                open(screen.back);
+              } else {
+                setScreen({ name: 'start', prefill: screen.request?.mediaFolder ?? null, prefillSongs: screen.request?.songs });
+              }
+            }}
+            onError={(e) => {
+              if (finishJob(screen.job)) {
+                setScreen({ name: 'error', message: friendlyError(e), details: errorDetails(e) });
+              }
+            }}
           />
         );
       case 'editor': {

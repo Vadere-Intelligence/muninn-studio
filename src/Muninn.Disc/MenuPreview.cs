@@ -77,14 +77,13 @@ public static class MenuPreview
         var fps = plan.Fps.Value;
         var byId = film.Tracks.Visual.ToDictionary(c => c.Id, c => c);
 
-        async Task<string> Still(double time, int size)
+        async Task<string> Still(double t, int size)
         {
-            var t = DiscBuilder.StillTime(plan, time);
             var (path, at) = PickStillSource(plan, byId, t);
             return await Thumbnails.GetAsync(path, size, cacheDir, at, ct).ConfigureAwait(false);
         }
 
-        var background = await Still(plan.Duration * 0.35, 1920).ConfigureAwait(false);
+        var background = await Still(DiscBuilder.StillTime(plan, plan.Duration * 0.35), 1920).ConfigureAwait(false);
         var thumbs = new string[chapters.Count];
         var gate = new SemaphoreSlim(4);
         await Task.WhenAll(chapters.Select(async (chapter, i) =>
@@ -92,7 +91,7 @@ public static class MenuPreview
             await gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                thumbs[i] = await Still(chapter.Time, thumbSize).ConfigureAwait(false);
+                thumbs[i] = await Still(DiscBuilder.StillTime(plan, chapter), thumbSize).ConfigureAwait(false);
             }
             finally
             {

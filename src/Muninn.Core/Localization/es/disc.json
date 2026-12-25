@@ -39,7 +39,7 @@
   "disc.burn.win.noImapi": "Este Windows no tiene el servicio de grabación de discos (IMAPI).",
   "disc.burn.win.noRecorder": "No encuentro esa grabadora.",
   "disc.chapter.start": "Inicio",
-  "disc.dvd.installHint": "Instala dvdauthor (en Arch: sudo pacman -S dvdauthor cdrtools) o pon su carpeta en MUNINN_DVDAUTHOR_DIR.",
+  "disc.dvd.installHint": "Para crear un DVD hacen falta dvdauthor y mkisofs o genisoimage (en Arch: sudo pacman -S dvdauthor cdrtools). También puedes poner su carpeta en MUNINN_DVDAUTHOR_DIR.",
   "disc.dvd.staticMenu": "El fondo en movimiento solo está disponible en Blu-ray: el menú del DVD es fijo.",
   "disc.image.tooSmall": "La imagen del disco ha salido más pequeña que sus archivos: la herramienta ha dejado fuera alguno (por ejemplo, un vídeo de más de 4 GB). No se ha guardado.",
   "disc.imapi.becomingReady": "La grabadora aún está preparando el disco. Espera unos segundos y vuelve a intentarlo.",

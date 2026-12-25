@@ -516,6 +516,9 @@ public sealed record Clip
     /// <summary>Video only: speed, direction, stabilisation, rotation and clean-up chosen by hand (null = as filmed).</summary>
     public VideoEdit? Video { get; init; }
 
+    /// <summary>Video only: chapters put by hand inside this video. The ones outside the part that is shown are kept but do nothing. Null = none.</summary>
+    public List<ChapterMark>? ChapterMarks { get; init; }
+
     /// <summary>Photos and videos: hides faces with a tracked blur (null = none).</summary>
     public FaceBlurSpec? FaceBlur { get; init; }
 
@@ -737,7 +740,15 @@ public sealed record SubtitleTrack
 }
 
 /// <param name="Song">Music file the chapter was made for (one chapter per song); null for chapters that follow the pictures (day / place / theme).</param>
-public sealed record Chapter(string Title, double Time, string? Song = null);
+public sealed record Chapter(string Title, double Time, string? Song = null)
+{
+    /// <summary>Made from a <see cref="ChapterMark"/> of a video (see <c>FilmChapters</c>): it can fall in the middle of a scene. Never written to the project.</summary>
+    [JsonIgnore]
+    public bool FromMark { get; init; }
+}
+
+/// <summary>A chapter the person put inside a video. <paramref name="Time"/> is a second of the source file, so the mark stays on its picture when the scene is trimmed, moved, cut or given another speed.</summary>
+public sealed record ChapterMark(double Time, string Title);
 
 public enum TitleKind
 {
