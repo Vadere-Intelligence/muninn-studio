@@ -10,17 +10,18 @@ namespace Muninn.Analysis.Pipeline;
 public sealed class PhotoAnalyzer : IDisposable
 {
     public const int WorkingSide = 1024;
-    private readonly ClipService _clip;
+    private readonly ClipService? _clip;
     private readonly FaceService? _faces;
 
-    public PhotoAnalyzer(OnnxRuntimeFactory factory)
+    /// <param name="framingOnly">Only what the framing of a photo needs (faces, subject, sharpness): the CLIP model, over a gigabyte, is not loaded and <see cref="Encode"/> cannot be used.</param>
+    public PhotoAnalyzer(OnnxRuntimeFactory factory, bool framingOnly = false, int clipThreads = 0)
     {
-        _clip = new ClipService(factory);
+        _clip = framingOnly ? null : new ClipService(factory, clipThreads);
         // The face models are optional (the in-app downloader fetches them): without them photos are analysed with no faces.
         _faces = FaceService.ModelsInstalled ? new FaceService(factory) : null;
     }
 
-    public ClipService Clip => _clip;
+    public ClipService Clip => _clip ?? throw new InvalidOperationException("This analyzer was made for the framing only.");
 
     /// <summary>The face models, or null when they are not installed.</summary>
     public FaceService? Faces => _faces;
@@ -74,8 +75,13 @@ public sealed class PhotoAnalyzer : IDisposable
         var focus = FocusRegionEstimator.Estimate(image, faces);
         Add(4, t);
         t = Now();
-        var clipInput = new float[3 * ClipService.Size * ClipService.Size];
-        ClipService.Preprocess(image, clipInput);
+        var clipInput = Array.Empty<float>();
+        if (_clip is not null)
+        {
+            clipInput = new float[3 * ClipService.Size * ClipService.Size];
+            ClipService.Preprocess(image, clipInput);
+        }
+
         Add(5, t);
 
         var raw = new PhotoRaw
@@ -121,7 +127,7 @@ public sealed class PhotoAnalyzer : IDisposable
         }
 
         var t = Now();
-        var (embs, aes) = _clip.Encode(flat, batch.Count);
+        var (embs, aes) = Clip.Encode(flat, batch.Count);
         Add(6, t);
         for (var i = 0; i < batch.Count; i++)
         {
@@ -133,7 +139,7 @@ public sealed class PhotoAnalyzer : IDisposable
 
     public void Dispose()
     {
-        _clip.Dispose();
+        _clip?.Dispose();
         _faces?.Dispose();
     }
 }

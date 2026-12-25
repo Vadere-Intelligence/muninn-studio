@@ -109,9 +109,48 @@ public sealed class AnalysisCache
         return Convert.ToHexString(SHA256.HashData(fs)).ToLowerInvariant();
     }
 
-    public PhotoRaw? TryGetPhoto(string hash)
+    /// <summary>Videos up to this size are hashed whole, like photos.</summary>
+    public const long WholeVideoBytes = 64L << 20;
+
+    private const int VideoBlocks = 16;
+    private const int VideoBlockBytes = 1 << 20;
+
+    /// <summary>
+    /// What identifies a video in the caches. A big one is not read whole (that is the time of copying it): its size and sixteen blocks of one megabyte
+    /// spread from its beginning to its end. A file changed in place, with the same size and only between those blocks, would pass for the old one; the
+    /// date in <see cref="FileHashIndex"/> does not help there, as this value is what the caches are named after.
+    /// </summary>
+    public static string HashVideo(string path)
     {
-        var path = Path.Combine(_dir, hash + ".photo.json");
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.RandomAccess);
+        var length = fs.Length;
+        if (length <= WholeVideoBytes)
+        {
+            return HashFile(path);
+        }
+
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        sha.AppendData(System.Text.Encoding.ASCII.GetBytes($"muninn-video-1|{length.ToString(System.Globalization.CultureInfo.InvariantCulture)}|"));
+        var block = new byte[VideoBlockBytes];
+        for (var i = 0; i < VideoBlocks; i++)
+        {
+            fs.Position = (long)((length - VideoBlockBytes) * (i / (double)(VideoBlocks - 1)));
+            fs.ReadExactly(block);
+            sha.AppendData(block);
+        }
+
+        return Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
+    }
+
+    /// <summary>The whole analysis of a photo, or null.</summary>
+    public PhotoRaw? TryGetPhoto(string hash) => ReadPhoto(hash, ".photo.json");
+
+    /// <summary>What the framing of a photo needs (faces, subject): from its whole analysis when there is one, otherwise from the short one of a photo added by hand.</summary>
+    public PhotoRaw? TryGetFraming(string hash) => TryGetPhoto(hash) ?? ReadPhoto(hash, ".framing.json");
+
+    private PhotoRaw? ReadPhoto(string hash, string suffix)
+    {
+        var path = Path.Combine(_dir, hash + suffix);
         if (!File.Exists(path))
         {
             return null;
@@ -129,10 +168,15 @@ public sealed class AnalysisCache
         }
     }
 
-    public void PutPhoto(PhotoRaw raw)
+    public void PutPhoto(PhotoRaw raw) => WritePhoto(raw, ".photo.json");
+
+    /// <summary>Keeps an analysis made without CLIP apart, so nothing takes it for a whole one.</summary>
+    public void PutFraming(PhotoRaw raw) => WritePhoto(raw, ".framing.json");
+
+    private void WritePhoto(PhotoRaw raw, string suffix)
     {
         raw.Schema = Schema;
-        var path = Path.Combine(_dir, raw.Hash + ".photo.json");
+        var path = Path.Combine(_dir, raw.Hash + suffix);
         var tmp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
         File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(raw, AnalysisJson.Compact));
         File.Move(tmp, path, true);

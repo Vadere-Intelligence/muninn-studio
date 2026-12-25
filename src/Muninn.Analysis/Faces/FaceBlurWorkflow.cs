@@ -113,7 +113,7 @@ public static class FaceBlurWorkflow
     {
         var chosen = ReframeModes.Normalize(mode ?? project.Reframe);
         var photos = project.Films.SelectMany(f => f.Tracks.Visual).Where(c => c.Kind == ClipKind.Photo).SelectMany(c => c.Pair is { } pair ? new[] { c.Source, pair.Source } : new[] { c.Source }).Distinct(StringComparer.Ordinal).Where(File.Exists).ToList();
-        var insights = await Task.Run(() => PhotoFocusService.Analyze(photos, aiCache, null, ct), ct).ConfigureAwait(false);
+        var insights = await Task.Run(() => PhotoFocusService.Analyze(photos, aiCache, null, ct, framingOnly: true), ct).ConfigureAwait(false);
         Dictionary<string, ReframeSpec>? paths = null;
         if (chosen == ReframeModes.Smart && !FaceService.ModelsInstalled)
         {

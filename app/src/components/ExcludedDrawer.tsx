@@ -245,6 +245,9 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
   const [library, setLibrary] = useState<SearchHit[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [people, setPeople] = useState<{ number: number; photos: number; sample: string }[]>([]);
+  /** Photos looked at so far, while the engine works out what is in the ones added by hand; null when there is nothing to wait for. */
+  const [looking, setLooking] = useState<{ done: number; total: number } | null>(null);
+  const [contentReady, setContentReady] = useState(0);
   const excludedCount = project.films[0]?.excluded.length ?? 0;
 
   // Free-text search (what a photo shows, a date, a place, a person), a moment after the last key.
@@ -285,7 +288,27 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, text, scope]);
+  }, [open, text, scope, contentReady]);
+
+  // Adding photos by hand only works out their framing: what is in them is looked at here, the first time somebody may search, and never in the way.
+  // Closing the drawer stops it; it goes on from there the next time.
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const call = rpc<{ prepared: number; pending: number }>('media.prepareSearch', { project }, (p) => setLooking(p.done < p.total ? { done: p.done, total: p.total } : null));
+    call.promise
+      .then((r) => {
+        if (r.prepared > 0) {
+          setContentReady((n) => n + 1);
+        }
+      })
+      // cancelled, or no analysis models: the search works with the date, the place and the people
+      .catch(() => undefined)
+      .finally(() => setLooking(null));
+    return () => call.cancel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, project.films[0]?.tracks.visual.length]);
 
   // The whole library (an empty search): the list of "Todas" and "En la película", and the source of the search ideas.
   useEffect(() => {
@@ -424,6 +447,11 @@ export function ExcludedDrawer({ open, onOpenChange, project, onAdded, onAddFile
             ) : null}
           </div>
           <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 pb-6" data-testid={text === '' && scope === 'excluded' ? 'excluded-list' : 'search-results'}>
+            {looking && text !== '' ? (
+              <p className="text-xs text-muted-foreground tabular" data-testid="search-preparing">
+                {t('editor.drawer.looking', { done: looking.done, total: looking.total })}
+              </p>
+            ) : null}
             {text !== '' ? <SearchResults found={found} searching={searching} busy={busy} error={error} onAdd={(s) => void add([s])} onShow={show} /> : null}
             {text === '' && scope !== 'excluded' ? (
               library === null ? (

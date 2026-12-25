@@ -7,9 +7,9 @@ using Muninn.Analysis.Runtime;
 namespace Muninn.Analysis.Video.Highlights;
 
 /// <summary>
-/// Reads a video once and measures what makes a moment worth keeping, a value per second (see <see cref="HighlightSignals"/>). Three passes run side by
-/// side like in <see cref="VideoAnalyzer"/>: motion (10 fps at 96x54), still pictures (about one per second: sharpness, exposure, faces, aesthetic score)
-/// and sound (loudness bursts and the voice detector). Every model is optional: a missing one drops its signal instead of failing.
+/// Reads a video once and measures what makes a moment worth keeping, a value per second (see <see cref="HighlightSignals"/>). As in <see cref="VideoAnalyzer"/>,
+/// the picture is decoded once for the motion (10 fps at 96x54) and the still pictures (about one per second: sharpness, exposure, faces, aesthetic score),
+/// and the sound (loudness bursts and the voice detector) is read at the same time. Every model is optional: a missing one drops its signal instead of failing.
 /// </summary>
 public sealed class HighlightAnalyzer
 {
@@ -41,13 +41,13 @@ public sealed class HighlightAnalyzer
         using var passes = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var token = passes.Token;
 
-        var motionTask = Task.Run(() => MotionPass(path, seconds, token), token);
+        var motionReader = new MotionReader();
         Task<AudioResult>? audioTask = info.HasAudio ? Task.Run(() => AudioPass(path, seconds, token), token) : null;
 
         try
         {
-            signals.Samples = SamplePass(path, duration, info.Width, info.Height, signals, token);
-            var motion = motionTask.GetAwaiter().GetResult();
+            signals.Samples = SamplePass(path, duration, info.Width, info.Height, signals, motionReader, token);
+            var motion = motionReader.Result(seconds);
             signals.Activity = motion.Activity;
             signals.Shake = motion.Shake;
             signals.Cuts = motion.Cuts;
@@ -93,7 +93,6 @@ public sealed class HighlightAnalyzer
         catch
         {
             passes.Cancel();
-            Quiet(motionTask);
             if (audioTask is not null)
             {
                 Quiet(audioTask);
@@ -137,15 +136,17 @@ public sealed class HighlightAnalyzer
 
     internal sealed record MotionResult(double[] Activity, double[] Shake, List<double> Cuts, List<double> Calm, int Frames);
 
-    private static MotionResult MotionPass(string path, int seconds, CancellationToken ct)
+    /// <summary>Compares each small frame with the one before.</summary>
+    private sealed class MotionReader
     {
-        var residual = new List<double> { 0 };
-        var jerk = new List<double> { 0 };
-        var hist = new List<double> { 0 };
-        byte[]? prev = null;
-        float[]? prevGray = null;
-        (int dx, int dy) lastShift = (0, 0);
-        Ffmpeg.ReadFrames(path, MotionFps, VideoAnalyzer.MotionW, VideoAnalyzer.MotionH, (_, buf) =>
+        private readonly List<double> _residual = new() { 0 };
+        private readonly List<double> _jerk = new() { 0 };
+        private readonly List<double> _hist = new() { 0 };
+        private byte[]? _prev;
+        private float[]? _prevGray;
+        private (int dx, int dy) _lastShift;
+
+        public void OnFrame(int index, byte[] buf)
         {
             var gray = new float[VideoAnalyzer.MotionW * VideoAnalyzer.MotionH];
             for (int p = 0, q = 0; p < gray.Length; p++, q += 3)
@@ -153,22 +154,22 @@ public sealed class HighlightAnalyzer
                 gray[p] = (0.299f * buf[q]) + (0.587f * buf[q + 1]) + (0.114f * buf[q + 2]);
             }
 
-            if (prev is not null && prevGray is not null)
+            if (_prev is not null && _prevGray is not null)
             {
-                var shift = VideoAnalyzer.EstimateShift(prevGray, gray);
-                residual.Add(Residual(prevGray, gray, shift.dx, shift.dy));
-                var ddx = shift.dx - lastShift.dx;
-                var ddy = shift.dy - lastShift.dy;
-                jerk.Add(Math.Sqrt((ddx * ddx) + (ddy * ddy)) / VideoAnalyzer.MotionW);
-                hist.Add(VideoAnalyzer.HistDiff(prev, buf));
-                lastShift = shift;
+                var shift = VideoAnalyzer.EstimateShift(_prevGray, gray);
+                _residual.Add(Residual(_prevGray, gray, shift.dx, shift.dy));
+                var ddx = shift.dx - _lastShift.dx;
+                var ddy = shift.dy - _lastShift.dy;
+                _jerk.Add(Math.Sqrt((ddx * ddx) + (ddy * ddy)) / VideoAnalyzer.MotionW);
+                _hist.Add(VideoAnalyzer.HistDiff(_prev, buf));
+                _lastShift = shift;
             }
 
-            prev = buf;
-            prevGray = gray;
-        }, ct: ct);
+            _prev = buf;
+            _prevGray = gray;
+        }
 
-        return Summarise(residual, jerk, hist, seconds);
+        public MotionResult Result(int seconds) => Summarise(_residual, _jerk, _hist, seconds);
     }
 
     /// <summary>Mean absolute difference of the central part of two frames after the camera movement (<paramref name="dx"/>, <paramref name="dy"/>) is taken out.</summary>
@@ -278,16 +279,21 @@ public sealed class HighlightAnalyzer
     private AudioResult AudioPass(string path, int seconds, CancellationToken ct)
     {
         var rate = SileroVad.SampleRate;
-        var audio = Ffmpeg.ReadAudio(path, rate, ct: ct);
-        ct.ThrowIfCancellationRequested();
-        var (interest, audible) = Interest(audio, rate, seconds);
+        using var detector = ModelLocator.HasModel("silero_vad.onnx") ? new SileroVad(_factory) : null;
+        var listener = detector?.Listen();
+        var meter = new SoundMeter(rate, seconds);
+        Ffmpeg.ReadAudioBlocks(path, rate, block =>
+        {
+            meter.Add(block);
+            listener?.Add(block);
+        }, ct: ct);
+        var (interest, audible) = meter.Interest();
         var speech = new double[seconds];
         var ranges = new List<double[]>();
         var vad = false;
-        if (audible && ModelLocator.HasModel("silero_vad.onnx"))
+        if (audible && listener is not null)
         {
-            using var detector = new SileroVad(_factory);
-            foreach (var r in detector.Speech(audio))
+            foreach (var r in listener.Speech())
             {
                 ranges.Add(new[] { r.Start, r.End });
             }
@@ -315,33 +321,79 @@ public sealed class HighlightAnalyzer
     /// </summary>
     internal static (double[] Interest, bool Audible) Interest(float[] audio, int rate, int seconds)
     {
-        var db = new double[seconds];
-        var zcr = new double[seconds];
-        for (var s = 0; s < seconds; s++)
+        var meter = new SoundMeter(rate, seconds);
+        meter.Add(audio);
+        return meter.Interest();
+    }
+
+    /// <summary>Loudness and zero crossings of every second of a sound that arrives in blocks of any length.</summary>
+    private sealed class SoundMeter
+    {
+        private readonly int _rate;
+        private readonly double[] _db;
+        private readonly double[] _zcr;
+        private int _second;
+        private int _count;
+        private int _crossings;
+        private double _sum;
+        private float _last;
+
+        public SoundMeter(int rate, int seconds)
         {
-            var from = s * rate;
-            var to = Math.Min(audio.Length, from + rate);
-            if (to - from < rate / 4)
-            {
-                db[s] = -90;
-                continue;
-            }
-
-            double sum = 0;
-            var crossings = 0;
-            for (var i = from; i < to; i++)
-            {
-                sum += audio[i] * audio[i];
-                if (i > from && (audio[i] >= 0) != (audio[i - 1] >= 0))
-                {
-                    crossings++;
-                }
-            }
-
-            db[s] = 20 * Math.Log10(Math.Sqrt(sum / (to - from)) + 1e-6);
-            zcr[s] = crossings / (double)(to - from);
+            _rate = rate;
+            _db = new double[seconds];
+            _zcr = new double[seconds];
+            Array.Fill(_db, -90);
         }
 
+        public void Add(ReadOnlySpan<float> block)
+        {
+            foreach (var v in block)
+            {
+                if (_second >= _db.Length)
+                {
+                    return;
+                }
+
+                _sum += v * v;
+                if (_count > 0 && (v >= 0) != (_last >= 0))
+                {
+                    _crossings++;
+                }
+
+                _last = v;
+                if (++_count == _rate)
+                {
+                    Close();
+                }
+            }
+        }
+
+        public (double[] Interest, bool Audible) Interest()
+        {
+            // the last second counts when a quarter of it is there
+            if (_second < _db.Length && _count >= _rate / 4 && _count > 0)
+            {
+                Close();
+            }
+
+            return Score(_db, _zcr);
+        }
+
+        private void Close()
+        {
+            _db[_second] = 20 * Math.Log10(Math.Sqrt(_sum / _count) + 1e-6);
+            _zcr[_second] = _crossings / (double)_count;
+            _second++;
+            _count = 0;
+            _crossings = 0;
+            _sum = 0;
+        }
+    }
+
+    private static (double[] Interest, bool Audible) Score(double[] db, double[] zcr)
+    {
+        var seconds = db.Length;
         var sorted = db.OrderBy(x => x).ToArray();
         if (sorted.Length == 0 || sorted[(int)(sorted.Length * 0.95)] < -55)
         {
@@ -372,7 +424,7 @@ public sealed class HighlightAnalyzer
 
     // ---- still pictures ----
 
-    private List<FrameSample> SamplePass(string path, double duration, int width, int height, HighlightSignals signals, CancellationToken ct)
+    private List<FrameSample> SamplePass(string path, double duration, int width, int height, HighlightSignals signals, MotionReader motion, CancellationToken ct)
     {
         var stride = duration < 30 ? 0.5 : Math.Max(1.0, duration / MaxSamples);
         var fps = 1 / stride;
@@ -451,7 +503,8 @@ public sealed class HighlightAnalyzer
 
         try
         {
-            Ffmpeg.ReadFrames(path, fps, w, h, (i, buf) =>
+            var small = new Ffmpeg.FrameSeries(MotionFps, VideoAnalyzer.MotionW, VideoAnalyzer.MotionH, motion.OnFrame);
+            var stills = new Ffmpeg.FrameSeries(fps, w, h, (i, buf) =>
             {
                 pending.Add((i, buf));
                 if (pending.Count >= 32)
@@ -459,7 +512,12 @@ public sealed class HighlightAnalyzer
                     ct.ThrowIfCancellationRequested();
                     Process();
                 }
-            }, ct: ct);
+            }, () =>
+            {
+                pending.Clear();
+                samples.Clear();
+            });
+            Ffmpeg.ReadTwoSeries(path, small, stills, (double)width * height * duration, ct);
             ct.ThrowIfCancellationRequested();
             Process();
         }

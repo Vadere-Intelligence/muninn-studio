@@ -16,12 +16,16 @@ public sealed class ClipService : IDisposable
     private readonly InferenceSession _aesthetic;
     private readonly object _gate = new();
 
-    public ClipService(OnnxRuntimeFactory factory)
+    /// <param name="cpuThreads">Cores the image model may use when there is no graphics card for it; 0 = all.</param>
+    public ClipService(OnnxRuntimeFactory factory, int cpuThreads = 0)
     {
-        _image = factory.Create(ModelLocator.Model("clip_vit_l14_image.onnx"));
+        _image = factory.Create(ModelLocator.Model("clip_vit_l14_image.onnx"), cpuThreads: cpuThreads);
         // 4 MB MLP: CPU is enough and avoids another GPU context.
         _aesthetic = factory.Create(ModelLocator.Model("aesthetic_l14.onnx"), allowGpu: false, cpuThreads: 2);
     }
+
+    /// <summary>True when both models are on disk.</summary>
+    public static bool ModelsInstalled => ModelLocator.HasModel("clip_vit_l14_image.onnx") && ModelLocator.HasModel("aesthetic_l14.onnx");
 
     /// <summary>CLIP preprocessing: shortest side to 224 (area/bicubic-like), centre crop, normalise.</summary>
     public static void Preprocess(RgbImage image, Span<float> dest)

@@ -77,6 +77,8 @@ The best of a group maximises `quality` + people terms (more faces up to 4: +0.1
 
 `~/.cache/photostory/analysis/<sha256>.photo.json` / `.video.json` (or `--cache-dir`). Photo files hold the raw measurements, CLIP embedding, hashes and face
 embeddings, so duplicate groups, people clusters, tags, selection and chapters are always recomputed from the cache without re-running any model.
+`<sha256>.framing.json` is the same without CLIP (no embedding, aesthetic score or tags): what a photo added by hand gets, until something needs the rest.
+A video over 64 MB is not read whole: its name in the cache is the SHA-256 of its size and sixteen blocks of 1 MB spread over the file (`AnalysisCache.HashVideo`).
 `AnalysisCache.Schema` is bumped whenever a measurement changes; stale entries are ignored. `--no-cache` forces recomputation.
 
 ## 4. Commands (`muninn`)

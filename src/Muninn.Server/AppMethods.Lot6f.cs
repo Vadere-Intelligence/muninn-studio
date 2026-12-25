@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Muninn.Analysis.Faces;
 using Muninn.Analysis.Integration;
+using Muninn.Analysis.Pipeline;
 using Muninn.Analysis.Search;
 using Muninn.Core.Directing;
 using Muninn.Core.Media;
@@ -40,6 +41,7 @@ public sealed partial class AppMethods
         rpc.Register("render.limits", RenderLimitsCheck);
         rpc.Register("media.search", SearchMedia);
         rpc.Register("media.people", MediaPeople);
+        rpc.Register("media.prepareSearch", PrepareSearch);
         rpc.Register("photo.faces", PhotoFaces);
         rpc.Register("pano.detect", PanoDetect);
         rpc.Register("pano.stitch", PanoStitch);
@@ -54,7 +56,7 @@ public sealed partial class AppMethods
     {
         var p = ctx.Get<PhotoFacesParams>();
         RequireFile(p.Path);
-        var insights = await Task.Run(() => PhotoFocusService.Analyze(new[] { p.Path }, _aiCache, null, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+        var insights = await Task.Run(() => PhotoFocusService.Analyze(new[] { p.Path }, _aiCache, null, ctx.Cancellation, framingOnly: true), ctx.Cancellation).ConfigureAwait(false);
         var fit = p.Fit == "contain-blur" ? FitMode.ContainBlur : FitMode.Cover;
         var imageRect = FocusKenBurns.ImageRect(fit, p.SourceWidth, p.SourceHeight, p.OutputWidth, p.OutputHeight);
         var faces = new List<Rect>();
@@ -157,6 +159,29 @@ public sealed partial class AppMethods
             filters = result.Filters,
             searched = candidates.Count,
         });
+    }
+
+    /// <summary>
+    /// <c>media.prepareSearch</c>: looks at what is in the photos that were added by hand (adding them only works out their framing), so
+    /// <c>media.search</c> finds them by content. Runs while the person keeps working, on a quarter of the cores; every batch is cached, so a
+    /// cancelled call goes on where it was. <c>pending</c> is how many photos still have no content (unreadable ones, or all without the models).
+    /// </summary>
+    private async Task<object?> PrepareSearch(RpcContext ctx)
+    {
+        var p = ctx.Get<ProjectOnlyParams>();
+        var sources = SearchCandidates(p.Project, "all").Select(c => c.Source).Where(MediaProbe.IsPhoto).Distinct(StringComparer.Ordinal).ToList();
+        return await Task.Run<object?>(() =>
+        {
+            var missing = Searcher().WithoutContent(sources, ctx.Cancellation);
+            if (missing.Count == 0 || !ClipService.ModelsInstalled)
+            {
+                return new { prepared = 0, pending = missing.Count };
+            }
+
+            PhotoFocusService.Analyze(missing, _aiCache, null, ctx.Cancellation, (done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = "photos", done, total, current }), gentle: true);
+            var pending = Searcher().WithoutContent(missing, ctx.Cancellation).Count;
+            return new { prepared = missing.Count - pending, pending };
+        }, ctx.Cancellation).ConfigureAwait(false);
     }
 
     /// <summary><c>media.people</c>: the faces that appear in at least two photos of the film and the left-out ones ("Persona 1"...), most frequent first.</summary>
@@ -273,7 +298,7 @@ public sealed partial class AppMethods
             KenBurns = null,
             Why = new List<string> { Loc.T("server.panorama.why", ("count", chosen.Count), ("names", names)) },
         };
-        var insights = await Task.Run(() => PhotoFocusService.Analyze(new[] { output }, _aiCache, null, ctx.Cancellation), ctx.Cancellation).ConfigureAwait(false);
+        var insights = await Task.Run(() => PhotoFocusService.Analyze(new[] { output }, _aiCache, null, ctx.Cancellation, framingOnly: true), ctx.Cancellation).ConfigureAwait(false);
         var framed = OutputReframer.ReframeClip(p.Project, pano, insights);
         var gone = chosen.Skip(1).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
         var visual = film.Tracks.Visual.Where(c => !gone.Contains(c.Id)).Select(c => c.Id == first.Id ? framed : c).ToList();

@@ -52,7 +52,7 @@ public sealed partial class AppMethods
                 files,
                 p.UseAi,
                 skipUnusable: true,
-                (done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = "probing", done, total, current }),
+                (stage, done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage, done, total, current }),
                 ctx.Cancellation).ConfigureAwait(false);
             foreach (var s in skipped)
             {

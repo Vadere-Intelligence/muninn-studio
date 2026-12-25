@@ -123,7 +123,7 @@ Un fotograma del minuto 70 (nº 106.108) sale bien: el acceso a cualquier punto 
 
 ## Lo que sigue limitando
 
-* **Vídeos**: unos 2 s de análisis por vídeo de 20-30 s (dos descodificaciones completas con ffmpeg); con vídeos largos de móvil será lo que más tarde. Una sola descodificación para movimiento y muestras ahorraría un tercio.
+* **Vídeos**: desde 2026-12-24 una sola descodificación da el movimiento y las muestras, en la tarjeta si el vídeo es largo: ver [rendimiento/cargas-grandes.md](rendimiento/cargas-grandes.md).
 * **CLIP en la GPU** es el tope de las fotos (~50/s). Sólo cambiaría con un modelo más pequeño o fp16.
 * **Primera apertura de un proyecto grande**: `preview.prepare` en frío tarda 100 s con 1.610 escenas (se guarda en caché y las siguientes son de 0,4 s). Generar los proxies de forma perezosa alrededor del cursor no está hecho.
 * **Mezcla de audio** (la vista previa ya no espera esto desde 2026-12-15: ver [rendimiento/pelicula-y-sonido.md](rendimiento/pelicula-y-sonido.md); la exportación, sí) de 2 h: `loudnorm` de ffmpeg va a unas 40 veces el tiempo real (3 min por pasada, de 72 a 260 s según la carga de la máquina). Ya no bloquea la apertura, pero hasta que acaba el preescucha no tiene música.
@@ -139,6 +139,7 @@ Revisión de toda la app interacción por interacción, con los tiempos de la 1.
 - [Inspector y editor de fotos](rendimiento/editor-de-fotos.md)
 - [Película y sonido](rendimiento/pelicula-y-sonido.md)
 - [Proyecto, biblioteca, exportación y proceso principal](rendimiento/proyecto-y-biblioteca.md)
+- [Muchas fotos y vídeos de varios GB](rendimiento/cargas-grandes.md)
 
 Se mide sobre la app real con `app/scripts/perf-ui.mjs`, `perf-photo.mjs`, `perf-film.mjs`, `perf-project.mjs` y `perf-start.mjs` (los cuatro primeros usan `perf-lib.mjs`).
 `MUNINN_PERF_APP` mide otra versión compilada con el mismo guion.

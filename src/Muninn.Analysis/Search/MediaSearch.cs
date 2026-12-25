@@ -142,6 +142,16 @@ public sealed class MediaSearch : IDisposable
         return new SearchResult(hits, people.People, english, text is not null, textModel, filters);
     }
 
+    /// <summary>The photos whose content is not known yet: added by hand, where only their framing was worked out.</summary>
+    public IReadOnlyList<string> WithoutContent(IReadOnlyList<string> sources, CancellationToken ct = default)
+    {
+        return sources.Where(s =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return File.Exists(s) && Load(s) is not { Embedding.Length: > 0 };
+        }).ToList();
+    }
+
     /// <summary>People of a list of photos, for the "Personas" chips: "Persona 1" is the face that appears in most photos.</summary>
     public IReadOnlyList<SearchPerson> People(IReadOnlyList<string> sources)
     {
@@ -180,7 +190,7 @@ public sealed class MediaSearch : IDisposable
 
             var key = $"{info.FullName}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
             var hash = Hashes.GetOrAdd(key, _ => AnalysisCache.HashFile(source));
-            return _cache.TryGetPhoto(hash);
+            return _cache.TryGetFraming(hash);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

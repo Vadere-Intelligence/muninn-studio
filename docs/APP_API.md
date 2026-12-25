@@ -413,6 +413,7 @@ Tests: `SongStructureTests` (detection on synthetic songs; the director and the 
 | `canvas.list` | none | `{ aspects: [{ id, width, height }] }` |
 | `media.search` | `{ project, query, scope? }` (`all` default, `film`, `excluded`) | `{ hits: [{ source, clipId, excluded, score, takenAt, place, people[] }], people[], english, contentSearch, textModel, filters[], searched }` |
 | `media.people` | `{ project }` | `{ people: [{ number, photos, sample }] }` |
+| `media.prepareSearch` | `{ project }` | `{ prepared, pending }`. Works out the content of the photos added by hand, with progress; can be cancelled and goes on where it was |
 | `photo.faces` | `{ path, sourceWidth, sourceHeight, outputWidth, outputHeight, fit? }` | `{ faces: [{ x, y, w, h }] }` (camera windows in layout space) |
 | `pano.detect` | `{ project }` | `{ available, groups: [{ clipIds[] }] }` |
 | `pano.stitch` | `{ project, clipIds[] }` | `{ project }` with the shots joined into one scene |
