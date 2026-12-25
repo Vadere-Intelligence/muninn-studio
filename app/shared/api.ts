@@ -7,6 +7,7 @@ export const RPC_METHODS = [
   'project.open',
   'project.save',
   'project.mediaSize',
+  'project.sections',
   'project.retime',
   'preview.prepare',
   'preview.detail',
@@ -361,6 +362,8 @@ export interface MuninnApi {
   pickSaveAs(defaultName: string, ext: string, label: string): Promise<string | null>;
   /** A folder to write into (not to read from). */
   pickOutputFolder(): Promise<string | null>;
+  /** A folder to write several files into, asked for once: their paths in it, in the same order, none of them there yet. */
+  pickOutputFiles(names: string[], ext: string): Promise<string[] | null>;
   /** One file of a kind: a photo, a video or a song. */
   pickFile(kind: 'image' | 'video' | 'audio'): Promise<string | null>;
   /** Asks for the folder with the AI models, keeps it in the app settings and restarts the server with it. Null when cancelled. */

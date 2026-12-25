@@ -16,6 +16,8 @@ import { f, t, useT } from '@/lib/i18n';
 import { fileUrl, isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import type { Progress as ProgressEvent, Project } from '@/lib/types';
 import { plainWarnings } from '@/lib/serverInfo';
+import { filledViews } from '@/lib/sections';
+import { ExportScopePicker, scopedProject, type ExportScope } from '@/components/ExportScope';
 import { cn } from '@/lib/utils';
 
 /** The places of «Exportar» that this panel makes: the share presets and the small extras. */
@@ -68,9 +70,12 @@ export function shareWarningText(w: { code: string; values: Record<string, strin
 
 /** Seconds the film lasts, from its clips (a transition overlaps its neighbours, so this is a little long: only used to bound sliders). */
 export function filmSeconds(project: Project): number {
-  const film = project.films[0];
+  const [film] = project.films;
   if (!film) {
     return 0;
+  }
+  if (project.films.length > 1) {
+    return filledViews(project).reduce((sum, section) => sum + filmSeconds(section), 0);
   }
   const total = film.tracks.visual.reduce((s, c) => s + c.duration, 0);
   const overlap = film.tracks.visual.reduce((s, c) => s + (c.transition?.duration ?? 0), 0);
@@ -217,13 +222,15 @@ function readyTitle(view: ExtraView): string {
  * One of the small destinations of «Exportar»: WhatsApp, Telegram, the TV pendrive, a GIF, a photo of a moment, the frames or only the sound.
  * Progress, the finished screen and errors look like the film's.
  */
-export function ExtrasPanel({ view, project, onBack, onHome, onClose, setBusy, setHeader, playhead = 0 }: { view: ExtraView; project: Project; /** «Atrás»: the list this place was chosen from. */ onBack: () => void; /** «Hacer otra cosa»: the first list. */ onHome: () => void; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; /** Where the editor's playhead is, in seconds: the GIF and the photo start there. */ playhead?: number }): React.JSX.Element {
+export function ExtrasPanel({ view, project: section, whole, onBack, onHome, onClose, setBusy, setHeader, playhead = 0 }: { view: ExtraView; /** The section on screen: a GIF, a photo or the sound are of it. */ project: Project; /** The film with all its sections: what is sent to somebody. */ whole: Project; /** «Atrás»: the list this place was chosen from. */ onBack: () => void; /** «Hacer otra cosa»: the first list. */ onHome: () => void; onClose: () => void; setBusy: (b: boolean) => void; setHeader: (h: DialogHeader | null) => void; /** Where the editor's playhead is, in seconds: the GIF and the photo start there. */ playhead?: number }): React.JSX.Element {
   useT();
   const [phase, setPhase] = useState<Phase>({ name: 'idle' });
+  const preset = presetOf(view);
+  const [scope, setScope] = useState<ExportScope>('all');
+  const project = preset ? scopedProject(whole, section, scope) : section;
   const call = useRef<{ cancel: () => void } | null>(null);
   const total = filmSeconds(project);
   const name = project.name || t('music.extras.defaultName');
-  const preset = presetOf(view);
   useEffect(() => setBusy(phase.name === 'running'), [phase.name, setBusy]);
   useEffect(() => () => call.current?.cancel(), []);
   useEffect(() => {
@@ -262,7 +269,7 @@ export function ExtrasPanel({ view, project, onBack, onHome, onClose, setBusy, s
     };
     // The plan is made when the destination opens: it does not follow every edit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preset]);
+  }, [preset, scope]);
 
   const run = async (label: string, renders: boolean, work: (progress: (p: ProgressEvent) => void) => Promise<{ path: string; note?: string; warnings?: string[] }>): Promise<void> => {
     const started = Date.now();
@@ -398,6 +405,7 @@ export function ExtrasPanel({ view, project, onBack, onHome, onClose, setBusy, s
       }
     >
     <div className="space-y-5">
+      {preset ? <ExportScopePicker whole={whole} section={section} value={scope} onChange={setScope} /> : null}
       {preset ? (
         <div className="space-y-2 text-sm" aria-live="polite" data-testid="share-plan">
           {plan ? (

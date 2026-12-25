@@ -2,23 +2,16 @@ import * as React from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { choiceClass, Section } from '@/components/inspector/parts';
+import { CANVASES, canvasOf } from '@/lib/canvas';
 import { friendlyError } from '@/lib/errors';
-import { cancellable, changeProject } from '@/lib/projectWork';
+import { cancellable } from '@/lib/projectWork';
+import { runWorking } from '@/lib/working';
 import { isCancelled, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
 import { Segmented } from '@/components/ui/segmented';
 import type { ProjectReply, ReframeMode } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { t, useT } from '@/lib/i18n';
-
-export const CANVASES: { id: string; w: number; h: number }[] = [
-  { id: '16:9', w: 16, h: 9 },
-  { id: '9:16', w: 9, h: 16 },
-  { id: '1:1', w: 1, h: 1 },
-  { id: '4:5', w: 4, h: 5 },
-  { id: '4:3', w: 4, h: 3 },
-  { id: '21:9', w: 21, h: 9 },
-];
 
 /** The name and the hint of a canvas shape. */
 function canvasText(id: string): { label: string; hint: string } | null {
@@ -40,13 +33,6 @@ function canvasText(id: string): { label: string; hint: string } | null {
   }
 }
 
-/** The shape of the whole film. The picture, the camera moves, the safe area of the texts and the export all follow it. */
-export function canvasOf(output: { width: number; height: number }): string {
-  const ratio = output.width / Math.max(1, output.height);
-  const found = CANVASES.find((c) => Math.abs(ratio / (c.w / c.h) - 1) < 0.01);
-  return found?.id ?? 'custom';
-}
-
 export function reframeOptions(): { value: ReframeMode; label: string; hint: string }[] {
   return [
     { value: 'smart', label: t('inspector.canvas.smart'), hint: t('inspector.canvas.smartHint') },
@@ -57,7 +43,11 @@ export function reframeOptions(): { value: ReframeMode; label: string; hint: str
 
 /** Puts the film in another shape (or only changes how what does not fit is cut) and adopts the result as one undoable edit. */
 export async function applyCanvas(session: Session, aspect: string, reframe?: ReframeMode, title = t('inspector.canvas.fitting')): Promise<void> {
-  await changeProject(session, { title }, async (base, notice) => (await cancellable(notice, rpc<ProjectReply>('canvas.set', { project: base, aspect, reframe }))).project);
+  // the shape belongs to the whole film: all its sections change with it
+  await runWorking({ title }, async (notice) => {
+    const base = session.currentDocument();
+    session.adoptDocument((await cancellable(notice, rpc<ProjectReply>('canvas.set', { project: base, aspect, reframe }))).project, base);
+  });
 }
 
 export function CanvasSection({ session }: { session: Session }): React.JSX.Element {

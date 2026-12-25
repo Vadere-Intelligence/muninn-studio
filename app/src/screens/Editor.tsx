@@ -11,6 +11,7 @@ import { ExportDialog } from '@/components/ExportDialog';
 import { applyCanvas } from '@/components/inspector/CanvasSection';
 import { AtTime, PlayTime } from '@/components/AtTime';
 import { AddMenu, type AddKind } from '@/components/overlay/AddMenu';
+import { SectionTabs } from '@/components/SectionTabs';
 import { OverlayLayer } from '@/components/overlay/OverlayLayer';
 import { CombinedLane } from '@/components/CombinedLane';
 import { FullOverlay } from '@/components/FullOverlay';
@@ -59,7 +60,8 @@ import { fullPlaylist } from '@/lib/fillMusic';
 import { useJobsGlance } from '@/lib/jobs';
 import { filmChapters } from '@/lib/chapters';
 import { chapterAt, createClock, sceneAt, useClockValue } from '@/lib/playhead';
-import { useSession, type SaveState } from '@/lib/session';
+import { mergeMissing, moveScenes, sectionName } from '@/lib/sections';
+import { useSession, type SaveState, type Session } from '@/lib/session';
 import { callWorking } from '@/lib/workingCall';
 import { useStable } from '@/lib/stable';
 import { autoTrimAdded } from '@/lib/highlights';
@@ -94,6 +96,21 @@ interface Props {
   onReopen?: (() => void) | null;
   /** Opens another project file (a `.muninn` dropped on the editor); this one is saved first. */
   onOpenProject?: ((path: string) => void) | null;
+  /** «+ Sección»: chooses the photos, music and style of another part of this film, called `name` (it is saved first). */
+  onAddSection: (name: string) => void;
+}
+
+/** What goes on being the same when another section comes on screen; everything else in the editor starts again with it. */
+interface Shared {
+  session: Session;
+  /** Fired when the editor goes away: an automatic trim still searching stops (and cancels its calls) instead of editing a project nobody has open. */
+  closing: React.RefObject<AbortController | null>;
+  /** The files of the whole film that are not where they were. */
+  missing: string[];
+  setMissing: React.Dispatch<React.SetStateAction<string[]>>;
+  /** Scenes copied in a section can be pasted in another. */
+  clipboard: React.RefObject<{ clips: Clip[]; items: SceneItems }>;
+  mutedRef: React.RefObject<boolean>;
 }
 
 declare global {
@@ -260,16 +277,29 @@ function HeaderButton({ label, ariaLabel, tip, shortcut, icon, narrow, tight = f
   );
 }
 
-export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, onSaved, openExport, onExportOpenChange, onReopen = null, onOpenProject = null }: Props): React.JSX.Element {
-  const { locale } = useT();
+/** The film that is open: its session, and the editor of the section on screen (a new one for each section, so nothing of one is left over in another). */
+export function Editor(props: Props): React.JSX.Element {
+  const { loaded, onSaved } = props;
   const session = useSession(loaded, onSaved);
-  // Fired when the editor goes away: an automatic trim still searching stops (and cancels its calls) instead of editing a project nobody has open.
   const closing = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     closing.current = controller;
     return () => controller.abort();
   }, []);
+  const [missing, setMissing] = useState<string[]>(() => loaded.missing ?? loaded.preview.missing ?? []);
+  const clipboard = useRef<Shared['clipboard']['current']>({ clips: [], items: { texts: [], overlays: [] } });
+  const mutedRef = useRef(false);
+  // what is told once when a film opens is not told again with every section
+  const first = useRef(session.section);
+  const left = useRef(false);
+  left.current ||= session.section !== first.current;
+  const told = useMemo<Loaded>(() => ({ ...loaded, request: null, skipped: [], missing: [], notice: null, recoveredFrom: null }), [loaded]);
+  return <SectionEditor key={session.section} {...props} loaded={left.current ? told : loaded} session={session} closing={closing} missing={missing} setMissing={setMissing} clipboard={clipboard} mutedRef={mutedRef} />;
+}
+
+function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, previousVersion, openExport, onExportOpenChange, onReopen = null, onOpenProject = null, onAddSection, session, closing, missing, setMissing, clipboard, mutedRef }: Props & Shared): React.JSX.Element {
+  const { locale } = useT();
   const { project, preview } = session;
   const film = project.films[0]!;
   const plan = preview.plan;
@@ -313,10 +343,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const emptyFilm = isEmptyFilm(project);
   const [isNewFilm] = useState(() => loaded.path === null && loaded.request !== null);
   const [view, setView] = useState<'normal' | 'full' | 'premiere'>(isNewFilm ? 'premiere' : 'normal');
-  const [muted, setMuted] = useState(false);
-  const mutedRef = useRef(false);
+  const [muted, setMuted] = useState(() => mutedRef.current);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [missing, setMissing] = useState<string[]>(() => loaded.missing ?? loaded.preview.missing ?? []);
   const [mediaTotal, setMediaTotal] = useState(() => loaded.mediaTotal ?? 0);
   // a film that opens without some of its files says so in a dialog (after the one about its file, if there is one); the bar stays for later
   const [missingOpen, setMissingOpen] = useState(() => (loaded.missing ?? []).length > 0);
@@ -342,8 +370,6 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [mode, setModeState] = useState<EditMode>(() => (readPref('muninn.editMode', 'board') === 'timeline' ? 'timeline' : 'board'));
   const [rippleOn, setRippleOnState] = useState(() => readPref('muninn.ripple', 'on') !== 'off');
   const timelineRef = useRef<TimelineHandle>(null);
-  const sceneClipboard = useRef<Clip[]>([]);
-  const sceneClipboardItems = useRef<SceneItems>({ texts: [], overlays: [] });
   const jumpStep = useRef({ at: 0, step: 1 });
   const setMode = useCallback((m: EditMode) => {
     setModeState(m);
@@ -1223,23 +1249,46 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const copyScenes = useCallback(() => {
     const ids = targetScenes();
-    sceneClipboard.current = film.tracks.visual.filter((c) => ids.includes(c.id));
-    sceneClipboardItems.current = sceneItems(film, ids);
-    if (sceneClipboard.current.length > 0) {
+    clipboard.current = { clips: film.tracks.visual.filter((c) => ids.includes(c.id)), items: sceneItems(film, ids) };
+    if (clipboard.current.clips.length > 0) {
       toast(t('editor.toast.sceneCopied', { count: ids.length }));
     }
-  }, [targetScenes, film.tracks.visual]);
+  }, [targetScenes, film, clipboard]);
 
   const pasteScenes = useCallback(() => {
-    if (sceneClipboard.current.length === 0) {
+    const { clips, items } = clipboard.current;
+    if (clips.length === 0) {
       toast(t('editor.toast.nothingCopied'), { description: t('editor.toast.nothingCopiedHint') });
       return;
     }
     const ids = targetScenes();
-    const done = pasteClips(session.current(), sceneClipboard.current, ids[ids.length - 1] ?? null, sceneClipboardItems.current);
+    const done = pasteClips(session.current(), clips, ids[ids.length - 1] ?? null, items);
     session.edit(() => done.project);
     setSelection({ type: 'clips', ids: done.ids });
-  }, [targetScenes, session]);
+  }, [targetScenes, session, clipboard]);
+
+  /** «Mover a otra sección»: one step to undo; the scenes go to the end of the other one, which stays off screen. */
+  const moveToSection = useCallback(
+    async (to: string, ids: string[]) => {
+      const name = sectionName(session.currentDocument(), to, (number) => t('sections.defaultName', { number }));
+      let moved = 0;
+      await session.editSections((doc) => {
+        const next = moveScenes(doc, session.section, ids, to);
+        moved = next ? ids.length : 0;
+        return next && { document: next, fit: [to] };
+      });
+      if (moved === 0) {
+        toast(t('sections.cannotMoveAll'), { description: t('sections.cannotMoveAllHint') });
+        return;
+      }
+      setSelection(null);
+      undoableToast(t('sections.movedScenes', { count: moved, name }));
+    },
+    [session, undoableToast],
+  );
+  const { document: wholeFilm, section: shownSection } = session;
+  const otherNames = JSON.stringify(wholeFilm.films.filter((x) => x.id !== shownSection).map((x) => ({ id: x.id, name: sectionName(wholeFilm, x.id, (number) => t('sections.defaultName', { number })) })));
+  const otherSections = useMemo(() => JSON.parse(otherNames) as { id: string; name: string }[], [otherNames]);
 
   const duplicateScenes = useCallback(() => {
     const ids = targetScenes();
@@ -1362,8 +1411,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   useEffect(() => {
     const now = preview.missing;
     if (version > 0 && now) {
-      setMissing((old) => (old.length === now.length && old.every((m, i) => m === now[i]) ? old : now));
+      setMissing((old) => mergeMissing(old, now, session.current()));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preview, version]);
 
   /** Looks for the missing files in a folder the person picks; what is still missing shows in the dialog, to look in another one. */
@@ -1374,7 +1424,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     setRelinkBusy(true);
     try {
-      const reply = await callWorking(t('misc.missingBanner.searching'), () => rpc<ProjectReply>('project.relink', { project: session.current(), folder, path: session.path, includePlan: false }), { cancel: true });
+      const reply = await callWorking(t('misc.missingBanner.searching'), () => rpc<ProjectReply>('project.relink', { project: session.currentDocument(), folder, path: session.path, includePlan: false }), { cancel: true });
       const still = reply.missing ?? [];
       const found = missing.length - still.length;
       // also when none was found but some are back where they were (their disk was plugged in), or only the moving part of a live photo was
@@ -1401,7 +1451,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     } finally {
       setRelinkBusy(false);
     }
-  }, [session, missing]);
+  }, [session, missing, setMissing]);
 
   // The project was put back from its last saved copy: say so once, calmly. When the file stops carrying the photos the person put in it, or some
   // are only inside it, the notice waits for «Entendido» (it is the one time this is told; «Fichero del proyecto» keeps a line of it: R3-5).
@@ -1436,6 +1486,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     session.edit((p) => setMapSettings(p, { mode: 'auto' }), { kind: 'update' });
   }, [film.tracks.visual, session]);
 
+  const addSection = useCallback(() => onAddSection(session.currentDocument().name || t('misc.app.defaultFilmName')), [onAddSection, session]);
+
   const onAdd = useCallback(
     (kind: AddKind) => {
       setSettingsOpen(false);
@@ -1449,6 +1501,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         openAudio('voice');
       } else if (kind === 'map') {
         addMap();
+      } else if (kind === 'section') {
+        addSection();
       } else if (kind === 'particles') {
         void addParticles();
       } else if (kind === 'text') {
@@ -1463,11 +1517,16 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         setSelection({ type: 'overlay', id: null, mode: 'collage', clipIds: collageSources(film, selection?.type === 'clips' ? selection.ids : [], currentId) });
       }
     },
-    [addPictureOnTop, addBlur, addParticles, film, selection, currentId, pickAndAdd, addSongs, openAudio, addMap],
+    [addPictureOnTop, addBlur, addParticles, film, selection, currentId, pickAndAdd, addSongs, openAudio, addMap, addSection],
   );
 
   const rename = useCallback(
     (name: string) => {
+      if (session.currentDocument().films.length > 1) {
+        // the film and its sections have names of their own
+        void session.editSections((doc) => ({ document: { ...doc, name } }));
+        return;
+      }
       const done = renameWithCover(session.current(), name);
       session.edit(() => done.project, done.cover ? { kind: 'update' } : { kind: 'none' });
       if (done.cover) {
@@ -1654,7 +1713,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       const target = e.target instanceof HTMLElement ? e.target : null;
       const typing = isTyping(target);
       const mod = e.ctrlKey || e.metaKey;
-      if (document.querySelector('[role=dialog]')) {
+      // the strip still shows the section being left: a key pressed now was meant for the other one
+      if (document.querySelector('[role=dialog]') || session.opening !== null) {
         return;
       }
       if (mod && e.key.toLowerCase() === 'z' && !typing) {
@@ -1974,6 +2034,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const reorderScenes = useStable((ids: string[]) => session.edit((p) => orderClips(p, ids)));
   const pickScenes = useStable(() => void pickAndAdd());
   const onSceneAction = useStable(sceneAction);
+  const moveSceneTo = useStable((to: string, clipId: string) => {
+    const ids = targetScenes();
+    void moveToSection(to, ids.includes(clipId) ? ids : [clipId]);
+  });
   /** The panels that use the playhead: a text, something over the picture, and a video scene (where to cut it). */
   const panelNeedsTime = selection?.type === 'text' || selection?.type === 'overlay' || (selection?.type === 'clips' && selection.ids.length === 1 && film.tracks.visual.find((c) => c.id === selection.ids[0])?.kind === 'video');
   const excludedCount = film.excluded.length;
@@ -2021,7 +2085,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       }}
       onDrop={(e) => void onDrop(e)}
     >
-      <header className="flex h-16 shrink-0 items-center justify-between gap-4 px-6">
+      <header inert={session.opening !== null} className="flex h-16 shrink-0 items-center justify-between gap-4 px-6">
         <div className="flex min-w-0 items-center gap-2">
           <Tip label={t('editor.header.home')}>
             <Button variant="ghost" size={narrow ? 'icon' : 'default'} className={narrow ? undefined : 'px-3'} onClick={goHome} aria-label={t('editor.header.home')}>
@@ -2029,7 +2093,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               {narrow ? null : t('editor.header.homeShort')}
             </Button>
           </Tip>
-          <TitleEditor name={project.name} onRename={rename} />
+          <TitleEditor name={wholeFilm.name} onRename={rename} />
           <div className="ml-1 flex shrink-0 items-center">
             <Tip label={t('common.undo')} shortcut="Ctrl+Z">
               <Button variant="ghost" size="icon" onClick={() => { dismissUndoToast(); session.undo(); }} disabled={!session.canUndo} aria-label={t('common.undo')} className="disabled:opacity-100 disabled:text-muted-foreground/60">
@@ -2043,7 +2107,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
             </Tip>
           </div>
           <SaveBadge state={session.saveState} audioUpdating={session.audioUpdating} photosProcessing={session.photosProcessing} />
-          <ProjectFileButton path={session.path} name={session.project.name || t('misc.app.defaultFilmName')} project={session.project} saveCopy={session.saveCopy} packageState={loaded.package} />
+          <ProjectFileButton path={session.path} name={wholeFilm.name || t('misc.app.defaultFilmName')} project={wholeFilm} saveCopy={session.saveCopy} packageState={loaded.package} />
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <AddMenu compact={cramped} tight={narrow} active={selection?.type === 'text' ? 'text' : selection?.type === 'overlay' ? (selection.mode === 'collage' ? 'collage' : currentOverlayIsBlur ? 'blur' : 'sticker') : null} onPick={onAdd} />
@@ -2131,9 +2195,10 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         </div>
       </header>
 
+      <SectionTabs session={session} onAdd={addSection} />
       <MissingBanner missing={missing} busy={relinkBusy} canRelink={canRelink} onRelink={() => void relink()} />
 
-      <div className={cn('flex min-h-0 flex-1', photoEdit && 'fixed inset-0 z-40 bg-background')} role={photoEdit ? 'region' : undefined} aria-label={photoEdit ? t('editor.photo.title') : undefined} data-testid={photoEdit ? 'photo-editor' : undefined}>
+      <div inert={session.opening !== null} className={cn('flex min-h-0 flex-1 transition-opacity', session.opening !== null && 'opacity-60', photoEdit && 'fixed inset-0 z-40 bg-background')} role={photoEdit ? 'region' : undefined} aria-label={photoEdit ? t('editor.photo.title') : undefined} data-testid={photoEdit ? 'photo-editor' : undefined}>
         <div className="flex min-w-0 flex-1 flex-col">
           {photoEdit && photoClip ? (
             <PhotoEditorBar
@@ -2461,6 +2526,8 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
               onAdd={pickScenes}
               onAction={onSceneAction}
               missing={missingSet}
+              sections={otherSections}
+              onMoveTo={moveSceneTo}
             />
           </footer>
           ) : null}
@@ -2490,8 +2557,9 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                     photoMode={!!photoEdit}
                     onSelect={(s) => select(s, s?.type === 'intro' ? { clipId: 'intro' } : null)}
                     onRemove={remove}
+                    onMoveToSection={(to, ids) => void moveToSection(to, ids)}
                     onVary={onVary}
-                    projectName={session.project.name}
+                    projectName={wholeFilm.name}
                     previousVersion={previousVersion ?? null}
                     text={{
                       frame: { width: plan.width, height: plan.height },
@@ -2536,6 +2604,7 @@ export function Editor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         open={openExport}
         onOpenChange={onExportOpenChange}
         project={project}
+        whole={wholeFilm}
         projectPath={loaded.path}
         playhead={openExport ? playhead.get() : 0}
         onUseCanvas={(aspect, reframe) => applyCanvas(session, aspect, reframe)}

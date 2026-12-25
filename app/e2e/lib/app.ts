@@ -286,7 +286,7 @@ export class Muninn {
     const [w, h] = (this.curSize || '1280x720').split('x').map(Number);
     await this.size(w, h);
     // a remembered timeline mode would hide the storyboard the journeys use
-    const board = this.page.getByRole('tab', { name: 'Escenas' });
+    const board = this.page.getByRole('tab', { name: 'Escenas', exact: true });
     if ((await board.count()) > 0 && (await board.getAttribute('aria-selected')) !== 'true') {
       await board.click();
     }
@@ -299,7 +299,7 @@ export class Muninn {
     await this.leavePremiere(skip);
     const [w, h] = (this.curSize || '1280x720').split('x').map(Number);
     await this.size(w, h);
-    const tab = this.page.getByRole('tab', { name: board });
+    const tab = this.page.getByRole('tab', { name: board, exact: true });
     if ((await tab.count()) > 0 && (await tab.getAttribute('aria-selected')) !== 'true') {
       await tab.click();
     }

@@ -26,7 +26,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const project = { version: 1, name: 'x', output: { width: 1920, height: 1080, fps: { num: 25, den: 1 } }, tracks: { visual: [], titles: [], music: [], texts: [], overlays: [], voice: [] } } as unknown as Project;
+const project = { version: 1, name: 'x', output: { width: 1920, height: 1080, fps: { num: 25, den: 1 } }, films: [], tracks: { visual: [], titles: [], music: [], texts: [], overlays: [], voice: [] } } as unknown as Project;
 const press = (id: string): Promise<void> => act(async () => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.click());
 
 async function preview(answer: () => Promise<void>): Promise<void> {
@@ -34,7 +34,7 @@ async function preview(answer: () => Promise<void>): Promise<void> {
     root.render(
       <TooltipProvider>
         <JobsProvider>
-          <ExportDialog open onOpenChange={() => undefined} project={project} onUseCanvas={answer} />
+          <ExportDialog open onOpenChange={() => undefined} project={project} whole={project} onUseCanvas={answer} />
         </JobsProvider>
       </TooltipProvider>,
     ),

@@ -22,6 +22,7 @@ import es_memories from './es/memories.json';
 import es_devices from './es/devices.json';
 import es_photobook from './es/photobook.json';
 import es_covers from './es/covers.json';
+import es_sections from './es/sections.json';
 import en_common from './en/common.json';
 import en_start from './en/start.json';
 import en_library from './en/library.json';
@@ -44,6 +45,7 @@ import en_memories from './en/memories.json';
 import en_devices from './en/devices.json';
 import en_photobook from './en/photobook.json';
 import en_covers from './en/covers.json';
+import en_sections from './en/sections.json';
 
 export const es = {
   ...es_common,
@@ -68,6 +70,7 @@ export const es = {
   ...es_devices,
   ...es_photobook,
   ...es_covers,
+  ...es_sections,
 };
 
 export const en: { [K in keyof typeof es]: string } = {
@@ -93,6 +96,7 @@ export const en: { [K in keyof typeof es]: string } = {
   ...en_devices,
   ...en_photobook,
   ...en_covers,
+  ...en_sections,
 };
 
 type Base<K> = K extends `${infer B}_${'zero' | 'one' | 'two' | 'few' | 'many' | 'other'}` ? B : K;

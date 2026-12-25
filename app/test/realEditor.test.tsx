@@ -194,7 +194,7 @@ async function open(film: Loaded): Promise<void> {
     root.render(
       <TooltipProvider>
         <JobsProvider>
-          <Editor loaded={film} theme="dark" toggleTheme={() => undefined} onHome={() => undefined} onVary={() => undefined} canVary={false} onSaved={() => undefined} openExport={false} onExportOpenChange={() => undefined} />
+          <Editor loaded={film} theme="dark" toggleTheme={() => undefined} onHome={() => undefined} onVary={() => undefined} canVary={false} onSaved={() => undefined} openExport={false} onExportOpenChange={() => undefined} onAddSection={() => undefined} />
         </JobsProvider>
       </TooltipProvider>,
     );

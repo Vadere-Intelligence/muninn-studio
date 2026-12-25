@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useT } from '@/lib/i18n';
 import { thumbnail } from '@/lib/media';
 import { fileUrl, rpc, type CallHandle } from '@/lib/rpc';
+import { filledViews } from '@/lib/sections';
 import type { Project } from '@/lib/types';
 import { fileName } from '@/lib/disc';
 import { Isotype } from '@/components/Brand';
@@ -17,7 +18,9 @@ import { Isotype } from '@/components/Brand';
  * A picture of the film for the final screen: at once the thumbnail of the scene in the middle (the editor already made it), then a frame
  * from the middle of the film drawn into the app's cache. Null only while neither is there.
  */
-function usePoster(project: Project): { url: string | null; failed: boolean } {
+function usePoster(whole: Project): { url: string | null; failed: boolean } {
+  // a film with sections is shown by its first one
+  const project = filledViews(whole)[0] ?? whole;
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {

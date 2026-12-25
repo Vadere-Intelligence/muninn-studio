@@ -33,6 +33,9 @@ interface Props {
   onAction?: (action: SceneAction, clipId: string) => void;
   /** Sources of the project that are not on the disk any more. */
   missing?: Set<string>;
+  /** The other sections of the film: the right-click menu offers to move the scenes there. The same object while they do not change. */
+  sections?: readonly { id: string; name: string }[];
+  onMoveTo?: (section: string, clipId: string) => void;
 }
 
 export type SceneAction = 'text' | 'duplicate' | 'copy' | 'paste' | 'before' | 'after' | 'remove';
@@ -189,11 +192,14 @@ interface CardActions {
   click: (id: string, e: React.MouseEvent) => void;
   menuOpened: (id: string) => void;
   action: (action: SceneAction, id: string) => void;
+  moveTo: (section: string, id: string) => void;
   transition: (id: string) => void;
   dragStart: () => void;
   dragEnd: () => void;
   focusStop: React.FocusEventHandler<HTMLButtonElement>;
 }
+
+const NO_SECTIONS: readonly { id: string; name: string }[] = [];
 
 const WHILE_DRAG = { scale: 1.06, zIndex: 20, boxShadow: '0 18px 30px -12px rgba(0,0,0,0.6)' };
 const SPRING = { type: 'spring', stiffness: 520, damping: 40, mass: 0.8 } as const;
@@ -213,6 +219,7 @@ const SceneCard = memo(function SceneCard({
   transitionSelected,
   cardStop,
   chipStop,
+  sections,
   actions,
 }: {
   clip: Clip;
@@ -229,6 +236,7 @@ const SceneCard = memo(function SceneCard({
   transitionSelected: boolean;
   cardStop: number;
   chipStop: number;
+  sections: readonly { id: string; name: string }[];
   actions: CardActions;
 }): React.JSX.Element {
   const { t } = useT();
@@ -248,6 +256,12 @@ const SceneCard = memo(function SceneCard({
                 {t(m.labelKey)}
               </C.Item>
             ))}
+            {sections.length > 0 ? <C.Separator className="my-1 h-px bg-border" /> : null}
+            {sections.map((s) => (
+              <C.Item key={s.id} onSelect={() => actions.moveTo(s.id, id)} className="flex max-w-[280px] cursor-default select-none items-center rounded-lg px-3 py-2 text-sm outline-none data-[highlighted]:bg-raised">
+                <span className="truncate">{t('sections.moveScenesTo', { name: s.name })}</span>
+              </C.Item>
+            ))}
           </C.Content>
         </C.Portal>
       </C.Root>
@@ -259,7 +273,7 @@ const SceneCard = memo(function SceneCard({
 });
 
 /** The film as cards: drag to reorder, click to select (Ctrl or Shift for several), the chips between cards change the transition. */
-export const Storyboard = memo(function Storyboard({ film, visible, thumbnails, currentId, selection, onSelect, onReorder, onAdd, onAction, missing }: Props): React.JSX.Element {
+export const Storyboard = memo(function Storyboard({ film, visible, thumbnails, currentId, selection, onSelect, onReorder, onAdd, onAction, missing, sections = NO_SECTIONS, onMoveTo }: Props): React.JSX.Element {
   const { t } = useT();
   const clips = film.tracks.visual;
   const [order, setOrder] = useState(() => clips.map((c) => c.id));
@@ -389,11 +403,13 @@ export const Storyboard = memo(function Storyboard({ film, visible, thumbnails, 
       setOrder(now);
     }
   });
+  const moveTo = useStable((section: string, id: string) => onMoveTo?.(section, id));
   const actions = useMemo<CardActions>(
     () => ({
       click: stableClick,
       menuOpened,
       action,
+      moveTo,
       transition,
       dragStart: () => {
         dragged.current = true;
@@ -401,7 +417,7 @@ export const Storyboard = memo(function Storyboard({ film, visible, thumbnails, 
       dragEnd,
       focusStop: onFocusStop,
     }),
-    [stableClick, menuOpened, action, transition, dragEnd, onFocusStop],
+    [stableClick, menuOpened, action, moveTo, transition, dragEnd, onFocusStop],
   );
 
   return (
@@ -467,6 +483,7 @@ export const Storyboard = memo(function Storyboard({ film, visible, thumbnails, 
               transitionSelected={selection?.type === 'transition' && selection.clipId === id}
               cardStop={stopOf(`card:${id}`)}
               chipStop={stopOf(`chip:${id}`)}
+              sections={sections}
               actions={actions}
             />
           );
