@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Muninn.Core.Localization;
 
 namespace Muninn.Disc;
 
@@ -11,6 +12,9 @@ public static class ObdaProject
 {
     public const string SupportedVersion = "1.40.1";
     public const string Accent = "#FFC83D";
+
+    /// <summary>Id of the "play all" title (bluray/openbdauth/play_all.py looks for it).</summary>
+    public const string PlayAllId = "play_all";
 
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -30,11 +34,12 @@ public static class ObdaProject
         public required string Id { get; init; }
         public required string Name { get; init; }
         public bool IsMain { get; init; }
-        public required string VideoBase { get; init; }
+
+        /// <summary>The video stream; null only in the "play all" title, which plays the clips of the other films.</summary>
+        public string? VideoBase { get; init; }
         public double Fps { get; init; }
         public List<Track> AudioTracks { get; init; } = new();
         public List<Chapter> Chapters { get; init; } = new();
-        public string? EndTarget { get; init; }
     }
 
     public sealed record Background(string Image, double Duration, string? Video = null, string? Audio = null);
@@ -89,42 +94,30 @@ public static class ObdaProject
     }
 
     /// <summary>
-    /// OpenBDAuth has no "play all" that is separate from a title (a title's end can only jump to one place). So when there are several films
-    /// the first n-1 are authored twice: <c>{id}_all</c> chains into the next film's continuation and the last chain element is the film itself,
-    /// which returns to the menu. "Reproducir todo" starts the first continuous copy; the single-film buttons start the plain titles.
+    /// What "Reproducir todo" starts when there are several films: a title of its own, after those of the films, that plays all of them in the order
+    /// of the disc and returns to the menu. It has no video: <c>bluray/openbdauth/play_all.py</c> writes its playlist over the clips of the films
+    /// while OpenBDAuth exports the disc, so every film is stored once.
     /// </summary>
     public static string? PlayAllTarget(DiscSpec disc)
     {
-        return disc.Films.Count < 2 ? null : disc.Films[0].Id + "_all";
+        return disc.Films.Count < 2 ? null : PlayAllId;
     }
 
     public static Document Build(DiscSpec disc, MenuSet menus, string diskSize, string outputPath, string exportFormat)
     {
-        var films = new List<Film>();
-        Film Make(DiscFilm f, string id, string? endTarget, bool main)
+        var films = disc.Films.Select((f, n) => new Film
         {
-            return new Film
-            {
-                Id = id,
-                Name = f.Title,
-                IsMain = main,
-                VideoBase = f.VideoStream,
-                Fps = Math.Round(f.Format.FpsValue, 3),
-                AudioTracks = f.Audio.Select(a => new Track(a.Id, a.Path, a.Language)).ToList(),
-                Chapters = f.Chapters.Select((c, i) => new Chapter($"{f.Id}_c{i + 1}", Timecode(c.Time), c.Title)).ToList(),
-                EndTarget = endTarget,
-            };
-        }
-
-        for (var i = 0; i < disc.Films.Count; i++)
+            Id = f.Id,
+            Name = f.Title,
+            IsMain = n == 0,
+            VideoBase = f.VideoStream,
+            Fps = Math.Round(f.Format.FpsValue, 3),
+            AudioTracks = f.Audio.Select(a => new Track(a.Id, a.Path, a.Language)).ToList(),
+            Chapters = f.Chapters.Select((c, i) => new Chapter($"{f.Id}_c{i + 1}", Timecode(c.Time), c.Title)).ToList(),
+        }).ToList();
+        if (PlayAllTarget(disc) is { } playAll)
         {
-            films.Add(Make(disc.Films[i], disc.Films[i].Id, null, i == 0));
-        }
-
-        for (var i = 0; i < disc.Films.Count - 1; i++)
-        {
-            var next = i + 1 == disc.Films.Count - 1 ? disc.Films[i + 1].Id : disc.Films[i + 1].Id + "_all";
-            films.Add(Make(disc.Films[i], disc.Films[i].Id + "_all", next, false));
+            films.Add(new Film { Id = playAll, Name = Loc.T("disc.menu.playAll"), Fps = films[0].Fps });
         }
 
         var menuList = new List<Menu>();

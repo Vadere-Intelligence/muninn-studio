@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Muninn.Core.Model;
 using Muninn.Core.Pipeline;
 using Muninn.Core.Processing;
@@ -251,7 +252,7 @@ public sealed class DiscBuilder
         warnings.AddRange(FilmWarnings(sources));
         // OpenBDAuth only knows BD-25 and BD-50 (it uses the figure for its own fill check); the bigger UHD media are plain BD-50 to it.
         var diskSize = media.Key is "bd25" or "bd50" ? media.Key : "bd50";
-        log($"[disc] streams about {estimate / 1_000_000.0:F0} MB on the disc (play-all copies included) -> {media.Name}");
+        log($"[disc] streams about {estimate / 1_000_000.0:F0} MB on the disc -> {media.Name}");
         foreach (var warning in warnings)
         {
             log("  [warning] " + warning);
@@ -330,17 +331,7 @@ public sealed class DiscBuilder
                 log($"  [chain] {chain}");
             }
 
-            var expectedButtons = films.Count + (films.Count > 1 ? 1 : 0);
-            if (chains.Count != expectedButtons)
-            {
-                problems.Add($"expected {expectedButtons} film-starting buttons in the main menu, found {chains.Count}");
-            }
-
-            problems.AddRange(chains.Where(c => !c.EndsWith("menu", StringComparison.Ordinal)).Select(c => $"a film does not return to the menu: {c}"));
-            if (films.Count > 1 && !chains.Any(c => c.Count(ch => ch == '>') == films.Count))
-            {
-                problems.Add("no chain plays all films in a row (\"Reproducir todo\")");
-            }
+            problems.AddRange(ChainProblems(chains, films.Count));
         }
 
         var verifySeconds = watch.Elapsed.TotalSeconds;
@@ -349,6 +340,29 @@ public sealed class DiscBuilder
         CleanUp(options.CleanWork ? new[] { work } : new[] { tempDir, obdaDir }, log);
 
         return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painted, simulation, clicks, problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), options.Format, media, warnings);
+    }
+
+    /// <summary>
+    /// What is wrong with the chains of <see cref="OpenBdAuthTools.ChainsAsync"/> of a disc with this many films: every film has its button and comes back
+    /// to the menu, and with several films one more ("Reproducir todo", which some templates put after the films) plays the clips of all the others, in their order.
+    /// </summary>
+    internal static List<string> ChainProblems(IReadOnlyList<string> chains, int films)
+    {
+        var problems = new List<string>();
+        var expectedButtons = films + (films > 1 ? 1 : 0);
+        if (chains.Count != expectedButtons)
+        {
+            problems.Add($"expected {expectedButtons} film-starting buttons in the main menu, found {chains.Count}");
+        }
+
+        problems.AddRange(chains.Where(c => !c.EndsWith("> menu", StringComparison.Ordinal)).Select(c => $"a film does not return to the menu: {c}"));
+        static IEnumerable<string> Clips(string chain) => Regex.Matches(chain, @"\b\d{5}\b").Select(m => m.Value);
+        if (films > 1 && !chains.Any(c => Clips(c).SequenceEqual(chains.Where(other => other != c).SelectMany(Clips))))
+        {
+            problems.Add("no chain plays all films in a row (\"Reproducir todo\")");
+        }
+
+        return problems;
     }
 
     /// <summary>True when a film has selectable subtitles that only reach the disc burnt into the picture (<see cref="DiscOptions.BurnSubtitles"/>).</summary>

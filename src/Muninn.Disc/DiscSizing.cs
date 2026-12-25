@@ -67,19 +67,13 @@ public static class DiscSizing
     }
 
     /// <summary>
-    /// Bytes the streams take on the disc. With several films the first n-1 are authored twice (the "play all" chain, see <see cref="ObdaProject.PlayAllTarget"/>),
-    /// so they count twice. <paramref name="filmBytes"/> is the elementary stream size of every film (video plus audio), in disc order.
+    /// Bytes the streams take on the disc: every film is stored once in every format ("play all" plays the same clips, see <see cref="ObdaProject.PlayAllTarget"/>;
+    /// its playlist is less than 100 kB and goes into <see cref="DiscBudget.MenuReserveBytes"/>).
+    /// <paramref name="filmBytes"/> is the elementary stream size of every film (video plus audio).
     /// </summary>
     public static long EstimateDiscBytes(IReadOnlyList<long> filmBytes, DiscFormat format)
     {
-        if (filmBytes.Count == 0)
-        {
-            return 0;
-        }
-
-        // A DVD plays on in a chain with a register and stores every film once; an AVCHD disc has no menu and so no chain either.
-        var sum = format is DiscFormat.Dvd or DiscFormat.Avchd ? filmBytes.Sum() : filmBytes.Sum() + filmBytes.Take(filmBytes.Count - 1).Sum();
-        return (long)(sum * OverheadFactor(format));
+        return (long)(filmBytes.Sum() * OverheadFactor(format));
     }
 
     /// <summary>The smallest medium of the format that holds <paramref name="bytes"/>, or null when even the largest does not.</summary>

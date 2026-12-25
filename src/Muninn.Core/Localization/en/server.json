@@ -18,7 +18,6 @@
   "server.disc.needBd50Big": "You’ll need a BD-50 disc (dual layer): it doesn’t fit on a 25 GB one.",
   "server.disc.needDvd9": "You’ll need a dual-layer DVD (DVD-9): it doesn’t fit on a standard 4.7 GB one.",
   "server.disc.noFit": "It doesn’t fit on a {media}. Remove a film.",
-  "server.disc.playAllSize": "With several films, the disc includes “Play all”, which repeats the first ones: it takes up more than the films add up to.",
   "server.disc.toolsMissing": "The tools for creating discs are missing: {detail}",
   "server.erase.highModelMissing": "The high-quality model is missing on this computer. Download it in Muninn preferences, under Extras.",
   "server.erase.modelMissing": "The model for removing objects is missing on this computer.",

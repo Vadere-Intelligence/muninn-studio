@@ -173,7 +173,7 @@ public static class MenuPreview
                 page.Buttons.Select(b => new MenuPreviewButton(b.Id, b.Label, b.Role.ToString().ToLowerInvariant(), b.Rect.X, b.Rect.Y, b.Rect.W, b.Rect.H, b.Target, b.FilmId, b.ContentRef, links[b.Id])).ToList()));
         }
 
-        var problems = MenuNav.Verify(menus, spec.Films.SelectMany(f => new[] { f.Id, f.Id + "_all" }));
+        var problems = MenuNav.Verify(menus, spec.Films.Select(f => f.Id).Append(ObdaProject.PlayAllId));
         return new MenuPreviewResult(theme, pages, problems, MenuLayout.Summary(spec));
     }
 
