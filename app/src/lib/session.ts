@@ -266,6 +266,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   /** Until the change being applied is on screen (its saving goes on quietly): another section waits for it. */
   const settling = useRef<Promise<void>>(Promise.resolve());
   const applying = useRef(0);
+  /** The section that settle is for: the one on screen, or the one that is being opened. */
+  const applyingTo = useRef(section);
   /** Sequence of the settle that is running (0 = none). */
   const activeSettle = useRef(0);
   /** Something changed that is not on disk yet. */
@@ -505,6 +507,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     const opening = target !== sectionRef.current;
     activeSettle.current = mine;
     applying.current = mine;
+    applyingTo.current = target;
     const onScreen = (): void => {
       if (applying.current === mine) {
         applying.current = 0;
@@ -576,7 +579,8 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       pending.current = null;
       lastGood.current = null;
       unfittedSections.current.delete(target);
-      const now = putBack(historyRef.current.present, target, project);
+      // with nothing for the engine to change there is nothing to write back: the present may have been fitted meanwhile
+      const now = project === next ? historyRef.current.present : putBack(historyRef.current.present, target, project);
       if (now !== historyRef.current.present) {
         dirty.current = true;
         setPresentHistory(replacePresent(historyRef.current, now));
@@ -723,8 +727,9 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const changeSection = useCallback(
     (id: string, view: Project, step: ServerStep): void => {
       const next = putBack(historyRef.current.present, id, view);
-      if (id === sectionRef.current) {
-        change(next, step);
+      if (id === sectionRef.current || (applying.current !== 0 && applyingTo.current === id)) {
+        // also when it is the one being opened: what is on its way was made of the section without this change, and would be written over it
+        change(next, step, id);
         return;
       }
       if (lastGood.current) {

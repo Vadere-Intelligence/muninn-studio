@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { copyFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { journey, Muninn, newestFile } from '../lib/app';
+import { baseProject } from '../lib/env';
 import { probe, run } from '../lib/media-tools';
+import { readProjectFile } from '../lib/projectFile';
 
 /** Sections: a film made of parts, each with its own photos, music and strip. They are in one project file, and one video or one disc comes out of them. */
 const NAME = '54-sections';
@@ -172,6 +174,47 @@ test.describe('sections of a film', () => {
     await info.attach('titles', { body: titles, contentType: 'text/plain' });
     expect(titles.split('\n').filter((l) => /duration/i.test(l)).length).toBeGreaterThanOrEqual(2);
     await page.keyboard.press('Escape');
+  });
+
+  test('a saved film and an empty one come in as sections too', async ({}, info) => {
+    const m = j.m();
+    const page = m.page;
+    const before = films(m);
+    const other = path.join(m.dir, 'otra.muninn');
+    copyFileSync(baseProject(), other);
+    await m.closeDialogs();
+
+    await page.getByTestId('section-add').click();
+    await m.setDialogs({ project: other });
+    await page.getByTestId('section-from-film').click();
+    await expect(page.getByRole('tab', { name: /escena/ })).toHaveCount(3, { timeout: 120000 });
+    await m.waitEditor();
+    await m.settle();
+    const [, , third] = films(m);
+    expect(films(m).slice(0, 2)).toEqual(before);
+    expect(sources(third)).toEqual(sources(readProjectFile(other).films[0]));
+    // the film that came in is a copy: its own file is as it was
+    expect(readFileSync(other).equals(readFileSync(baseProject()))).toBe(true);
+    await m.shot('three-sections', info);
+    // one undo takes it out again
+    await page.keyboard.press('Control+z');
+    await m.settle();
+    await expect.poll(() => films(m)).toEqual(before);
+
+    await page.getByTestId('section-add').click();
+    await page.getByRole('button', { name: 'Empezar desde cero' }).click();
+    await expect(page.getByRole('tab', { name: /0 escenas/ })).toBeVisible({ timeout: 120000 });
+    await m.waitEditor();
+    await m.settle();
+    expect(films(m).map((f) => f.tracks.visual.length)).toEqual([...before.map((f) => f.tracks.visual.length), 0]);
+    await m.shot('empty-section', info);
+    await page.getByRole('button', { name: /^Opciones de la sección/ }).click();
+    await page.getByRole('menuitem', { name: 'Quitar la sección' }).click();
+    await m.settle();
+    await expect.poll(() => films(m)).toEqual(before);
+    // the tests that follow start from the second section
+    await tab(m, new RegExp(`${before[1].tracks.visual.length} escenas`)).click();
+    await expect(m.tiles()).toHaveCount(before[1].tracks.visual.length);
   });
 
   test('closed and opened again, everything is where it was; the file can be copied and opened too', async ({}, info) => {

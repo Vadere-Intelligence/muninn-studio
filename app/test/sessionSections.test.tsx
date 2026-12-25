@@ -178,6 +178,21 @@ describe('answers that come late', () => {
     expect(chapters(onFile())).toEqual([[], ['Lisboa']]);
   });
 
+  it('are kept when they come while their section is being opened again', async () => {
+    await open({ project: two() });
+    const first = session;
+    const base = first.current();
+    await run(() => session.showSection('film-2'));
+    holding = (m, p) => m === 'preview.prepare' && p.name === 'La boda';
+    await run(() => session.showSection('film-1'));
+    await run(() => first.adopt({ ...base, films: [{ ...base.films[0]!, tracks: { ...base.films[0]!.tracks, visual: [...base.films[0]!.tracks.visual, clip('c004', '/La boda/nueva.jpg')] } }] }, base));
+    holding = () => false;
+    await run(() => held.splice(0).forEach((h) => h.go()));
+    expect([session.section, shown().of, shown().scenes]).toEqual(['film-1', 'film-1', 4]);
+    expect(onFile().films[0]!.tracks.visual.map((c) => c.source)).toContain('/La boda/nueva.jpg');
+    expect(session.canUndo).toBe(true);
+  });
+
   it('are left out when their section is gone', async () => {
     await open({ project: two() });
     const first = session;
@@ -318,4 +333,141 @@ describe('a film of one section', () => {
     expect(onFile()).toMatchObject({ version: 1, name: 'Otro' });
     expect('style' in onFile().films[0]!).toBe(false);
   });
+});
+
+/**
+ * Many edits in any order, with the engine answering late, out of turn or with an error. Every chapter says the section it was made in and every photo is a
+ * different one, so a change that is lost, written twice or written in another section is seen.
+ */
+describe('whatever is done and in whatever order', () => {
+  // more of them by hand: SECTIONS_RUNS=500 SECTIONS_FROM=2000 npx vitest run sessionSections
+  const RUNS = Number(process.env.SECTIONS_RUNS ?? 25);
+  const FROM = Number(process.env.SECTIONS_FROM ?? 1);
+  const random = (seed: number) => (): number => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+  const sources = (p: Project): string[] => p.films.flatMap((f) => f.tracks.visual.map((c) => c.source));
+  const bare = (p: Project): unknown => p.films.map((f) => [f.id, f.name, f.style, f.chapters.map((c) => c.title), f.tracks.visual.map((c) => c.source)]);
+  const sound = (p: Project): void => {
+    expect(p.version).toBe(p.films.length > 1 ? 2 : 1);
+    expect(new Set(p.films.map((f) => f.id)).size).toBe(p.films.length);
+    expect(p.films.length).toBeGreaterThan(0);
+    const all = sources(p);
+    expect(new Set(all).size, 'a photo in two places').toBe(all.length);
+    for (const f of p.films) {
+      expect(f.chapters.filter((c) => !c.title.startsWith(`${f.id}#`)), 'an edit in another section').toEqual([]);
+    }
+  };
+
+  async function play(seed: number, rough: boolean): Promise<{ made: string[]; start: unknown }> {
+    const next = random(seed);
+    const pick = <T,>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!;
+    const start = project([film('film-1', 'La boda', ['a', 'b', 'c', 'd'], 'soft'), film('film-2', 'El viaje', ['a', 'b', 'c', 'd'], 'energetic'), film('film-3', 'Navidad', ['a', 'b', 'c', 'd'], 'travel')]);
+    await open({ project: start });
+    holding = () => next() < 0.45;
+    const made: string[] = [];
+    let old = session;
+    let n = 0;
+    const mark = (on: Session): void => {
+      const title = `${on.section}#${++n}`;
+      made.push(title);
+      on.edit(addChapter(title));
+    };
+    const others = (): string[] => session.document.films.map((f) => f.id).filter((id) => id !== session.section);
+    const calm: (() => unknown)[] = [
+      () => mark(session),
+      () => mark(session),
+      // what was asked for from a section that may not be on screen any more
+      () => mark(old),
+      () => (old = session),
+      () => void session.showSection(pick(session.document.films).id),
+      () => void session.showSection(pick(session.document.films).id),
+      () => void session.editSections((d) => ({ document: moveSection(d, pick(d.films).id, next() < 0.5 ? 1 : -1) })),
+      () => {
+        const [from, to] = [session.section, others()[0]];
+        void session.editSections((d) => {
+          const clips = d.films.find((f) => f.id === from)?.tracks.visual ?? [];
+          const moved = to && clips.length > 0 ? moveScenes(d, from, [pick(clips).id], to) : null;
+          return moved && { document: moved, fit: [to!] };
+        });
+      },
+      () => held.splice(Math.floor(next() * held.length), 1)[0]?.go(),
+      () => held.splice(Math.floor(next() * held.length), 1)[0]?.go(),
+    ];
+    const all = [
+      ...calm,
+      () => session.undo(),
+      () => session.undo(),
+      () => session.redo(),
+      () => held.splice(Math.floor(next() * held.length), 1)[0]?.fail('disco lleno'),
+      () => (session.document.films.length > 1 && next() < 0.3 ? void session.editSections((d) => (d.films.length > 1 ? { document: removeSection(d, pick(d.films).id) } : null)) : undefined),
+      () => void session.editSections((d) => (d.films.length < 4 ? ((a) => ({ document: a.doc, show: a.id }))(addSection(d, project([film('x', 'Otra', [`n${++n}`])]), `Otra ${n}`)) : null)),
+    ];
+    for (let i = 0; i < 40; i++) {
+      await act(async () => {
+        pick(rough ? all : calm)();
+        // some follow at once, others after the engine has had its turn
+        await (next() < 0.5 ? Promise.resolve() : new Promise((r) => setTimeout(r, 0)));
+      });
+      sound(session.document);
+    }
+    holding = () => false;
+    for (let quiet = 0; quiet < 3; quiet++) {
+      while (held.length > 0) {
+        quiet = 0;
+        await run(() => held.splice(0).forEach((h) => h.go()));
+      }
+      await rest();
+    }
+    if (rough) {
+      // a write that failed is tried again with the next one
+      await run(() => session.saveNow());
+    }
+    saved.forEach((w) => sound(w.project));
+    expect(session.opening).toBeNull();
+    if (saved.length > 0) {
+      expect(session.saveState).toBe('saved');
+      expect(bare(onFile()), 'the file is what is on screen').toEqual(bare(session.document));
+    }
+    expect(shown().of).toBe(session.section);
+    expect(session.preview.plan).toMatchObject({ scenes: session.project.films[0]!.tracks.visual.length });
+    return { made, start: bare(start) };
+  }
+
+  it('no edit, no photo and no section is lost', async () => {
+    for (let seed = FROM; seed < FROM + RUNS; seed++) {
+      const { made } = await play(seed, false);
+      expect(session.document.films.flatMap((f) => f.chapters.map((c) => c.title)).sort(), `seed ${seed}`).toEqual(made.sort());
+      expect(sources(session.document).length, `seed ${seed}`).toBe(12);
+      expect(session.document.films.length).toBe(3);
+      await act(async () => root!.unmount());
+      saved = [];
+    }
+  }, 120000);
+
+  it('with undo, errors and sections that come and go, the file always ends as what is on screen', async () => {
+    for (let seed = FROM; seed < FROM + RUNS; seed++) {
+      const { start } = await play(seed, true);
+      const last = bare(session.document);
+      let steps = 0;
+      while (session.canUndo) {
+        await run(() => session.undo());
+        sound(session.document);
+        steps++;
+      }
+      expect(bare(session.document), `seed ${seed}: all undone`).toEqual(start);
+      for (let i = 0; i < steps; i++) {
+        await run(() => session.redo());
+      }
+      expect(bare(session.document), `seed ${seed}: all done again`).toEqual(last);
+      if (saved.length > 0) {
+        expect(bare(onFile()), `seed ${seed}`).toEqual(last);
+      }
+      await act(async () => root!.unmount());
+      saved = [];
+    }
+  }, 120000);
 });
