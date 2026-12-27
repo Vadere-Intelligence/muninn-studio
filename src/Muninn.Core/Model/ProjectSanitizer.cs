@@ -104,12 +104,26 @@ public static class ProjectSanitizer
             Highlights = SanitizeHighlights(film.Highlights),
             MotionPhotos = film.MotionPhotos is { } film1 && !MotionModes.IsValid(film1) ? null : film.MotionPhotos,
             Intro = film.Intro is { } intro ? intro with { Duration = Range(intro.Duration, 0, 60, 4.5) } : null,
+            MusicReference = SanitizeReference(film.MusicReference),
             Tracks = tracks with
             {
                 Visual = ClampTransitions(Items(tracks.Visual).Select(SanitizeClip).ToList()),
                 Audio = Items(tracks.Audio).Select(SanitizeTrack).ToList(),
             },
         };
+    }
+
+    /// <summary>What the music changes start from; one that cannot be right is dropped, and the next change takes the film as it is.</summary>
+    private static MusicReference? SanitizeReference(MusicReference? reference)
+    {
+        if (reference is not { Scenes: not null, Lead: >= 0 and <= 60 })
+        {
+            return null;
+        }
+
+        static bool Sound(ScenePoint? point) => point is { Clip: not null } && Math.Abs(point.At) < 1e6 && point.Of is >= 0 and < 1e6;
+        var items = Items(reference.Items).Where(a => a is { Kind: not null, Id: not null } && Sound(a.From) && (a.To is null || Sound(a.To))).ToList();
+        return reference with { Items = items, Scenes = reference.Scenes.Where(s => s.Value is > 0 and < 1e6).ToDictionary(s => s.Key, s => s.Value) };
     }
 
     private static HighlightSettings SanitizeHighlights(HighlightSettings? settings)

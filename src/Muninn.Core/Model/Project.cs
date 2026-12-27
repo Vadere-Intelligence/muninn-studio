@@ -606,9 +606,19 @@ public sealed record Song
     /// <summary>Attribution line to print in the credits (CC BY music); null when none is needed.</summary>
     public string? Credit { get; init; }
 
-    /// <summary>The person added this song to a film that was already made: the automatic pace never shortens it to the pictures, the pictures take its time.</summary>
+    /// <summary>
+    /// The person decided how long this song plays: they added it to a film that was already made, or set its length by hand. The automatic pace never shortens it to
+    /// the pictures, the pictures take its time.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Whole { get; init; }
+
+    /// <summary>
+    /// The engine repeated this song to fill a fixed photo time or a wanted length (written only on an <see cref="AudioTrack.Arranged"/> list, where every other song is the
+    /// person's): it goes when the film is back at the automatic pace.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Repeat { get; init; }
 }
 
 /// <summary>A piece of sound placed on the timeline of a voice or effects track.</summary>
@@ -775,6 +785,39 @@ public sealed record TextOverlay
     public TitleKind Kind { get; init; } = TitleKind.ChapterCard;
 }
 
+/// <summary>
+/// The film as it was before the person changed its songs for the first time. Every change of music is worked out from here and not from the result of the one before,
+/// so nothing drifts and a list that comes back brings its film back. Written by the engine with the first change (<c>newMusic</c>); a film whose songs were never
+/// changed has none, and whatever the person edits later takes its new place as the reference.
+/// </summary>
+public sealed record MusicReference
+{
+    /// <summary>Seconds the opening slide leaves before the first scene, and what the last change made of them (when the film has another value, somebody edited the slide).</summary>
+    public double Lead { get; init; }
+    public double LeadNow { get; init; }
+
+    /// <summary>Visible seconds of every scene, by its id: what each one asks for at the automatic pace. Only the proportions between them count.</summary>
+    public Dictionary<string, double> Scenes { get; init; } = new();
+
+    /// <summary>What is placed on film time, with the scene it belongs to.</summary>
+    public List<SceneAnchor> Items { get; init; } = new();
+}
+
+/// <summary>Where a voice, a sound, a text, a sticker, a title or a subtitle placed on film time belongs.</summary>
+/// <param name="Kind"><c>clip</c>, <c>text</c>, <c>overlay</c>, <c>title</c> or <c>cue</c>.</param>
+/// <param name="Id">Id of the item; empty when it has none.</param>
+/// <param name="From">The moment it starts.</param>
+/// <param name="To">The moment it ends; null when its length never changes.</param>
+/// <param name="Length">Seconds it lasted at that moment.</param>
+/// <param name="Start">Where the last change of music left it, with <paramref name="Now"/> as its length and <paramref name="Scene"/> as the start of its scene: when the film says otherwise, it was edited since.</param>
+public sealed record SceneAnchor(string Kind, string Id, ScenePoint From, ScenePoint? To, double Length, double Start, double Now, double Scene);
+
+/// <summary>A moment of the film, as seconds into a scene.</summary>
+/// <param name="Clip">Id of the scene; <c>^</c> is the opening slide and <c>$</c> the end of the film.</param>
+/// <param name="At">Seconds after the start of the scene.</param>
+/// <param name="Of">Seconds the scene lasted then: in a shorter one the moment comes sooner, in proportion.</param>
+public sealed record ScenePoint(string Clip, double At, double Of);
+
 public sealed record FilmTracks
 {
     /// <summary>The single visual track, in play order.</summary>
@@ -855,6 +898,9 @@ public sealed record Film
 
     /// <summary>Photo and transition times: automatic (default) or fixed. <c>muninn retime</c> applies edits of this block.</summary>
     public Timing Timing { get; init; } = new();
+
+    /// <summary>What every change of the songs starts from (see <see cref="Model.MusicReference"/>). Null = the songs were never changed after the film was made.</summary>
+    public MusicReference? MusicReference { get; init; }
 
     /// <summary>Text over the film (titles, captions, lower thirds, credits). Chapter cards of older films stay in <see cref="Titles"/>.</summary>
     public List<TextItem> TextItems { get; init; } = new();

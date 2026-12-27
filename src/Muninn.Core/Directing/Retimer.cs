@@ -17,7 +17,7 @@ public static class Retimer
     /// <param name="target">Wanted film length in seconds (rebuilds the music to it).</param>
     /// <param name="fitNow">Fit the film to its music once (<see cref="MusicFit"/>) even when <see cref="Timing.FitToMusic"/> is off. A <paramref name="target"/> wins over the fit.</param>
     /// <param name="videoLength">Length in seconds of a video file (0 or unknown = no limit). A video never shows more than the footage it has left after its in point: the transitions next to it are shortened to fit.</param>
-    /// <param name="newMusic">The person has just changed the songs (see <see cref="NewMusic"/>): none is left out, a film fitted to its music is fitted to the new one, and the automatic transitions, the opening slide and what hangs on film time follow it.</param>
+    /// <param name="newMusic">The person has just changed the songs of the first film, the one that is edited (see <see cref="NewMusic"/>): none is left out, a film fitted to its music is fitted to the new one, and the automatic transitions, the opening slide and what hangs on film time follow it. The other films get the usual re-fit.</param>
     public static Project Retime(Project project, Func<string, SongInput> song, Timing? timing = null, double? target = null, bool fitNow = false, Func<string, double>? videoLength = null, bool newMusic = false)
     {
         // Zero, negative or not a number is no wanted length; a very short one gives every scene at least a second.
@@ -27,7 +27,7 @@ public static class Retimer
             target = double.IsFinite(asked) && asked > 0 ? Math.Max(Math.Max(Directing.Director.MinTarget, scenes * 2 * TimingCutter.MinSlot), asked) : null;
         }
 
-        var films = project.Films.Select(f => RetimeFilm(f, project, song, timing ?? f.Timing, target, fitNow, videoLength, newMusic)).ToList();
+        var films = project.Films.Select((f, i) => RetimeFilm(f, project, song, timing ?? f.Timing, target, fitNow, videoLength, newMusic && i == 0)).ToList();
         return project with { Films = films };
     }
 
@@ -128,10 +128,14 @@ public static class Retimer
             return film with { Timing = timing };
         }
 
+        if (newMusic)
+        {
+            film = film with { MusicReference = NewMusic.Remember(film) };
+        }
+
         if (music is null)
         {
-            var silent = RetimeSilent(film, project, songFor, timing, target, videoLength);
-            return newMusic ? NewMusic.FollowScenes(film, silent) : silent;
+            return RetimeSilent(film, project, songFor, timing, target, videoLength, newMusic);
         }
 
         if (newMusic && !music.Arranged)
@@ -146,35 +150,52 @@ public static class Retimer
         var lead = ClipTimes.Lead(film);
         var oldIntro = film.Intro is { Active: true } ? film.Intro : null;
 
-        // Distinct songs in their first-play order: a repeated playlist from an earlier fixed-time run collapses to its list.
+        // The songs the film is made of. A playlist the engine built for a fixed photo time or a wanted length collapses to its list: the distinct songs in their first-play
+        // order, or, when the person has arranged the songs, every one of theirs (the same file can be there twice) without the repeats the engine added.
+        // At the automatic pace and in a fit the playlist is played as it is. Every song counts with its own start point, volume and length.
         // A song whose start was trimmed (Song.In) is heard from there: its length, beats and sections count from that point, so every cut lands on a beat that is heard
         // and the playlist never asks for more of the file than there is.
-        var files = music.Songs.Select(s => s.File).Distinct(StringComparer.Ordinal).ToList();
-        var songs = files.Select(f =>
+        var rebuilt = timing.FixedPhoto is not null || target is not null;
+        List<Song> BaseSongs()
         {
-            var input = songFor(f);
-            var analysis = BeatAnalysis.Usable(input.Beats, f, input.Duration);
-            var start = music.Songs.First(s => s.File == f).In;
-            if (start <= 0.001)
+            var persons = music.Arranged ? music.Songs.Where(s => !s.Repeat).ToList() : new List<Song>();
+            return persons.Count > 0 ? persons
+                : rebuilt || music.Arranged ? music.Songs.DistinctBy(s => s.File, StringComparer.Ordinal).ToList()
+                : music.Songs;
+        }
+
+        (SongInput Song, BeatAnalysis Analysis) Heard(Song song)
+        {
+            var input = songFor(song.File);
+            var analysis = BeatAnalysis.Usable(input.Beats, song.File, input.Duration);
+            if (song.In <= 0.001)
             {
-                return (Song: input, Analysis: analysis);
+                return (input, analysis);
             }
 
-            var shifted = ShiftBeats(analysis, start);
-            return (Song: input with { Duration = Math.Max(0, input.Duration - start), Beats = shifted, Structure = ShiftStructure(input.Structure, start) }, Analysis: shifted);
-        }).ToList();
+            var shifted = ShiftBeats(analysis, song.In);
+            return (input with { Duration = Math.Max(0, input.Duration - song.In), Beats = shifted, Structure = ShiftStructure(input.Structure, song.In) }, shifted);
+        }
 
         // A film that was fitted and has not been changed in a way that matters since (its stamp still matches) stays fitted, mode on or not: an edit that does not touch
         // the timing (a look, a title, a transition name) must not cut the film again at the automatic pace or trim the playlist. What invalidates it is listed at FitSignature:
         // changing the photo or transition time settings, the playlist, adding, removing or reordering scenes, a hand-set length, a video's length (speed, trim).
-        // Other songs are not a reason to lose a fit the person asked for: the film is fitted to the new ones.
-        var stillFitted = timing.FitStamp is not null && (newMusic || string.Equals(timing.FitStamp, FitSignature(film, timing), StringComparison.Ordinal));
+        // Other songs are not a reason to lose a one-off fit the person asked for: the film is fitted to the new ones, unless the times were changed since.
+        var stillFitted = timing.FitStamp is not null && (newMusic ? NewMusic.KeepsFit(timing) : string.Equals(timing.FitStamp, FitSignature(film, timing), StringComparison.Ordinal));
         var fit = (timing.FitToMusic || fitNow || stillFitted) && target is null;
-        if (newMusic && !fit && (timing.FixedPhoto is null || timing.SnapToBeat))
+        var played = fit ? music.Songs : BaseSongs();
+        var songs = played.Select(Heard).ToList();
+        if (newMusic && !fit && played[0].File != SilentStandIn && (timing.FixedPhoto is null || timing.SnapToBeat))
         {
-            lead = NewMusic.LeadOnBeat(lead, songs[Math.Max(0, files.IndexOf(music.Songs[0].File))].Analysis);
+            lead = NewMusic.LeadOnBeat(film.MusicReference!.Lead, songs[0].Analysis);
+        }
+        else if (newMusic && !fit)
+        {
+            lead = film.MusicReference!.Lead;
         }
 
+        // (once the songs have changed, any other edit asks for the same seconds, so it leaves the cuts where they are)
+        var asked = film.MusicReference is { } reference ? clips.Select((c, i) => reference.Scenes.GetValueOrDefault(c.Id, visible[i])).ToArray() : visible;
         var items = new List<CutItem>();
         for (var i = 0; i < clips.Count; i++)
         {
@@ -194,7 +215,7 @@ public static class Retimer
             }
             else
             {
-                items.Add(new CutItem(Math.Max(timing.FixedPhoto is { } fixedSeconds ? fixedSeconds * (clip.Pair is null ? 1.0 : PairLayout.TimeFactor) : visible[i], MotionScenes.MinVisible(film, clip)), CutKind.Flexible));
+                items.Add(new CutItem(Math.Max(timing.FixedPhoto is { } fixedSeconds ? fixedSeconds * (clip.Pair is null ? 1.0 : PairLayout.TimeFactor) : asked[i], MotionScenes.MinVisible(film, clip)), CutKind.Flexible));
             }
         }
 
@@ -206,17 +227,15 @@ public static class Retimer
         if (fit)
         {
             // Fit to the music: the playlist is exactly as the person left it (nothing is trimmed or added) and the pictures follow it.
-            crossfade = SongCrossfade(music.Songs.Select(s => s.Duration > 0.01 ? s.Duration : songs[Math.Max(0, files.IndexOf(s.File))].Song.Duration).ToList(), music.Crossfade, style);
+            crossfade = SongCrossfade(played.Select((s, k) => s.Duration > 0.01 ? s.Duration : songs[k].Song.Duration).ToList(), music.Crossfade, style);
             entries = new List<PlaylistEntry>();
             var at = 0.0;
-            for (var k = 0; k < music.Songs.Count; k++)
+            for (var k = 0; k < played.Count; k++)
             {
-                var s = music.Songs[k];
-                var source = Math.Max(0, files.IndexOf(s.File));
-                var input = songs[source].Song;
-                var used = s.Duration > 0.01 ? s.Duration : input.Duration;
-                var last = k == music.Songs.Count - 1;
-                entries.Add(new PlaylistEntry(k, source, input, songs[source].Analysis, at, used, used - (last ? 0 : crossfade)));
+                var input = songs[k].Song;
+                var used = played[k].Duration > 0.01 ? played[k].Duration : input.Duration;
+                var last = k == played.Count - 1;
+                entries.Add(new PlaylistEntry(k, k, input, songs[k].Analysis, at, used, used - (last ? 0 : crossfade)));
                 at += used - crossfade;
             }
 
@@ -246,10 +265,15 @@ public static class Retimer
             {
                 // Automatic pace, as when the film was created: when the music the film has is longer than the pictures need at the style's pace,
                 // whole trailing songs go first and the last one is trimmed on a downbeat (instead of stretching every photo). Music is never added back.
-                var sources = music.Songs.Select(s => Math.Max(0, files.IndexOf(s.File))).ToList();
-                var inputs = music.Songs.Select((s, k) => songs[sources[k]].Song with { Duration = s.Duration }).ToList();
-                var analyses = sources.Select(i => songs[i].Analysis).ToList();
-                var used = music.Songs.Select(s => s.Duration).ToArray();
+                var inputs = played.Select((s, k) => songs[k].Song with { Duration = s.Duration }).ToList();
+                var analyses = songs.Select(s => s.Analysis).ToList();
+                if (played.Count < music.Songs.Count && !played[^1].Whole)
+                {
+                    // the repeats that go now were cut in its place: the last song may play to its end again
+                    played = played.SkipLast(1).Append(played[^1] with { Duration = songs[^1].Song.Duration }).ToList();
+                }
+
+                var used = played.Select(s => s.Duration).ToArray();
                 crossfade = SongCrossfade(used, music.Crossfade, style);
                 // The pictures at the style's pace, scene by scene as the director counts them (a diptych is worth PairLayout.TimeFactor photos, a panorama its factor).
                 var flexibleWeight = Enumerable.Range(0, clips.Count).Where(i => items[i].Kind == CutKind.Flexible).Sum(i => SceneWeight.Of(clips[i]));
@@ -259,8 +283,7 @@ public static class Retimer
                 if (music.Arranged)
                 {
                     var longest = lead + items.Where(i => i.Kind != CutKind.Flexible).Sum(i => i.Desired) + (flexibleWeight * MusicFit.MaxPhotoSeconds);
-                    (used, musicTrimmed) = NewMusic.Lengths(music.Songs, inputs, analyses, sources.Select(i => songs[i].Song.Duration).ToList(), crossfade, ideal, longest, slack);
-                    sources = sources.Take(used.Length).ToList();
+                    (used, musicTrimmed) = NewMusic.Lengths(played, analyses, songs.Select(s => s.Song.Duration).ToList(), crossfade, ideal, longest, slack);
                     crossfade = SongCrossfade(used, crossfade, style);
                 }
                 else if (ideal - musicTotal > slack)
@@ -268,7 +291,7 @@ public static class Retimer
                     // The pictures need clearly more music than the film has (scenes were added back, a diptych was split): the last song plays further again,
                     // up to the whole of it, and ends on the downbeat nearest to where the pictures end. The same margin as the trim keeps a re-fit stable.
                     var last = inputs.Count - 1;
-                    var whole = songs[sources[last]].Song.Duration;
+                    var whole = songs[last].Song.Duration;
                     if (whole > used[last] + 0.01)
                     {
                         var longer = inputs.Select((input, k) => k == last ? input with { Duration = whole } : input).ToList();
@@ -285,7 +308,6 @@ public static class Retimer
                     if (trimmed.Songs.Count < inputs.Count || trimmed.Used[^1] < inputs[trimmed.Songs.Count - 1].Duration - 0.01)
                     {
                         used = trimmed.Used;
-                        sources = sources.Take(used.Length).ToList();
                         crossfade = used.Length > 1 ? crossfade : 0;
                         musicTrimmed = true;
                     }
@@ -296,12 +318,17 @@ public static class Retimer
                 for (var k = 0; k < used.Length; k++)
                 {
                     var isLast = k == used.Length - 1;
-                    entries.Add(new PlaylistEntry(k, sources[k], songs[sources[k]].Song, songs[sources[k]].Analysis, start, used[k], used[k] - (isLast ? 0 : crossfade)));
+                    entries.Add(new PlaylistEntry(k, k, songs[k].Song, songs[k].Analysis, start, used[k], used[k] - (isLast ? 0 : crossfade)));
                     start += used[k] - crossfade;
                 }
             }
 
             var total = MusicPlaylist.Total(entries);
+            if (target is null)
+            {
+                RelaxStretched(items, clips, style, total - lead);
+            }
+
             ends = TimingCutter.Cut(items, lead, total, BeatGrid.FromPlaylist(entries), true, out _);
             if (film.FollowSongStructure)
             {
@@ -423,8 +450,10 @@ public static class Retimer
         // Chapters: one per song (several songs) take their title from the pictures that now play during the song, so reordering,
         // adding or removing songs never leaves a title on the wrong part of the film; the others follow the clip they were attached to.
         var oldStarts = TimelineResolver.ClipStarts(film);
+        var files = played.Select(s => s.File).Distinct(StringComparer.Ordinal).ToList();
+        var plays = entries.Select(e => e with { SourceIndex = files.IndexOf(played[e.SourceIndex].File) }).ToList();
         var perSong = film.Chapters.Count > 0 && (film.Chapters.Any(c => c.Song is not null) || (files.Count > 1 && film.Chapters.Count == files.Count));
-        var chapters = perSong ? SongChapters(film, files, entries, clips, starts, oldStarts) : FollowClips(film, starts, oldStarts);
+        var chapters = perSong ? SongChapters(film, files, plays, clips, starts, oldStarts) : FollowClips(film, starts, oldStarts);
 
         var titles = film.Titles;
         var cardsFollowChapters = titles.Count > 0 && titles.All(t => t.Kind == TitleKind.ChapterCard);
@@ -440,25 +469,21 @@ public static class Retimer
 
         // a title stays while the film goes on: the film can run past its music (videos longer than the song, a hand-set length)
         var filmEnd = Math.Max(totalDuration, ends[^1]);
-        titles = titles.Where(t => t.Start < filmEnd - 1).ToList();
+        // (one placed on film time goes to its scene first, when the music is new)
+        titles = titles.Where(t => t.Start < filmEnd - 1 || (newMusic && t.Kind == TitleKind.Text)).ToList();
 
-        var songsOut = fitted is not null ? music.Songs.ToList() : entries.Select(e =>
+        // What the user shaped by hand (start point, volume, fades, envelope, loop, credit) survives the re-fit.
+        var songsOut = fitted is not null ? music.Songs.ToList() : entries.Select(e => played[e.SourceIndex] with
         {
-            var existing = music.Songs.FirstOrDefault(s => s.File == e.Song.File);
-            // What the user shaped by hand (start point, volume, fades, envelope, loop, credit) survives the re-fit.
-            return (existing ?? new Song { File = e.Song.File, Duration = 0 }) with
-            {
-                File = e.Song.File,
-                In = existing?.In ?? 0,
-                Duration = Directing.Director.Round(e.Used),
-                Title = existing?.Title ?? e.Song.Title,
-                Artist = existing?.Artist ?? e.Song.Artist,
-                Bpm = e.Analysis.Bpm,
-            };
+            Duration = Directing.Director.Round(e.Used),
+            Title = played[e.SourceIndex].Title ?? e.Song.Title,
+            Artist = played[e.SourceIndex].Artist ?? e.Song.Artist,
+            Bpm = e.Analysis.Bpm,
+            Repeat = music.Arranged && e.Index >= played.Count,
         }).ToList();
         var audio = film.Tracks.Audio.Select(t => ReferenceEquals(t, music) ? t with { Songs = songsOut, Crossfade = Directing.Director.Round(crossfade) } : t).ToList();
 
-        var newTiming = fitted is null ? timing with { FitFactor = null, FitTransitionFactor = null, FitStamp = null } : timing with { FitFactor = fitted.PhotoFactor, FitTransitionFactor = fitted.TransitionFactor, FitStamp = null };
+        var newTiming = fitted is null ? timing with { FitFactor = null, FitTransitionFactor = null, FitStamp = null, FitSettings = null } : timing with { FitFactor = fitted.PhotoFactor, FitTransitionFactor = fitted.TransitionFactor, FitStamp = null, FitSettings = timing.FitToMusic || fitNow ? NewMusic.FitSettings(timing) : timing.FitSettings };
         var result = film with
         {
             Tracks = new FilmTracks { Visual = newClips, Audio = audio },
@@ -472,6 +497,27 @@ public static class Retimer
         return newMusic ? NewMusic.FollowScenes(film, result) : result;
     }
 
+    /// <summary>
+    /// Photos stretched over much more music than there is now count from the style's pace, in the same proportions: the cutter never squeezes a scene under a share of the
+    /// length it has, and with that share of a very long photo the film would run past its music. Any other film is cut as it always was.
+    /// </summary>
+    private static void RelaxStretched(List<CutItem> items, IReadOnlyList<Clip> clips, StyleProfile style, double available)
+    {
+        var photos = Enumerable.Range(0, items.Count).Where(i => items[i].Kind == CutKind.Flexible).ToList();
+        var asked = photos.Sum(i => items[i].Desired);
+        var pace = photos.Sum(i => SceneWeight.Of(clips[i])) * style.PaceSeconds;
+        var room = available - items.Where(i => i.Kind != CutKind.Flexible).Sum(i => i.Desired);
+        if (asked <= pace || asked * TimingCutter.MinFlexScale <= room)
+        {
+            return;
+        }
+
+        foreach (var i in photos)
+        {
+            items[i] = items[i] with { Desired = items[i].Desired * pace / asked };
+        }
+    }
+
     /// <summary>The file name of the silent stand-in song of a film without music (no real file can have it).</summary>
     private const string SilentStandIn = "\u0000silence";
 
@@ -479,12 +525,14 @@ public static class Retimer
     /// A film without music: the pictures decide the length, as when the director made it (photos at the style's pace, or the fixed photo time, videos and hand-set
     /// scenes at their own length; or the wanted length). The film is re-timed against a silent stand-in song of that length, which is then taken out again.
     /// </summary>
-    private static Film RetimeSilent(Film film, Project project, Func<string, SongInput> songFor, Timing timing, double? target, Func<string, double>? videoLength)
+    private static Film RetimeSilent(Film film, Project project, Func<string, SongInput> songFor, Timing timing, double? target, Func<string, double>? videoLength, bool newMusic)
     {
         var clips = film.Tracks.Visual;
         var style = FilmThemes.For(project);
         var visible = ClipTimes.Visible(film);
-        var pictures = ClipTimes.Lead(film);
+        // (nothing to land on: the opening slide lasts what it lasted before the songs changed)
+        var lead = newMusic ? film.MusicReference!.Lead : ClipTimes.Lead(film);
+        var pictures = lead;
         for (var i = 0; i < clips.Count; i++)
         {
             var clip = clips[i];
@@ -503,7 +551,7 @@ public static class Retimer
         var fixedTime = timing.FixedPhoto is not null;
         var length = Math.Max(1.0, fixedTime ? Math.Max(pictures, target ?? 0) : target is > 0 ? target.Value : pictures);
         var standIn = new SongInput(SilentStandIn, length, null, "Silencio");
-        var silentTiming = timing with { FitToMusic = false, FitStamp = null, FitFactor = null, FitTransitionFactor = null };
+        var silentTiming = timing with { FitToMusic = false, FitStamp = null, FitSettings = null, FitFactor = null, FitTransitionFactor = null };
         var song = new Song { File = SilentStandIn, Duration = Directing.Director.Round(length) };
         var hasTrack = film.Tracks.Audio.Any(t => t.Kind == AudioTrackKind.Music);
         var audio = hasTrack
@@ -512,7 +560,7 @@ public static class Retimer
         var withMusic = film with { Tracks = film.Tracks with { Audio = audio }, Timing = silentTiming };
 
         // Only the fixed photo time takes the wanted length itself (the pictures may be fewer than it asks for); the automatic pace fills the stand-in.
-        var retimed = RetimeFilm(withMusic, project, file => file == SilentStandIn ? standIn : songFor(file), silentTiming, fixedTime ? target : null, false, videoLength);
+        var retimed = RetimeFilm(withMusic, project, file => file == SilentStandIn ? standIn : songFor(file), silentTiming, fixedTime ? target : null, false, videoLength, newMusic);
         var silentAudio = retimed.Tracks.Audio
             .Where(t => hasTrack || t.Kind != AudioTrackKind.Music)
             .Select(t => t.Kind == AudioTrackKind.Music ? t with { Songs = new List<Song>(), Crossfade = 0 } : t)
@@ -521,7 +569,7 @@ public static class Retimer
         {
             Tracks = retimed.Tracks with { Audio = silentAudio },
             Chapters = retimed.Chapters.Select(c => c with { Song = null }).ToList(),
-            Timing = timing with { FitFactor = null, FitTransitionFactor = null, FitStamp = null },
+            Timing = timing with { FitFactor = null, FitTransitionFactor = null, FitStamp = null, FitSettings = null },
         };
     }
 

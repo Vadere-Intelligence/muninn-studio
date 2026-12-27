@@ -6,12 +6,12 @@ namespace Muninn.Core.Tests;
 /// <summary>Changing the songs of a finished film puts it together again on the new list (<c>newMusic</c>), without losing songs or anything the person did.</summary>
 public class NewMusicTests
 {
-    private static readonly SongInput A = DirectorEdgeCaseTests.Song(180, 100, "a");
-    private static readonly SongInput B = DirectorEdgeCaseTests.Song(200, 140, "b");
-    private static readonly SongInput C = DirectorEdgeCaseTests.Song(150, 75, "c");
-    private static readonly SongInput D = DirectorEdgeCaseTests.Song(170, 120, "d");
+    internal static readonly SongInput A = DirectorEdgeCaseTests.Song(180, 100, "a");
+    internal static readonly SongInput B = DirectorEdgeCaseTests.Song(200, 140, "b");
+    internal static readonly SongInput C = DirectorEdgeCaseTests.Song(150, 75, "c");
+    internal static readonly SongInput D = DirectorEdgeCaseTests.Song(170, 120, "d");
 
-    private static SongInput SongFor(string file)
+    internal static SongInput SongFor(string file)
     {
         return new[] { A, B, C, D }.First(s => s.File == file);
     }
@@ -22,12 +22,12 @@ public class NewMusicTests
         return Director.Generate(DirectorEdgeCaseTests.Photos(80), new[] { A, B, C }, TestData.Options(3, "soft") with { Intro = false });
     }
 
-    private static AudioTrack Music(Project project)
+    internal static AudioTrack Music(Project project)
     {
         return project.Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
     }
 
-    private static string Order(Project project)
+    internal static string Order(Project project)
     {
         return string.Join(" ", Music(project).Songs.Select(s => Path.GetFileNameWithoutExtension(s.File)));
     }
@@ -42,7 +42,7 @@ public class NewMusicTests
         return WithFilm(project, f => f with { Tracks = f.Tracks with { Audio = f.Tracks.Audio.Select(t => t.Kind == AudioTrackKind.Music ? t with { Songs = songs } : t).ToList() } });
     }
 
-    private static Project WithFilm(Project project, Func<Film, Film> change)
+    internal static Project WithFilm(Project project, Func<Film, Film> change)
     {
         return project with { Films = new List<Film> { change(project.Films[0]) } };
     }
@@ -52,7 +52,7 @@ public class NewMusicTests
         return Retimer.Retime(ProjectEditor.Normalize(project, null, null, null), SongFor, newMusic: newMusic);
     }
 
-    private static double[] Cuts(Project project)
+    internal static double[] Cuts(Project project)
     {
         var at = ClipTimes.Lead(project.Films[0]);
         return ClipTimes.Visible(project.Films[0]).Select(v => at += v).ToArray();
@@ -161,7 +161,8 @@ public class NewMusicTests
         var many = Refit(Change(small, (A, false), (B, true), (C, true), (D, true)));
 
         Assert.Equal("a", Order(many));
-        Assert.True(ClipTimes.Visible(many.Films[0]).Average() <= 31);
+        // and the film is not stretched for songs that are not in it
+        Assert.Equal(Cuts(small)[^1], Cuts(many)[^1], 0);
     }
 
     [Fact]

@@ -120,6 +120,12 @@ public sealed record Timing
     /// </summary>
     public string? FitStamp { get; init; }
 
+    /// <summary>
+    /// Written by the engine with a fit: whether the mode or a one-off fit made it, and the photo and transition times that were set then (<c>once|auto|auto</c>).
+    /// A change of songs keeps a one-off fit while those times are the same; it never brings back a mode that was turned off. Null = fitted by an older version.
+    /// </summary>
+    public string? FitSettings { get; init; }
+
     [JsonIgnore]
     public double? FixedPhoto => PhotoSeconds.Seconds is { } s && s > 0 ? s : null;
 }

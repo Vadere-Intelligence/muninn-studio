@@ -103,7 +103,7 @@ public static class TimingCutter
     public const double MinSlot = 0.5;
 
     /// <summary>Shortest share of its wanted length a flexible item is squeezed to.</summary>
-    private const double MinFlexScale = 0.2;
+    internal const double MinFlexScale = 0.2;
 
     /// <summary>
     /// Returns the end time of every item; the first item starts at <paramref name="lead"/> and the last one ends at <paramref name="total"/>.
