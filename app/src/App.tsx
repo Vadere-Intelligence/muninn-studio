@@ -1,6 +1,7 @@
 import { syncTransitionPrefs } from '@/lib/transitionPrefs';
-import { introTitle, setSongs } from './lib/edit';
+import { introTitle } from './lib/edit';
 import { fullPlaylist } from './lib/fillMusic';
+import { arrangeSongs, NEW_MUSIC_FITTED } from './lib/musicEdit';
 import * as React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -155,7 +156,7 @@ export function App(): React.JSX.Element {
           // «Alargar la película hasta que acabe la música»: every song back to its end and the film fitted to them
           const songs = await fullPlaylist(project, request.songs, libraryIds).catch(() => null);
           if (songs) {
-            const filled = rpc<EditReply>('project.update', { project: setSongs(project, songs), includePlan: false, fitNow: true });
+            const filled = rpc<EditReply>('project.update', { project: arrangeSongs(project, () => songs, true), includePlan: false, ...NEW_MUSIC_FITTED.options });
             current = filled;
             project = (await filled.promise).project;
           }

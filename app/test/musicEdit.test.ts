@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { musicSongs } from '../src/lib/edit';
-import { arrangeSongs, leftOut, NEW_MUSIC, withAdded } from '../src/lib/musicEdit';
-import { mergeSteps } from '../src/lib/session';
+import { arrangeSongs, changeMusic, followSong, leftOut, NEW_MUSIC, NEW_MUSIC_FITTED, notPlayed, withAdded, withNotPlayed } from '../src/lib/musicEdit';
+import { mergeSteps, type ServerStep } from '../src/lib/session';
 import { moveSong } from '../src/lib/timeline';
 import type { Project, Song } from '../src/lib/types';
 
@@ -54,6 +54,49 @@ describe('changing the songs of a finished film', () => {
   it('several quick changes ask the server for all they need, once', () => {
     expect(mergeSteps(NEW_MUSIC, { kind: 'update', options: { durations: { c1: 4 } } })).toEqual({ kind: 'update', options: { durations: { c1: 4 }, newMusic: true } });
     expect(mergeSteps({ kind: 'update' }, NEW_MUSIC)).toEqual(NEW_MUSIC);
+  });
+
+  it('changes the songs of the film on screen in one edit, and gives back what was asked for', () => {
+    let project = film([A, B, C]);
+    const steps: ServerStep[] = [];
+    const session = { current: () => project, edit: (fn: (p: Project) => Project, step: ServerStep = { kind: 'update' }) => void (steps.push(step), (project = fn(project))) };
+    expect(changeMusic(session, (now) => now)).toBeNull();
+    expect(steps).toEqual([]);
+    expect(changeMusic(session, (now) => moveSong(now, 2, 0))).toEqual(musicSongs(project.films[0]!));
+    expect(steps).toEqual([NEW_MUSIC]);
+    expect(songsOf(project)[0]).toEqual(['/c.mp3', 0]);
+    // the film is going to be as long as its songs: each one comes with the length it is to be heard for
+    project = film([A, C]);
+    changeMusic(session, (now) => [...now, ...now], NEW_MUSIC_FITTED);
+    expect(steps.at(-1)).toEqual({ kind: 'update', options: { newMusic: true, fitNow: true } });
+    expect(songsOf(project).map(([, seconds]) => seconds)).toEqual([180, 67, 180, 67]);
+  });
+
+  it('«Alargar la película» keeps the list as it is now and brings back only what was left out', () => {
+    const D: Song = { file: '/d.mp3', in: 0, duration: 0, whole: true };
+    const E: Song = { file: '/e.mp3', in: 0, duration: 0, whole: true };
+    // the engine cut D where the pictures end and left E out
+    const cutD = { ...D, duration: 31 };
+    const left = notPlayed([A, B, D, E], film([A, B, cutD]).films[0]!);
+    expect(left).toEqual({ missing: [E], cut: { song: cutD, duration: 0 } });
+    expect(withNotPlayed([A, B, cutD], left)).toEqual([A, B, D, E]);
+    // meanwhile B went first and A was taken out
+    expect(withNotPlayed([B, cutD], left)).toEqual([B, D, E]);
+    // a length set by hand since, and a song that was added again
+    expect(withNotPlayed([{ ...cutD, duration: 12 }, E], left)).toEqual([{ ...cutD, duration: 12 }, E]);
+    // a length the person had set before is not a cut
+    expect(notPlayed([A, { ...B, duration: 40 }, E], film([A, { ...B, duration: 40 }]).films[0]!).cut).toBeNull();
+  });
+
+  it('knows where a song has gone, also when it is there twice', () => {
+    const [a, b, again] = [{ ...A }, { ...B }, { ...A }];
+    expect(followSong([a, b], [b, a], 0)).toBe(1);
+    expect(followSong([a, b], [b], 0)).toBeNull();
+    expect(followSong([a, b, again], [again, a, b], 2)).toBe(0);
+    // the last one, that was cut short, comes with another length
+    expect(followSong([a, b, again], [{ ...again, duration: 0 }, a, b], 2)).toBe(0);
+    // the engine gives back every song again
+    expect(followSong([a, b, again], [{ ...a }, { ...b }, { ...again }], 2)).toBe(2);
   });
 
   it('knows the songs that did not fit', () => {
