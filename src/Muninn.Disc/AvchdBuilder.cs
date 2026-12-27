@@ -176,7 +176,7 @@ public static class AvchdBuilder
         var media = DiscSizing.Choose(DiscFormat.Avchd, estimate) ?? DiscSizing.MediaFor(DiscFormat.Avchd)[^1];
         DiscBuilder.CleanUp(options.CleanWork ? new[] { work } : new[] { folder }, log);
 
-        return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, null, null, new List<ClickResult>(), problems, new DiscTimings(renderSeconds, encodeSeconds, 0, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), DiscFormat.Avchd, media, warnings);
+        return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, null, null, new List<ClickResult>(), problems, new DiscTimings(renderSeconds, encodeSeconds, 0, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), DiscFormat.Avchd, media, warnings) { StreamChecked = options.Verify };
     }
 
     /// <summary>ISO arguments for an AVCHD folder. UDF and ISO level 3 let one .m2ts go past 4 GiB; genisoimage also needs <c>-allow-limited-size</c> for that (cdrtools mkisofs does not know the flag and xorriso has no UDF).</summary>

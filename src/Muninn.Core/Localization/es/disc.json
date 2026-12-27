@@ -85,5 +85,6 @@
   "disc.theme.verano.name": "Verano",
   "disc.theme.viaje.description": "Un collage de tus fotos con aire de pasaporte.",
   "disc.theme.viaje.name": "Viaje",
-  "disc.verify.cannotOpen": "El disco está hecho, pero este equipo no deja abrir la imagen para repasar sus menús (en Linux hace falta udisks2). Pruébalo en un reproductor antes de hacer copias."
+  "disc.verify.cannotOpen": "El disco está hecho, pero este equipo no deja abrir la imagen para repasar sus menús (en Linux hace falta udisks2). Pruébalo en un reproductor antes de hacer copias.",
+  "disc.verify.dvdNotWalked": "El DVD está hecho, pero no se han podido repasar sus menús (hacen falta python3 y la biblioteca libdvdnav). Pruébalo en un reproductor antes de hacer copias."
 }

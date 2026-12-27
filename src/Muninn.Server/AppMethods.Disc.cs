@@ -331,6 +331,8 @@ public sealed partial class AppMethods
                 media = result.Media is null ? null : new { key = result.Media.Key, name = result.Media.Name },
                 warnings = result.Warnings ?? Array.Empty<string>(),
                 problems = result.Problems,
+                verified = result.Verified,
+                menusWalked = result.MenusWalked,
                 seconds = (DateTime.UtcNow - started).TotalSeconds,
             };
         }

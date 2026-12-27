@@ -9,7 +9,13 @@ Only libdvdnav's public C API is used; the button structures are never parsed.
 """
 import ctypes
 import json
+import os
 import sys
+
+# libdvdnav and libdvdread print notices of their own to the standard output, with no line end: they would break the line of the result. The result keeps
+# the real output for itself, and whatever the libraries write there goes to the error output instead.
+RESULT = os.fdopen(os.dup(1), "w", encoding="utf-8")
+os.dup2(2, 1)
 
 LIB = ctypes.CDLL("libdvdnav.so.4")
 c_void_pp = ctypes.POINTER(ctypes.c_void_p)
@@ -43,7 +49,7 @@ class Player:
     def __init__(self, path):
         self.nav = ctypes.c_void_p()
         if LIB.dvdnav_open(ctypes.byref(self.nav), path.encode()) != 1:
-            raise SystemExit("cannot open " + path)
+            raise SystemExit("MUNINN_CANNOT_OPEN " + path)
         LIB.dvdnav_set_PGC_positioning_flag(self.nav, 1)
 
     def close(self):
@@ -151,7 +157,7 @@ def main():
         chapters.append(n.value)
     probe.close()
     outcomes = [{"keys": keys, "outcome": walk(path, keys)} for keys in sequences]
-    print("MUNINN_JSON " + json.dumps({"titles": titles.value, "chapters": chapters, "outcomes": outcomes}))
+    print("MUNINN_JSON " + json.dumps({"titles": titles.value, "chapters": chapters, "outcomes": outcomes}), file=RESULT, flush=True)
 
 
 if __name__ == "__main__":

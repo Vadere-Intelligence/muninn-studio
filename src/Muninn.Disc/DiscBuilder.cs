@@ -80,9 +80,19 @@ public sealed record DiscResult(
     DiscTimings Timings,
     DiscFormat Format = DiscFormat.Bd,
     DiscMedia? Media = null,
-    IReadOnlyList<string>? Warnings = null)
+    IReadOnlyList<string>? Warnings = null,
+    bool MenusWalked = false)
 {
     public bool Ok => Problems.Count == 0;
+
+    /// <summary>An AVCHD disc: it has no menus to walk, and its stream was checked before the image was made.</summary>
+    public bool StreamChecked { get; init; }
+
+    /// <summary>
+    /// How far the finished image was checked: <c>yes</c> (its menus were walked and nothing was found), <c>partial</c> (only its stream, <see cref="StreamChecked"/>),
+    /// <c>not-checked</c> (the check could not run: <see cref="Warnings"/> say why) or <c>no</c> (it found faults: <see cref="Problems"/>).
+    /// </summary>
+    public string Verified => !Ok ? "no" : !(MenusWalked || StreamChecked) ? "not-checked" : !MenusWalked ? "partial" : "yes";
 }
 
 /// <summary>
@@ -339,7 +349,7 @@ public sealed class DiscBuilder
         // The disc is finished: a work file that cannot be removed now (held by a scanner on Windows) is a warning in the log, not a failure.
         CleanUp(options.CleanWork ? new[] { work } : new[] { tempDir, obdaDir }, log);
 
-        return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painted, simulation, clicks, problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), options.Format, media, warnings);
+        return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painted, simulation, clicks, problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), options.Format, media, warnings, simulation is not null);
     }
 
     /// <summary>

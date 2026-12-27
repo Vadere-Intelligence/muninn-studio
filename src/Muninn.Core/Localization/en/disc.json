@@ -85,5 +85,6 @@
   "disc.theme.verano.name": "Summer",
   "disc.theme.viaje.description": "A collage of your photos with a passport feel.",
   "disc.theme.viaje.name": "Travel",
-  "disc.verify.cannotOpen": "The disc is made, but this computer does not let Muninn open the image to check its menus (on Linux it needs udisks2). Try it in a player before making copies."
+  "disc.verify.cannotOpen": "The disc is made, but this computer does not let Muninn open the image to check its menus (on Linux it needs udisks2). Try it in a player before making copies.",
+  "disc.verify.dvdNotWalked": "The DVD is made, but its menus could not be checked (python3 and the libdvdnav library are needed). Try it in a player before you make copies."
 }
