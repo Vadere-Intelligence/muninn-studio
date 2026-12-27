@@ -309,6 +309,28 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public async Task Update_with_new_music_keeps_an_added_song_that_the_pace_would_leave_out()
+    {
+        // three photos need some 16 s of music and the film has 40: the second song went as soon as it was added
+        var project = Sample(Song("n1.wav", 40), 3);
+        var second = Song("n2.wav", 30);
+        var film = project.Films[0];
+        var music = film.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        var more = music with { Songs = music.Songs.Append(new Song { File = second, Duration = 0, Whole = true }).ToList() };
+        project = project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Audio = film.Tracks.Audio.Select(t => ReferenceEquals(t, music) ? more : t).ToList() } } } };
+
+        var reply = await Call("project.update", new JsonObject { ["project"] = ProjectNode(project), ["newMusic"] = true, ["useAi"] = false });
+
+        var track = FromReply(reply).Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        Assert.True(track.Arranged);
+        Assert.Equal(new[] { "n1.wav", "n2.wav" }, track.Songs.Select(s => Path.GetFileName(s.File)));
+        Assert.Equal(30, track.Songs[1].Duration, 1);
+
+        var later = await Call("project.update", new JsonObject { ["project"] = ProjectNode(FromReply(reply)), ["useAi"] = false });
+        Assert.Equal(2, FromReply(later).Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Songs.Count);
+    }
+
+    [Fact]
     public async Task Update_uses_the_whole_song_when_the_length_is_zero()
     {
         var song = Song("z.wav", 30);

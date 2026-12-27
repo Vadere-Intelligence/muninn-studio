@@ -605,6 +605,10 @@ public sealed record Song
 
     /// <summary>Attribution line to print in the credits (CC BY music); null when none is needed.</summary>
     public string? Credit { get; init; }
+
+    /// <summary>The person added this song to a film that was already made: the automatic pace never shortens it to the pictures, the pictures take its time.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Whole { get; init; }
 }
 
 /// <summary>A piece of sound placed on the timeline of a voice or effects track.</summary>
@@ -660,6 +664,13 @@ public sealed record AudioTrack
 
     /// <summary>Music only: crossfade between consecutive songs, in seconds.</summary>
     public double Crossfade { get; init; }
+
+    /// <summary>
+    /// Music only: the person has changed the songs of the finished film (order, one more, one less). The automatic pace then leaves none of them out: it only decides
+    /// where the last one ends. False = the list the film was made with, whose last songs go when the pictures need less music.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Arranged { get; init; }
 
     /// <summary>Voice and effects: the pieces placed on the timeline.</summary>
     public List<AudioClip> Clips { get; init; } = new();

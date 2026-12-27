@@ -17,7 +17,8 @@ public static class Retimer
     /// <param name="target">Wanted film length in seconds (rebuilds the music to it).</param>
     /// <param name="fitNow">Fit the film to its music once (<see cref="MusicFit"/>) even when <see cref="Timing.FitToMusic"/> is off. A <paramref name="target"/> wins over the fit.</param>
     /// <param name="videoLength">Length in seconds of a video file (0 or unknown = no limit). A video never shows more than the footage it has left after its in point: the transitions next to it are shortened to fit.</param>
-    public static Project Retime(Project project, Func<string, SongInput> song, Timing? timing = null, double? target = null, bool fitNow = false, Func<string, double>? videoLength = null)
+    /// <param name="newMusic">The person has just changed the songs (see <see cref="NewMusic"/>): none is left out, a film fitted to its music is fitted to the new one, and the automatic transitions, the opening slide and what hangs on film time follow it.</param>
+    public static Project Retime(Project project, Func<string, SongInput> song, Timing? timing = null, double? target = null, bool fitNow = false, Func<string, double>? videoLength = null, bool newMusic = false)
     {
         // Zero, negative or not a number is no wanted length; a very short one gives every scene at least a second.
         if (target is { } asked)
@@ -26,7 +27,7 @@ public static class Retimer
             target = double.IsFinite(asked) && asked > 0 ? Math.Max(Math.Max(Directing.Director.MinTarget, scenes * 2 * TimingCutter.MinSlot), asked) : null;
         }
 
-        var films = project.Films.Select(f => RetimeFilm(f, project, song, timing ?? f.Timing, target, fitNow, videoLength)).ToList();
+        var films = project.Films.Select(f => RetimeFilm(f, project, song, timing ?? f.Timing, target, fitNow, videoLength, newMusic)).ToList();
         return project with { Films = films };
     }
 
@@ -118,7 +119,7 @@ public static class Retimer
         return Math.Max(0, Math.Min(wanted, lengths.Min() * 0.25));
     }
 
-    private static Film RetimeFilm(Film film, Project project, Func<string, SongInput> songFor, Timing timing, double? target, bool fitNow, Func<string, double>? videoLength)
+    private static Film RetimeFilm(Film film, Project project, Func<string, SongInput> songFor, Timing timing, double? target, bool fitNow, Func<string, double>? videoLength, bool newMusic = false)
     {
         var clips = film.Tracks.Visual;
         var music = film.Tracks.Audio.FirstOrDefault(t => t.Kind == AudioTrackKind.Music && t.Songs.Count > 0);
@@ -129,7 +130,15 @@ public static class Retimer
 
         if (music is null)
         {
-            return RetimeSilent(film, project, songFor, timing, target, videoLength);
+            var silent = RetimeSilent(film, project, songFor, timing, target, videoLength);
+            return newMusic ? NewMusic.FollowScenes(film, silent) : silent;
+        }
+
+        if (newMusic && !music.Arranged)
+        {
+            var arranged = music with { Arranged = true };
+            film = film with { Tracks = film.Tracks with { Audio = film.Tracks.Audio.Select(t => ReferenceEquals(t, music) ? arranged : t).ToList() } };
+            music = arranged;
         }
 
         var style = FilmThemes.For(project);
@@ -154,6 +163,17 @@ public static class Retimer
             var shifted = ShiftBeats(analysis, start);
             return (Song: input with { Duration = Math.Max(0, input.Duration - start), Beats = shifted, Structure = ShiftStructure(input.Structure, start) }, Analysis: shifted);
         }).ToList();
+
+        // A film that was fitted and has not been changed in a way that matters since (its stamp still matches) stays fitted, mode on or not: an edit that does not touch
+        // the timing (a look, a title, a transition name) must not cut the film again at the automatic pace or trim the playlist. What invalidates it is listed at FitSignature:
+        // changing the photo or transition time settings, the playlist, adding, removing or reordering scenes, a hand-set length, a video's length (speed, trim).
+        // Other songs are not a reason to lose a fit the person asked for: the film is fitted to the new ones.
+        var stillFitted = timing.FitStamp is not null && (newMusic || string.Equals(timing.FitStamp, FitSignature(film, timing), StringComparison.Ordinal));
+        var fit = (timing.FitToMusic || fitNow || stillFitted) && target is null;
+        if (newMusic && !fit && (timing.FixedPhoto is null || timing.SnapToBeat))
+        {
+            lead = NewMusic.LeadOnBeat(lead, songs[Math.Max(0, files.IndexOf(music.Songs[0].File))].Analysis);
+        }
 
         var items = new List<CutItem>();
         for (var i = 0; i < clips.Count; i++)
@@ -182,11 +202,6 @@ public static class Retimer
         List<PlaylistEntry> entries;
         double[] ends;
         double crossfade;
-        // A film that was fitted and has not been changed in a way that matters since (its stamp still matches) stays fitted, mode on or not: an edit that does not touch
-        // the timing (a look, a title, a transition name) must not cut the film again at the automatic pace or trim the playlist. What invalidates it is listed at FitSignature:
-        // changing the photo or transition time settings, the playlist, adding, removing or reordering scenes, a hand-set length, a video's length (speed, trim).
-        var stillFitted = timing.FitStamp is not null && string.Equals(timing.FitStamp, FitSignature(film, timing), StringComparison.Ordinal);
-        var fit = (timing.FitToMusic || fitNow || stillFitted) && target is null;
         FitState? fitted = null;
         if (fit)
         {
@@ -241,7 +256,14 @@ public static class Retimer
                 var ideal = lead + items.Where(i => i.Kind != CutKind.Flexible).Sum(i => i.Desired) + (flexibleWeight * style.PaceSeconds);
                 var musicTotal = used.Sum() - ((inputs.Count - 1) * crossfade);
                 var slack = Math.Max(8.0, 3 * style.PaceSeconds);
-                if (ideal - musicTotal > slack)
+                if (music.Arranged)
+                {
+                    var longest = lead + items.Where(i => i.Kind != CutKind.Flexible).Sum(i => i.Desired) + (flexibleWeight * MusicFit.MaxPhotoSeconds);
+                    (used, musicTrimmed) = NewMusic.Lengths(music.Songs, inputs, analyses, sources.Select(i => songs[i].Song.Duration).ToList(), crossfade, ideal, longest, slack);
+                    sources = sources.Take(used.Length).ToList();
+                    crossfade = SongCrossfade(used, crossfade, style);
+                }
+                else if (ideal - musicTotal > slack)
                 {
                     // The pictures need clearly more music than the film has (scenes were added back, a diptych was split): the last song plays further again,
                     // up to the whole of it, and ends on the downbeat nearest to where the pictures end. The same margin as the trim keeps a re-fit stable.
@@ -334,6 +356,11 @@ public static class Retimer
                 if (a.Index != b.Index)
                 {
                     length = Math.Max(crossfade * 0.75, style.TransitionSeconds.Min);
+                }
+                else if (newMusic)
+                {
+                    // the tempo under this cut may be another one: the transition lasts the beats the style likes, of the song that plays now
+                    length = Math.Clamp(NewMusic.TransitionBeats(project.Seed, clips[k].Id, style) * 60.0 / a.Analysis.Bpm, style.TransitionSeconds.Min, style.TransitionSeconds.Max);
                 }
                 else if (current is not null && current.Duration >= style.TransitionSeconds.Min - 0.001 && current.Duration <= style.TransitionSeconds.Max + 0.001)
                 {
@@ -441,7 +468,8 @@ public static class Retimer
             Timing = newTiming,
             FadeOut = Math.Min(musicTrimmed || (fitted is not null && fitted.Miss < -MusicFit.Tolerance) ? 3.0 : 2.0, totalDuration / 4),
         };
-        return fitted is null ? result : result with { Timing = newTiming with { FitStamp = FitSignature(result, newTiming) } };
+        result = fitted is null ? result : result with { Timing = newTiming with { FitStamp = FitSignature(result, newTiming) } };
+        return newMusic ? NewMusic.FollowScenes(film, result) : result;
     }
 
     /// <summary>The file name of the silent stand-in song of a film without music (no real file can have it).</summary>
