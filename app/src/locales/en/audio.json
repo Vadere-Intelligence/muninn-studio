@@ -111,6 +111,7 @@
   "audio.sounds.kindMusic": "Music",
   "audio.sounds.filmTitle": "Your film’s music",
   "audio.sounds.filmEmpty": "It has no songs yet.",
+  "audio.sounds.musicOver": "The film ends before its music: the last {duration} won’t be heard.",
   "audio.sounds.addMine": "Add my own",
   "audio.sounds.addTitle": "Add music from Muninn",
   "audio.sounds.searchPlaceholder": "Applause, waves, birthday…",

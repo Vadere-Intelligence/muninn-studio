@@ -39,11 +39,15 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
   const { t } = useT();
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const preview = useSongPreview({ onStart: onBeforePlay, onError: (e) => setProblem(t('music.panel.playFailed', { detail: friendlyError(e) })) });
+  /** The song that could not be heard, and why: said in its row, so the list keeps its room. */
+  const [problem, setProblem] = useState<{ key: string; text: string } | null>(null);
+  const tried = useRef('');
+  const preview = useSongPreview({ onStart: onBeforePlay, onError: (e) => setProblem({ key: tried.current, text: t('music.panel.playFailed', { detail: friendlyError(e) }) }) });
   const slow = useSlow(preview.starting !== null);
   const list = useRef<HTMLUListElement>(null);
   const moved = useRef<string | null>(null);
+  /** Where a song has gone with the keys, for who cannot see it. */
+  const [place, setPlace] = useState('');
 
   // A song that is taken out stops being heard.
   const heard = preview.playing ?? preview.starting;
@@ -63,7 +67,16 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
     const at = rows.findIndex((r) => r.key === moved.current);
     moved.current = null;
     list.current?.children[at]?.querySelector<HTMLElement>('[data-handle]')?.focus();
-  }, [rows]);
+    if (at >= 0) {
+      setPlace(t('music.panel.movedTo', { title: rows[at]!.title, place: at + 1, count: rows.length }));
+    }
+  }, [rows, t]);
+
+  useEffect(() => {
+    if (problem) {
+      list.current?.querySelector('[role=alert]')?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [problem]);
 
   const endDrag = (): void => {
     setDragFrom(null);
@@ -72,7 +85,26 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
 
   return (
     <>
-      <ul ref={list} className={cn('flex flex-col gap-1.5 overflow-y-auto', className)} aria-label={label}>
+      {/* the list takes the drop, not each row: between two rows the song lands where the line says */}
+      <ul
+        ref={list}
+        className={cn('flex flex-col gap-1.5 overflow-y-auto', className)}
+        aria-label={label}
+        onDragOver={(e) => {
+          if (dragFrom !== null) {
+            e.preventDefault();
+          }
+        }}
+        onDrop={(e) => {
+          if (dragFrom !== null) {
+            e.preventDefault();
+            if (dragOver !== null && dragFrom !== dragOver) {
+              onMove(dragFrom, dragOver);
+            }
+          }
+          endDrag();
+        }}
+      >
         {rows.map((row, i) => {
           const on = preview.playing === row.key;
           const target = dragFrom !== null && dragOver === i && dragFrom !== i;
@@ -85,24 +117,14 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
                 e.dataTransfer.effectAllowed = 'move';
                 setDragFrom(i);
               }}
-              onDragOver={(e) => {
+              onDragOver={() => {
                 if (dragFrom !== null) {
-                  e.preventDefault();
                   setDragOver(i);
                 }
               }}
-              onDrop={(e) => {
-                if (dragFrom !== null) {
-                  e.preventDefault();
-                  if (dragFrom !== i) {
-                    onMove(dragFrom, i);
-                  }
-                }
-                endDrag();
-              }}
               onDragEnd={endDrag}
               className={cn(
-                'group flex h-12 shrink-0 items-center gap-1 rounded-lg bg-raised px-1 transition-[box-shadow,opacity]',
+                'group flex min-h-12 shrink-0 items-center gap-1 rounded-lg bg-raised px-1 transition-[box-shadow,opacity]',
                 // the line is where the song will land: after this one when it comes from above, before it when it comes from below
                 target && (dragFrom < i ? 'shadow-[0_2px_0_0_var(--accent)]' : 'shadow-[0_-2px_0_0_var(--accent)]'),
                 dragFrom === i && 'opacity-40',
@@ -137,22 +159,27 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
                   aria-label={t(on ? 'music.panel.stopTitle' : 'music.panel.listenTitle', { title: row.title })}
                   onClick={() => {
                     setProblem(null);
+                    tried.current = row.key;
                     void preview.toggle(row.key, () => songPreviewPath(row.file));
                   }}
                 >
                   {preview.starting === row.key && slow ? <Spinner /> : on ? <Pause /> : <Play />}
                 </Button>
               </Tip>
-              <span className="min-w-0 flex-1" title={baseName(row.file)}>
+              <span className={cn('min-w-0 flex-1', problem?.key === row.key && 'py-1.5')} title={baseName(row.file)}>
                 <span className="block truncate text-sm font-medium">{row.title}</span>
                 {row.problem ? (
                   <span className="flex items-center gap-1 truncate text-xs text-destructive" title={row.problem}>
                     <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" /> <span className="truncate">{row.problem}</span>
                   </span>
+                ) : problem?.key === row.key ? (
+                  <span role="alert" className="block break-words text-xs text-destructive">
+                    {problem.text}
+                  </span>
                 ) : row.seconds ? (
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {row.subtitle ? `${row.subtitle} · ` : ''}
-                    {clock(row.seconds)}
+                  <span className="flex text-xs text-muted-foreground">
+                    {row.subtitle ? <span className="min-w-0 truncate">{row.subtitle}</span> : null}
+                    <span className="shrink-0 whitespace-pre">{`${row.subtitle ? ' · ' : ''}${clock(row.seconds)}`}</span>
                   </span>
                 ) : null}
               </span>
@@ -165,11 +192,9 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
           );
         })}
       </ul>
-      {problem ? (
-        <p role="alert" className="text-xs text-destructive">
-          {problem}
-        </p>
-      ) : null}
+      <p role="status" className="sr-only">
+        {place}
+      </p>
     </>
   );
 }

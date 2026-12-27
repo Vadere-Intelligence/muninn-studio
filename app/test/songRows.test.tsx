@@ -8,7 +8,7 @@ import { stopSongPreview } from '../src/lib/songPreview';
 import { moveSong } from '../src/lib/timeline';
 import { fakeBridge } from './fakeBridge';
 
-const row = (name: string): SongRow => ({ key: name, file: `/music/${name}.mp3`, title: name, seconds: 100 });
+const row = (name: string): SongRow => ({ key: name, file: `/music/${name}.mp3`, title: name, subtitle: 'Bruce Springsteen & The E Street Band', seconds: 100 });
 const NAMES = ['One', 'Two', 'Three'];
 
 /** What the engine is asked, answered by the test: a song can take its time to be ready. */
@@ -116,7 +116,8 @@ describe('the songs of a film', () => {
     await show(<List />);
     await press(button('Escuchar', 'One'));
     await act(async () => asked[0]!.fail(new Error('boom')));
-    expect(host.querySelector('[role=alert]')!.textContent).toContain('No se puede oír esa canción');
+    // in its own row: the list keeps its room and what is under it stays where it is
+    expect(host.querySelector('li:first-child [role=alert]')!.textContent).toContain('No se puede oír esa canción');
     expect(button('Escuchar', 'One')).toBeTruthy();
   });
 
@@ -134,5 +135,30 @@ describe('the songs of a film', () => {
     expect(document.activeElement).toBe(button('Mover', 'One'));
     expect(sounding).toContain('One.mp3');
     expect(button('Parar', 'One')).toBeTruthy();
+    expect(host.querySelector('[role=status]')!.textContent, 'and it says where it is now').toBe('One: 3 de 3');
+  });
+
+  it('a song dropped between two rows lands where the line shows', async () => {
+    await show(<List />);
+    const rows = host.querySelectorAll('li');
+    const drag = (target: Element, type: string): Promise<void> =>
+      act(async () => {
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        Object.assign(e, { dataTransfer: { setData: () => undefined, effectAllowed: '' } });
+        target.dispatchEvent(e);
+      });
+    await drag(rows[2]!, 'dragstart');
+    await drag(rows[0]!, 'dragover');
+    expect(rows[0]!.className).toContain('shadow-');
+    const list = host.querySelector('ul')!;
+    await drag(list, 'dragover');
+    await drag(list, 'drop');
+    expect(order()).toEqual(['Three', 'One', 'Two']);
+  });
+
+  it('the length of a song is seen however long the name of its artist is', async () => {
+    await show(<List />);
+    const length = [...host.querySelectorAll('li:first-child span')].find((s) => s.textContent === ' · 1:40')!;
+    expect(length.className).toContain('shrink-0');
   });
 });
