@@ -46,7 +46,6 @@ import {
 } from '@/lib/timeline';
 import { useStable } from '@/lib/stable';
 import type { AudioClip, AudioTrackKind, Clip, Film, Song } from '@/lib/types';
-import { setSongs } from '@/lib/edit';
 import { ContextMenu as C } from 'radix-ui';
 import { cn } from '@/lib/utils';
 import { useWorkingKind } from '@/lib/working';
@@ -76,6 +75,8 @@ export interface TimelineProps {
   onAudio: (tab: 'voice' | 'sounds' | 'mix', clipId: string | null) => void;
   /** Selects the song at this place of the music track (and shows its mix). */
   onSong: (index: number) => void;
+  /** Changes the songs of the film, which is put together again on the new list. */
+  onSongs: (change: (songs: Song[]) => Song[]) => void;
   /** Takes the song at this place out of the music track (with an undo). */
   onRemoveSong: (index: number) => void;
   onSplit: () => void;
@@ -913,13 +914,12 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   /** Moves a song to another place of the playlist; it stays selected. */
   const moveSongTo = useCallback(
     (from: number, to: number) => {
-      const next = moveSong(songs, from, to);
-      if (next !== songs) {
-        edit((p) => setSongs(p, next));
+      if (moveSong(songs, from, to) !== songs) {
+        props.onSongs((now) => moveSong(now, from, to));
         props.onSong(to);
       }
     },
-    [songs, edit, props],
+    [songs, props],
   );
 
   // Songs play one after the other: dragging one reorders the playlist (the block follows the pointer, a line shows where it lands). A click selects it.
@@ -1233,13 +1233,14 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timel
       onSplit: () => latest.current.onSplit(),
       onDuplicate: () => latest.current.onDuplicate(),
       onSong: (index: number) => latest.current.onSong(index),
+      onSongs: (change: (songs: Song[]) => Song[]) => latest.current.onSongs(change),
       onRemoveSong: (index: number) => latest.current.onRemoveSong(index),
       onAddText: () => latest.current.onAddText?.(),
     }),
     [],
   );
-  const { session, onRipple: _a, select: _b, onSeek: _c, onReveal: _d, onAudio: _e, onSplit: _f, onDuplicate: _g, onSong: _h, onRemoveSong: _i, onAddText: _j, ...data } = props;
-  void [_a, _b, _c, _d, _e, _f, _g, _h, _i, _j];
+  const { session, onRipple: _a, select: _b, onSeek: _c, onReveal: _d, onAudio: _e, onSplit: _f, onDuplicate: _g, onSong: _h, onRemoveSong: _i, onAddText: _j, onSongs: _k, ...data } = props;
+  void [_a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k];
   return <Body ref={ref} {...data} {...stable} edit={session.edit} />;
 });
 

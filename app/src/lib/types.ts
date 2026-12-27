@@ -262,6 +262,8 @@ export interface Song {
   loop?: LoopRange | null;
   libraryId?: string | null;
   credit?: string | null;
+  /** Added to a film that was already made: it is heard whole and the pictures take its time (`Song.Whole`). */
+  whole?: boolean;
 }
 
 export type AudioOrigin = 'import' | 'recording' | 'speech' | 'library';
@@ -350,6 +352,8 @@ export interface AudioTrack {
   volume: number;
   songs: Song[];
   crossfade?: number;
+  /** Written by the engine once the person has changed the songs: the automatic pace leaves none out. */
+  arranged?: boolean;
   clips?: AudioClip[];
   muted?: boolean;
   solo?: boolean;

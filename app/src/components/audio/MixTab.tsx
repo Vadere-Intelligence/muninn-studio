@@ -13,6 +13,7 @@ import { songTitle } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { shownTitle, useOriginalTitles } from '@/lib/libraryTitles';
 import { rpc } from '@/lib/rpc';
+import { NEW_MUSIC } from '@/lib/musicEdit';
 import type { Session } from '@/lib/session';
 
 function Row({ title, hint, checked, onChange }: { title: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }): React.JSX.Element {
@@ -53,7 +54,7 @@ function SongTools({ session }: { session: Session }): React.JSX.Element | null 
   const i = songs.indexOf(song);
   const length = full[song.file] ?? (song.in ?? 0) + song.duration;
   const start = song.in ?? 0;
-  const edit = (patch: Parameters<typeof updateSong>[2], retime = true): void => session.edit((p) => updateSong(p, i, patch), retime ? { kind: 'update' } : { kind: 'none' });
+  const edit = (patch: Parameters<typeof updateSong>[2], retime = true): void => session.edit((p) => updateSong(p, i, patch), retime ? NEW_MUSIC : { kind: 'none' });
   const loop = song.loop;
   return (
     <div className="space-y-4">

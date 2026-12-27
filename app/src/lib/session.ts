@@ -25,6 +25,8 @@ export interface UpdateOptions {
   theme?: string;
   /** Fit the film to its music once, even when the fit mode is off («Ajustar a la música»). */
   fitNow?: boolean;
+  /** The songs have changed (`lib/musicEdit.ts`): the film is put together again on the new list. */
+  newMusic?: boolean;
 }
 
 /** `fitNow` on a retime: the same one-off fit as in `UpdateOptions`. */
@@ -66,6 +68,9 @@ export function mergeSteps(a: ServerStep | null, b: ServerStep): ServerStep {
   last('theme');
   if ((a.kind === 'retime' ? a.fitNow : oa.fitNow) || (b.kind === 'retime' ? b.fitNow : ob.fitNow)) {
     options.fitNow = true;
+  }
+  if (oa.newMusic || ob.newMusic) {
+    options.newMusic = true;
   }
   return hasOptions(options) ? { kind: 'update', options } : { kind: 'update' };
 }

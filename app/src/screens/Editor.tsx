@@ -44,7 +44,7 @@ import { CameraEditContext, type CameraEdit, type CameraTarget } from '@/lib/cam
 import { canExport, folderSources, isEmptyFilm, takesFolders } from '@/lib/blank';
 import { droppedPaths, sortDrop } from '@/lib/drop';
 import { listFolder } from '@/lib/media';
-import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
+import { canSplit, duplicateClips, musicSongs, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
 import { moveSong, neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
 import { companionId } from '@/lib/pair';
@@ -57,6 +57,8 @@ import { friendlyError, isCancelledError } from '@/lib/errors';
 import { isCancelled, rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
+import { arrangeSongs, leftOut, NEW_MUSIC, withAdded } from '@/lib/musicEdit';
+import { stopSongPreview } from '@/lib/songPreview';
 import { useJobsGlance } from '@/lib/jobs';
 import { filmChapters } from '@/lib/chapters';
 import { chapterAt, createClock, sceneAt, useClockValue } from '@/lib/playhead';
@@ -323,6 +325,12 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [playhead] = useState(createClock);
   const setTime = playhead.set;
   const [playing, setPlaying] = useState(false);
+  // the film and a song being listened to are never heard together
+  useEffect(() => {
+    if (playing) {
+      stopSongPreview();
+    }
+  }, [playing]);
   const [hasPlayed, setHasPlayed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
@@ -1159,6 +1167,21 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const songs = useMemo(() => film.tracks.audio.find((a) => a.kind === 'music')?.songs ?? [], [film.tracks.audio]);
 
+  /** Songs asked for with the last change of the music, until the film made on them is on screen (see `askedSongs` below). */
+  const askedSongs = useRef<Song[] | null>(null);
+  /** Changes the songs of the film: in one step (one undo) the film is put together again on the new list. */
+  const changeMusic = useCallback(
+    (change: (songs: Song[]) => Song[]) => {
+      const now = session.current();
+      if (arrangeSongs(now, change) === now) {
+        return;
+      }
+      session.edit((p) => arrangeSongs(p, change), NEW_MUSIC);
+      askedSongs.current = musicSongs(session.current().films[0]!);
+    },
+    [session],
+  );
+
   /** A song of the music track selected on the timeline: it shows the mix (where each song's volume and start are) and Supr, Alt+arrows and its menu act on it. */
   const selectSong = useCallback((index: number) => {
     setSelection({ type: 'song', index });
@@ -1185,20 +1208,20 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         toast(t('editor.toast.needSong'));
         return;
       }
-      session.edit((p) => setSongs(p, songs.filter((_, k) => k !== index)));
+      changeMusic((now) => now.filter((_, k) => k !== index));
       setSelection(null);
       undoableToast(t('editor.toast.songRemoved', { name: song.title?.trim() || songTitle(song.file) }));
     },
-    [songs, session, undoableToast, t],
+    [songs, changeMusic, undoableToast, t],
   );
 
   const move = useCallback(
     (dir: -1 | 1) => {
       if (selection?.type === 'song') {
         const to = selection.index + dir;
-        const next = moveSong(songs, selection.index, to);
-        if (next !== songs) {
-          session.edit((p) => setSongs(p, next));
+        const from = selection.index;
+        if (moveSong(songs, from, to) !== songs) {
+          changeMusic((now) => moveSong(now, from, to));
           setSelection({ type: 'song', index: to });
         }
         return;
@@ -1374,13 +1397,12 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     try {
       const { songs } = await rpc<{ songs: SongInfo[] }>('media.songs', { files }).promise;
-      const current = project.films[0]?.tracks.audio.find((t) => t.kind === 'music')?.songs ?? [];
       const added: Song[] = songs.map((s) => ({ file: s.file, in: 0, duration: 0, title: s.title, artist: s.artist }));
-      session.edit((p) => setSongs(p, [...current, ...added]));
+      changeMusic((now) => withAdded(now, added));
     } catch (e) {
       toast.error(t('editor.toast.addMusicFailed'), { description: friendlyError(e) });
     }
-  }, [project, session]);
+  }, [changeMusic]);
   const addSongs = useCallback(async () => addSongFiles(await window.muninn.pickSongs()), [addSongFiles]);
 
   /** The right-click menu of a scene (it has been selected by then). */
@@ -1889,22 +1911,10 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     player.play();
   }, [view, plan, version]);
 
-  // Songs that were asked for but did not fit in the film: say so once, when the editor is in view (after the premiere, never over a dialog),
-  // with the way out: every song back and the film made as long as them.
-  const noticeShown = useRef(false);
-  useEffect(() => {
-    if (!isNewFilm || view !== 'normal' || openExport || noticeShown.current) {
-      return;
-    }
-    noticeShown.current = true;
-    const used = new Set(film.tracks.audio.filter((a) => a.kind === 'music').flatMap((a) => a.songs.map((x) => x.file)));
-    const request = loaded.request;
-    const missing = (request?.songs ?? []).filter((f) => !used.has(f));
-    if (!request || missing.length === 0) {
-      return;
-    }
+  /** Says which songs did not fit in the film, with the way out: every song back and the film made as long as them. */
+  const saySongsLeftOut = useStable((missing: string[], all: string[], libraryIds: Record<string, string> = {}) => {
     const lengthen = async (): Promise<void> => {
-      const songs = await fullPlaylist(session.current(), request.songs, request.libraryIds).catch(() => null);
+      const songs = await fullPlaylist(session.current(), all, libraryIds).catch(() => null);
       if (songs) {
         session.edit((p) => setSongs(p, songs), { kind: 'update', options: { fitNow: true } });
       }
@@ -1915,10 +1925,37 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     };
     // The song's own title (its tag), as the music lane shows it; the file name only when it has none.
     rpc<{ songs: SongInfo[] }>('media.songs', { files: missing })
-      .promise.then((r) => say(missing.map((f) => r.songs.find((x) => x.file === f)?.title?.trim() || songTitle(f))))
-      .catch(() => say(missing.map((f) => songTitle(f))));
+      .promise.then((r) => say(missing.map((m) => r.songs.find((x) => x.file === m)?.title?.trim() || songTitle(m))))
+      .catch(() => say(missing.map((m) => songTitle(m))));
+  });
+
+  // When the film is made: said once, when the editor is in view (after the premiere, never over a dialog).
+  const noticeShown = useRef(false);
+  useEffect(() => {
+    if (!isNewFilm || view !== 'normal' || openExport || noticeShown.current) {
+      return;
+    }
+    noticeShown.current = true;
+    const used = new Set(film.tracks.audio.filter((a) => a.kind === 'music').flatMap((a) => a.songs.map((x) => x.file)));
+    const request = loaded.request;
+    const missing = (request?.songs ?? []).filter((m) => !used.has(m));
+    if (request && missing.length > 0) {
+      saySongsLeftOut(missing, request.songs, request.libraryIds);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isNewFilm, view, openExport, film.tracks.audio, loaded.request, duration]);
+
+  // When the person changes the songs: once the film made on them is on screen (not after an undo, which takes the songs away on purpose).
+  useEffect(() => {
+    const asked = askedSongs.current;
+    askedSongs.current = null;
+    const missing = asked && !session.canRedo ? leftOut(asked, film) : [];
+    if (asked && missing.length > 0) {
+      const ids = Object.fromEntries(asked.filter((s) => s.libraryId).map((s) => [s.file, s.libraryId!]));
+      saySongsLeftOut(missing.map((s) => s.file), asked.map((s) => s.file), ids);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
 
   // Files of the folder that could not be used: said when the editor is in view too, because during the premiere the notice came and went over the film.
   const skippedShown = useRef(false);
@@ -2028,7 +2065,7 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   // actions that never change, for the parts of the screen that are only drawn again when what they show does
   const seekTo = useStable((t: number) => playerRef.current?.seek(t));
-  const changeSongs = useStable((next: Song[]) => session.edit((p) => setSongs(p, next)));
+  const changeSongs = useStable((next: Song[]) => changeMusic(() => next));
   const pickSongs = useStable(() => void addSongs());
   const selectScene = useStable(select);
   const reorderScenes = useStable((ids: string[]) => session.edit((p) => orderClips(p, ids)));
@@ -2437,6 +2474,7 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   onReveal={(kind, id) => (kind === 'text' ? revealText(id) : revealOverlay(id))}
                   onAudio={(tab, id) => openAudio(tab, id)}
                   onSong={selectSong}
+                  onSongs={changeMusic}
                   onRemoveSong={removeSong}
                   onSplit={splitHere}
                   onDuplicate={duplicateScenes}
@@ -2536,7 +2574,7 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         {panelOpen ? (
           <div className="animate-in slide-in-from-right-6 fade-in-0 duration-200">
             {audioOpen ? (
-              <AudioPanel session={session} transport={transport} clock={playhead} tab={audioTab} onTab={setAudioTab} clipId={audioClip} onClip={setAudioClip} onClose={() => setAudioOpen(false)} soundsRequest={soundsRequest} />
+              <AudioPanel session={session} transport={transport} clock={playhead} tab={audioTab} onTab={setAudioTab} clipId={audioClip} onClip={setAudioClip} onClose={() => setAudioOpen(false)} onSongs={changeMusic} onAddSongs={pickSongs} onRemoveSong={removeSong} soundsRequest={soundsRequest} />
             ) : (
               <AtTime clock={playhead} follow={panelNeedsTime} step={playing ? 0.25 : 0}>
                 {(time) => (
