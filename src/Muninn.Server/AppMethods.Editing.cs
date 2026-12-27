@@ -167,16 +167,16 @@ public sealed partial class AppMethods
         return info;
     }
 
-    /// <summary>What the interface (Chromium) plays as it is, by extension; anything else (ALAC, WMA, a file with the wrong extension) is decoded to FLAC.</summary>
-    private static readonly Dictionary<string, string[]> PlayableSongs = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>What the interface (Chromium) plays as it is, by extension: the container and the codecs. Anything else (ALAC, WMA, a file with the wrong extension) is decoded to FLAC.</summary>
+    private static readonly Dictionary<string, (string Container, string[] Codecs)> PlayableSongs = new(StringComparer.OrdinalIgnoreCase)
     {
-        [".mp3"] = ["mp3"],
-        [".m4a"] = ["aac"],
-        [".aac"] = ["aac"],
-        [".flac"] = ["flac"],
-        [".wav"] = ["pcm_s16le", "pcm_s24le", "pcm_f32le", "pcm_u8"],
-        [".ogg"] = ["vorbis", "opus", "flac"],
-        [".opus"] = ["opus"],
+        [".mp3"] = ("mp3", ["mp3"]),
+        [".m4a"] = ("mov,mp4,m4a,3gp,3g2,mj2", ["aac"]),
+        [".aac"] = ("aac", ["aac"]),
+        [".flac"] = ("flac", ["flac"]),
+        [".wav"] = ("wav", ["pcm_s16le", "pcm_s24le", "pcm_f32le", "pcm_u8"]),
+        [".ogg"] = ("ogg", ["vorbis", "opus", "flac"]),
+        [".opus"] = ("ogg", ["opus"]),
     };
 
     /// <summary>A copy of one of the person's songs in the app's cache, where the interface can play it (it reads nothing outside its cache).</summary>
@@ -192,14 +192,19 @@ public sealed partial class AppMethods
         var decoded = Path.Combine(dir, "song-" + key + "-decoded.flac");
         if (new[] { copy, decoded }.FirstOrDefault(File.Exists) is { } ready)
         {
+            Muninn.Core.Processing.CacheFile.Touch(ready);
             return new { path = ready };
         }
 
-        var codec = await MediaProbe.ProbeAudioCodecAsync(p.File, ctx.Cancellation).ConfigureAwait(false)
-            ?? throw ErrorCatalog.Error(ErrorCatalog.UnreadableSong, p.File);
-        if (PlayableSongs.TryGetValue(extension, out var codecs) && codecs.Contains(codec))
+        var (container, codec) = await MediaProbe.ProbeAudioKindAsync(p.File, ctx.Cancellation).ConfigureAwait(false);
+        if (codec is null)
         {
-            WriteCacheFile(copy, partial => File.Copy(p.File, partial, overwrite: true));
+            throw ErrorCatalog.Error(ErrorCatalog.UnreadableSong, p.File);
+        }
+
+        if (PlayableSongs.TryGetValue(extension, out var playable) && playable.Container == container && playable.Codecs.Contains(codec))
+        {
+            WriteCacheFile(copy, partial => Muninn.Core.Processing.CacheFile.CopyIn(p.File, partial));
             return new { path = copy };
         }
 

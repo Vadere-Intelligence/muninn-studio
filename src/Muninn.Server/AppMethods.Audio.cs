@@ -195,7 +195,11 @@ public sealed partial class AppMethods
         var path = Path.Combine(dir, item.Id + Path.GetExtension(item.File));
         if (!File.Exists(path))
         {
-            WriteCacheFile(path, partial => File.Copy(library.FilePath(item), partial, overwrite: true));
+            WriteCacheFile(path, partial => Muninn.Core.Processing.CacheFile.CopyIn(library.FilePath(item), partial));
+        }
+        else
+        {
+            Muninn.Core.Processing.CacheFile.Touch(path);
         }
 
         return Task.FromResult<object?>(new { path, duration = item.Duration });

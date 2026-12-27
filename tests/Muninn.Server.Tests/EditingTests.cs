@@ -183,7 +183,7 @@ public sealed class EditingTests : IDisposable
         var song = Path.Combine(_dir, name);
         await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=330:d=2", "-c:a", codec, song });
         var path = (await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]!["path"]!.GetValue<string>();
-        Assert.Equal("flac", await Muninn.Core.Media.MediaProbe.ProbeAudioCodecAsync(path));
+        Assert.Equal("flac", (await Muninn.Core.Media.MediaProbe.ProbeAudioKindAsync(path)).Codec);
         Assert.Equal(2, await Muninn.Core.Media.MediaProbe.ProbeAudioDurationAsync(path), 0);
         var again = await Call("media.songPreview", new JsonObject { ["file"] = song });
         Assert.Equal(path, again["result"]!["path"]!.GetValue<string>());
@@ -201,6 +201,90 @@ public sealed class EditingTests : IDisposable
         Assert.NotNull((await Call("media.songPreview", new JsonObject { ["file"] = Path.Combine(_dir, "gone.mp3") }))["error"]);
         var cached = Path.Combine(_dir, "cache", "library-preview");
         Assert.True(!Directory.Exists(cached) || Directory.GetFiles(cached).Length == 0);
+    }
+
+    [Fact]
+    public async Task Song_preview_of_a_read_only_song_is_a_copy_the_cache_can_delete_and_counts_as_used()
+    {
+        var song = Song("cd.mp3", 2);
+        File.SetLastWriteTimeUtc(song, new DateTime(2010, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        File.SetAttributes(song, FileAttributes.ReadOnly);
+        try
+        {
+            var path = (await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]!["path"]!.GetValue<string>();
+            Assert.False(File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly));
+            Assert.True(Muninn.Core.Processing.CacheFile.LastUsed(new FileInfo(path)) > DateTime.UtcNow.AddMinutes(-5));
+            File.SetLastAccessTimeUtc(path, new DateTime(2015, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            await Call("media.songPreview", new JsonObject { ["file"] = song });
+            Assert.True(Muninn.Core.Processing.CacheFile.LastUsed(new FileInfo(path)) > DateTime.UtcNow.AddMinutes(-5));
+        }
+        finally
+        {
+            File.SetAttributes(song, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
+    public async Task Song_preview_never_copies_a_list_of_files_named_like_a_song()
+    {
+        Song("real.mp3", 2);
+        var list = Path.Combine(_dir, "list.mp3");
+        File.WriteAllText(list, "ffconcat version 1.0\nfile real.mp3\n");
+        var reply = await Call("media.songPreview", new JsonObject { ["file"] = list });
+        if (reply["result"]?["path"]?.GetValue<string>() is { } path)
+        {
+            Assert.EndsWith("-decoded.flac", path);
+        }
+    }
+
+    [Fact]
+    public async Task Song_preview_follows_a_song_that_changes_on_disk()
+    {
+        var song = Song("take.mp3", 2);
+        var first = (await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]!["path"]!.GetValue<string>();
+        File.Delete(song);
+        Song("take.mp3", 5);
+        var second = (await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]!["path"]!.GetValue<string>();
+        Assert.NotEqual(first, second);
+        Assert.Equal(File.ReadAllBytes(song), File.ReadAllBytes(second));
+    }
+
+    [Fact]
+    public async Task Song_preview_asked_for_several_times_at_once_is_one_whole_file()
+    {
+        var song = Path.Combine(_dir, "many.m4a");
+        await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=330:d=20", "-c:a", "alac", song });
+        lock (_lines)
+        {
+            _lines.Clear();
+        }
+
+        await Task.WhenAll(Enumerable.Range(1, 5).Select(id => _rpc.HandleLineAsync(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = "media.songPreview", ["params"] = new JsonObject { ["file"] = song } }.ToJsonString())));
+        var paths = _lines.Select(l => JsonNode.Parse(l)!["result"]?["path"]?.GetValue<string>()).ToList();
+        Assert.Equal(5, paths.Count);
+        var path = Assert.Single(paths.Distinct())!;
+        Assert.Equal(20, await Muninn.Core.Media.MediaProbe.ProbeAudioDurationAsync(path), 0);
+        Assert.Equal(path, Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!)));
+    }
+
+    [Fact]
+    public async Task Song_preview_that_is_cancelled_leaves_nothing_half_made_and_can_be_asked_for_again()
+    {
+        var song = Path.Combine(_dir, "long.m4a");
+        await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=1800:c=pink:r=48000", "-c:a", "alac", song });
+        var cache = Path.Combine(_dir, "cache", "library-preview");
+        var asked = Call("media.songPreview", new JsonObject { ["file"] = song });
+        for (var i = 0; i < 200 && !(Directory.Exists(cache) && Directory.GetFiles(cache, "*.part*").Length > 0); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await _rpc.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"$/cancel\",\"params\":{\"id\":1}}");
+        var reply = await asked;
+
+        Assert.NotNull(reply["error"]);
+        Assert.Empty(Directory.GetFiles(cache));
+        Assert.NotNull((await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]);
     }
 
     [Fact]

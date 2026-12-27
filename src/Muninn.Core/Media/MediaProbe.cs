@@ -199,24 +199,23 @@ public static class MediaProbe
         return await ConfirmAudioDurationAsync(path, json.RootElement, duration, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The codec of the first sound stream as ffprobe names it (<c>mp3</c>, <c>aac</c>, <c>alac</c>…), or null when the file has no sound.</summary>
-    public static async Task<string?> ProbeAudioCodecAsync(string path, CancellationToken cancellationToken = default)
+    /// <summary>The container (<c>mp3</c>, <c>mov,mp4,m4a,3gp,3g2,mj2</c>…) and the codec of the first sound stream (<c>mp3</c>, <c>aac</c>, <c>alac</c>…) as ffprobe names them; the codec is null when the file has no sound.</summary>
+    public static async Task<(string Container, string? Codec)> ProbeAudioKindAsync(string path, CancellationToken cancellationToken = default)
     {
         using var json = await FfprobeAsync(path, cancellationToken).ConfigureAwait(false);
-        if (!json.RootElement.TryGetProperty("streams", out var streams))
+        var container = json.RootElement.TryGetProperty("format", out var format) && format.TryGetProperty("format_name", out var kind) ? kind.GetString() ?? string.Empty : string.Empty;
+        if (json.RootElement.TryGetProperty("streams", out var streams))
         {
-            return null;
-        }
-
-        foreach (var stream in streams.EnumerateArray())
-        {
-            if (stream.TryGetProperty("codec_type", out var type) && type.GetString() == "audio")
+            foreach (var stream in streams.EnumerateArray())
             {
-                return stream.TryGetProperty("codec_name", out var name) ? name.GetString() : null;
+                if (stream.TryGetProperty("codec_type", out var type) && type.GetString() == "audio")
+                {
+                    return (container, stream.TryGetProperty("codec_name", out var name) ? name.GetString() : null);
+                }
             }
         }
 
-        return null;
+        return (container, null);
     }
 
     /// <summary>Title and artist of an audio file from its tags (ID3, Vorbis comments, MP4 atoms: keys are matched ignoring case) and its length.</summary>
