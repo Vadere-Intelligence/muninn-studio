@@ -347,10 +347,10 @@ public static class DvdBuilder
             var walked = await DvdVerifier.RunAsync(isoPath, spec, painters, log, ct).ConfigureAwait(false);
             problems.AddRange(walked.Problems);
             menusWalked = walked.NotRun is null;
-            if (!menusWalked)
+            if (!menusWalked && DvdVerifier.NotWalkedWarning(Muninn.Core.Platforms.Platform.Current) is { } warning)
             {
                 // the disc is made; only walking its menus was not possible
-                warnings.Add(Loc.T("disc.verify.dvdNotWalked"));
+                warnings.Add(warning);
             }
         }
 

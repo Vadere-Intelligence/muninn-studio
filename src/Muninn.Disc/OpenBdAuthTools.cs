@@ -29,6 +29,13 @@ public sealed class OpenBdAuthTools
 
     public string BlurayDir => Path.GetDirectoryName(ScriptsDir)!;
 
+    /// <summary>The Python of the installer, or null: <c>python/bin/python3</c> on macOS, <c>python/python.exe</c> (the embeddable CPython) on Windows, none on Linux.</summary>
+    internal static string? BundledPython()
+    {
+        var bundled = Environment.GetEnvironmentVariable(Muninn.Core.Platforms.ToolLocator.BinEnv);
+        return string.IsNullOrEmpty(bundled) ? null : new[] { Path.Combine(bundled, "python", "bin", "python3"), Path.Combine(bundled, "python", "python" + Muninn.Core.Platforms.Platform.ExeSuffix) }.FirstOrDefault(File.Exists);
+    }
+
     /// <summary>Where the Blu-ray tools are. <paramref name="format"/> decides what must be there: everything for Blu-ray and UHD, only tsMuxeR for AVCHD, nothing for DVD.</summary>
     public static OpenBdAuthTools Locate(string? openBdAuth = null, string? python = null, string? tsMuxerDir = null, DiscFormat format = DiscFormat.Bd)
     {
@@ -43,8 +50,7 @@ public sealed class OpenBdAuthTools
             bundledObda = null;
         }
 
-        // python/bin/python3 on macOS, python/python.exe in the Windows embeddable CPython.
-        var bundledPython = string.IsNullOrEmpty(bundled) ? null : new[] { Path.Combine(bundled, "python", "bin", "python3"), Path.Combine(bundled, "python", "python" + Muninn.Core.Platforms.Platform.ExeSuffix) }.FirstOrDefault(File.Exists);
+        var bundledPython = BundledPython();
         var bundledMux = !string.IsNullOrEmpty(bundled) && File.Exists(Path.Combine(bundled, "tsMuxeR" + Muninn.Core.Platforms.Platform.ExeSuffix)) ? bundled : null;
         // A virtual environment keeps python in bin/ on Unix and Scripts/ on Windows.
         var venvPython = OperatingSystem.IsWindows() ? Path.Combine(root, "obda-venv-lite", "Scripts", "python.exe") : Path.Combine(root, "obda-venv-lite", "bin", "python");

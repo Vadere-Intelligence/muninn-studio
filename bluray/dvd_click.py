@@ -17,7 +17,23 @@ import sys
 RESULT = os.fdopen(os.dup(1), "w", encoding="utf-8")
 os.dup2(2, 1)
 
-LIB = ctypes.CDLL("libdvdnav.so.4")
+# Homebrew and MacPorts are not where the loader looks. Nothing usual installs it on Windows, but a copy on the PATH serves.
+LIBRARIES = {
+    "darwin": ["libdvdnav.4.dylib", "/opt/homebrew/lib/libdvdnav.4.dylib", "/usr/local/lib/libdvdnav.4.dylib", "/opt/local/lib/libdvdnav.4.dylib"],
+    "win32": ["libdvdnav-4.dll", "libdvdnav.dll"],
+}
+
+
+def library(names):
+    for name in names[:-1]:
+        try:
+            return ctypes.CDLL(name)
+        except OSError:
+            pass
+    return ctypes.CDLL(names[-1])
+
+
+LIB = library(LIBRARIES.get(sys.platform, ["libdvdnav.so.4"]))
 c_void_pp = ctypes.POINTER(ctypes.c_void_p)
 c_u8pp = ctypes.POINTER(ctypes.POINTER(ctypes.c_uint8))
 i32 = ctypes.c_int32

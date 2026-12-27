@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Muninn.Core.Localization;
 using Muninn.Core.Pipeline;
+using Muninn.Core.Platforms;
 using Muninn.Core.Processing;
 
 namespace Muninn.Disc;
@@ -95,7 +97,7 @@ public static class DvdVerifier
     /// <summary>Walks the menus of a finished image. The disc is already made, so nothing that stops the check throws: it comes back as <see cref="Outcome.NotRun"/>.</summary>
     public static Task<Outcome> RunAsync(string iso, DiscSpec disc, MenuSet menus, Action<string> log, CancellationToken ct)
     {
-        return RunAsync("python3", iso, Plan(disc, menus), disc.Films.Count, log, ct);
+        return RunAsync(OpenBdAuthTools.BundledPython() ?? "python3", iso, Plan(disc, menus), disc.Films.Count, log, ct);
     }
 
     internal static async Task<Outcome> RunAsync(string python, string iso, IReadOnlyList<Step> plan, int films, Action<string> log, CancellationToken ct)
@@ -137,6 +139,15 @@ public static class DvdVerifier
         }
 
         return Read(result.StdOut, plan, films, log) is { } problems ? new Outcome(problems) : NotRun("the check printed no result that can be read");
+    }
+
+    /// <summary>
+    /// What the person is told when the menus were not walked, or null where they can do nothing about it: no installer carries the tools of a DVD, whoever has
+    /// them on Linux or macOS can add libdvdnav the same way, and on Windows nobody distributes it. The log and <c>verified</c> say it everywhere.
+    /// </summary>
+    internal static string? NotWalkedWarning(OsKind os)
+    {
+        return os == OsKind.Windows ? null : Loc.T("disc.verify.dvdNotWalked");
     }
 
     private const string Marker = "MUNINN_JSON ";

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Muninn.Core.Platforms;
 
 namespace Muninn.Disc.Tests;
 
@@ -33,6 +34,14 @@ public sealed class DiscVerificationTests
         Assert.Null(Read("MUNINN_JSON " + Good[..60]));
         Assert.Null(Read("""MUNINN_JSON {"titles": 1, "chapters": [3], "outcomes": []}"""));
         Assert.Null(Read("""MUNINN_JSON {"chapters": [3]}"""));
+    }
+
+    [Fact]
+    public void ThePersonIsToldWhatIsMissingOnlyWhereItCanBeInstalled()
+    {
+        Assert.Contains("libdvdnav", DvdVerifier.NotWalkedWarning(OsKind.Linux));
+        Assert.Contains("libdvdnav", DvdVerifier.NotWalkedWarning(OsKind.MacOS));
+        Assert.Null(DvdVerifier.NotWalkedWarning(OsKind.Windows));
     }
 
     [Fact]
@@ -88,7 +97,7 @@ public sealed class DiscVerificationTests
         }
 
         var script = Path.Combine(Muninn.Core.Pipeline.RendererLocator.FindRepoRoot(), "bluray", "dvd_click.py");
-        var head = File.ReadAllText(script).Split("LIB = ctypes.CDLL")[0];
+        var head = File.ReadAllText(script).Split("LIB = ")[0];
         var info = new ProcessStartInfo("python3") { RedirectStandardOutput = true, RedirectStandardError = true };
         info.ArgumentList.Add("-c");
         info.ArgumentList.Add(head + "libc = ctypes.CDLL(None)\nlibc.printf(b'libdvdnav: noise')\nprint('MUNINN_JSON {}', file=RESULT, flush=True)\nlibc.printf(b'more noise')\n");
