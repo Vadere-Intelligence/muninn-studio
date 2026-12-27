@@ -1,6 +1,6 @@
 import { Check, Pause, Play, Plus, Sparkles } from 'lucide-react';
 import * as React from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { AfterAWhile } from '@/components/ui/loading';
 import { useSlow } from '@/lib/slow';
@@ -11,7 +11,7 @@ import { clock } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { shownTitle, useOriginalTitles } from '@/lib/libraryTitles';
 import { freshSuggestions, moodLine, pace, type MatchSong, type MatchState } from '@/lib/musicMatch';
-import { fileUrl, rpc } from '@/lib/rpc';
+import { libraryPreviewPath, songPreviewPath, useSongPreview } from '@/lib/songPreview';
 
 interface Props {
   state: MatchState;
@@ -29,20 +29,12 @@ interface Props {
 /** «Sugeridas para estas fotos»: the five songs that fit the photos best, each with the reason, a preview and an add button. */
 export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay, className }: Props): React.JSX.Element | null {
   const { t } = useT();
-  const [playing, setPlaying] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [starting, setStarting] = useState<string | null>(null);
-  const startingSlow = useSlow(starting !== null);
   const [problem, setProblem] = useState<string | null>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
+  const listen = useSongPreview({ onStart: onBeforePlay, onError: (e) => setProblem(t('music.panel.playFailed', { detail: friendlyError(e) })) });
+  const { playing, starting } = listen;
+  const startingSlow = useSlow(starting !== null);
   const titles = useOriginalTitles();
-
-  useEffect(
-    () => () => {
-      audio.current?.pause();
-    },
-    [],
-  );
 
   if (state.status === 'idle' || state.status === 'unavailable') {
     return null;
@@ -69,29 +61,9 @@ export function SuggestedSongs({ state, taken, onAdd, onPickForMe, onBeforePlay,
   }
   const line = moodLine(reply.mood);
 
-  const preview = async (song: MatchSong): Promise<void> => {
-    if (playing === song.id) {
-      audio.current?.pause();
-      setPlaying(null);
-      return;
-    }
-    audio.current?.pause();
+  const preview = (song: MatchSong): Promise<void> => {
     setProblem(null);
-    setStarting(song.id);
-    try {
-      onBeforePlay?.();
-      const path = song.source === 'library' ? (await rpc<{ path: string }>('library.preview', { id: song.id }).promise).path : (song.file ?? '');
-      const el = (audio.current ??= new Audio());
-      el.src = fileUrl(path);
-      el.onended = () => setPlaying(null);
-      await el.play();
-      setPlaying(song.id);
-    } catch (e) {
-      setPlaying(null);
-      setProblem(t('music.panel.playFailed', { detail: friendlyError(e) }));
-    } finally {
-      setStarting(null);
-    }
+    return listen.toggle(song.id, () => (song.source === 'library' ? libraryPreviewPath(song.id) : songPreviewPath(song.file ?? '')));
   };
 
   const run = async (key: string, action: () => Promise<void>): Promise<void> => {

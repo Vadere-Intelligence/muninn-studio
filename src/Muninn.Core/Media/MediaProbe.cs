@@ -199,6 +199,26 @@ public static class MediaProbe
         return await ConfirmAudioDurationAsync(path, json.RootElement, duration, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The codec of the first sound stream as ffprobe names it (<c>mp3</c>, <c>aac</c>, <c>alac</c>…), or null when the file has no sound.</summary>
+    public static async Task<string?> ProbeAudioCodecAsync(string path, CancellationToken cancellationToken = default)
+    {
+        using var json = await FfprobeAsync(path, cancellationToken).ConfigureAwait(false);
+        if (!json.RootElement.TryGetProperty("streams", out var streams))
+        {
+            return null;
+        }
+
+        foreach (var stream in streams.EnumerateArray())
+        {
+            if (stream.TryGetProperty("codec_type", out var type) && type.GetString() == "audio")
+            {
+                return stream.TryGetProperty("codec_name", out var name) ? name.GetString() : null;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>Title and artist of an audio file from its tags (ID3, Vorbis comments, MP4 atoms: keys are matched ignoring case) and its length.</summary>
     public static async Task<AudioTags> ProbeAudioTagsAsync(string path, CancellationToken cancellationToken = default)
     {

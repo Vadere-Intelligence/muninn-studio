@@ -15,6 +15,8 @@ public sealed record SongsParams(List<string> Files);
 
 public sealed record WaveformParams(string File, int Buckets = 400);
 
+public sealed record SongPreviewParams(string File);
+
 public sealed record InfoParams(string Path);
 
 /// <param name="Theme">A film theme id to apply first (see <c>theme.list</c>), or <c>none</c> to take the current one off. Null leaves the theme as it is.</param>
@@ -38,6 +40,7 @@ public sealed partial class AppMethods
     {
         rpc.Register("media.songs", Songs);
         rpc.Register("media.waveform", Waveform);
+        rpc.Register("media.songPreview", SongPreview);
         rpc.Register("media.info", Info);
         rpc.Register("transition.list", TransitionList);
         rpc.Register("transition.setPrefs", TransitionSetPrefs);
@@ -162,6 +165,49 @@ public sealed partial class AppMethods
         }
 
         return info;
+    }
+
+    /// <summary>What the interface (Chromium) plays as it is, by extension; anything else (ALAC, WMA, a file with the wrong extension) is decoded to FLAC.</summary>
+    private static readonly Dictionary<string, string[]> PlayableSongs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".mp3"] = ["mp3"],
+        [".m4a"] = ["aac"],
+        [".aac"] = ["aac"],
+        [".flac"] = ["flac"],
+        [".wav"] = ["pcm_s16le", "pcm_s24le", "pcm_f32le", "pcm_u8"],
+        [".ogg"] = ["vorbis", "opus", "flac"],
+        [".opus"] = ["opus"],
+    };
+
+    /// <summary>A copy of one of the person's songs in the app's cache, where the interface can play it (it reads nothing outside its cache).</summary>
+    private async Task<object?> SongPreview(RpcContext ctx)
+    {
+        var p = ctx.Get<SongPreviewParams>();
+        RequireFile(p.File);
+        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(FileKey(p.File)))).ToLowerInvariant()[..20];
+        var dir = Path.Combine(_cacheDir, "library-preview");
+        Directory.CreateDirectory(dir);
+        var extension = Path.GetExtension(p.File).ToLowerInvariant();
+        var copy = Path.Combine(dir, "song-" + key + extension);
+        var decoded = Path.Combine(dir, "song-" + key + "-decoded.flac");
+        if (new[] { copy, decoded }.FirstOrDefault(File.Exists) is { } ready)
+        {
+            return new { path = ready };
+        }
+
+        var codec = await MediaProbe.ProbeAudioCodecAsync(p.File, ctx.Cancellation).ConfigureAwait(false)
+            ?? throw ErrorCatalog.Error(ErrorCatalog.UnreadableSong, p.File);
+        if (PlayableSongs.TryGetValue(extension, out var codecs) && codecs.Contains(codec))
+        {
+            WriteCacheFile(copy, partial => File.Copy(p.File, partial, overwrite: true));
+            return new { path = copy };
+        }
+
+        await WriteCacheFileAsync(decoded, partial => Muninn.Core.Processing.ProcessRunner.RunCheckedAsync(
+            "ffmpeg",
+            new[] { "-v", "error", "-y", "-i", p.File, "-map", "0:a:0", "-vn", "-ac", "2", "-ar", "48000", "-sample_fmt", "s16", "-c:a", "flac", "-compression_level", "0", partial },
+            cancellationToken: ctx.Cancellation)).ConfigureAwait(false);
+        return new { path = decoded };
     }
 
     private async Task<object?> Waveform(RpcContext ctx)

@@ -162,6 +162,48 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public async Task Song_preview_is_a_copy_inside_the_cache_made_once()
+    {
+        var song = Song("Jingle Bell Rock #1.mp3", 2);
+        var path = (await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]!["path"]!.GetValue<string>();
+        Assert.StartsWith(Path.Combine(_dir, "cache"), path);
+        Assert.Equal(".mp3", Path.GetExtension(path));
+        Assert.Equal(File.ReadAllBytes(song), File.ReadAllBytes(path));
+        var made = File.GetLastWriteTimeUtc(path);
+        var again = await Call("media.songPreview", new JsonObject { ["file"] = song });
+        Assert.Equal(path, again["result"]!["path"]!.GetValue<string>());
+        Assert.Equal(made, File.GetLastWriteTimeUtc(path));
+    }
+
+    [Theory]
+    [InlineData("alac.m4a", "alac")]
+    [InlineData("old.wma", "wmav2")]
+    public async Task Song_preview_decodes_what_the_interface_cannot_play(string name, string codec)
+    {
+        var song = Path.Combine(_dir, name);
+        await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=330:d=2", "-c:a", codec, song });
+        var path = (await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]!["path"]!.GetValue<string>();
+        Assert.Equal("flac", await Muninn.Core.Media.MediaProbe.ProbeAudioCodecAsync(path));
+        Assert.Equal(2, await Muninn.Core.Media.MediaProbe.ProbeAudioDurationAsync(path), 0);
+        var again = await Call("media.songPreview", new JsonObject { ["file"] = song });
+        Assert.Equal(path, again["result"]!["path"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Song_preview_of_something_without_sound_is_an_error_and_copies_nothing()
+    {
+        var text = Path.Combine(_dir, "notes.mp3");
+        File.WriteAllText(text, "this is not audio");
+        Assert.NotNull((await Call("media.songPreview", new JsonObject { ["file"] = text }))["error"]);
+        var picture = Path.Combine(_dir, "photo.png");
+        await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=64x64", "-frames:v", "1", picture });
+        Assert.NotNull((await Call("media.songPreview", new JsonObject { ["file"] = picture }))["error"]);
+        Assert.NotNull((await Call("media.songPreview", new JsonObject { ["file"] = Path.Combine(_dir, "gone.mp3") }))["error"]);
+        var cached = Path.Combine(_dir, "cache", "library-preview");
+        Assert.True(!Directory.Exists(cached) || Directory.GetFiles(cached).Length == 0);
+    }
+
+    [Fact]
     public async Task Info_tells_the_kind_and_size()
     {
         var photo = Photo("i.jpg", "red");

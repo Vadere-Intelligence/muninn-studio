@@ -53,6 +53,7 @@ The desktop app (`app/`, Electron) starts `src/Muninn.Server` (`muninn-server.dl
 | `render.cancel` | none | `{ cancelled }` |
 | `media.songs` | `{ files[] }` | `{ songs: [{ file, title, artist \| null, duration }] }` |
 | `media.waveform` | `{ file, buckets? }` (400, 8..4000) | `{ peaks[], duration }` |
+| `media.songPreview` | `{ file }` | `{ path }`: a copy of a song in `<cache>/library-preview` that the UI can play. MP3, AAC, FLAC, WAV, Vorbis and Opus are copied as they are; the rest (ALAC, WMA…) is decoded to FLAC. Kept by file path, size and date |
 | `media.info` | `{ path }` | `{ kind: "photo" \| "video" \| "audio", width, height, duration }` |
 | `media.clean` | `{ path, options: { audioNoise?, stabilize? (off\|soft\|normal\|strong), imageNoise? (off\|light\|strong), normalize? }, output? }` | `{ path, bytes }` |
 | `transition.list` | none | `{ transitions: [{ name, labelEs, family, mask?, tags[], weights: { soft, travel, energetic }, banned }] }` |

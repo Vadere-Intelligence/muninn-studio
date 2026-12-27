@@ -33,6 +33,8 @@
   "music.panel.ownList": "Canciones, en orden de reproducción",
   "music.panel.remove": "Quitar",
   "music.panel.reorderHint": "Arrastra para cambiar el orden.",
+  "music.panel.moveTitle": "Mover {title}",
+  "music.panel.moveHint": "Arrastra, o usa las flechas arriba y abajo",
   "music.panel.addMore": "Añadir más",
   "music.mood.chip.music-happy": "Alegre",
   "music.mood.chip.music-calm": "Tranquila",

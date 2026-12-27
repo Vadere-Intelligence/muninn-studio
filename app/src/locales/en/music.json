@@ -33,6 +33,8 @@
   "music.panel.ownList": "Songs, in playing order",
   "music.panel.remove": "Remove",
   "music.panel.reorderHint": "Drag to change the order.",
+  "music.panel.moveTitle": "Move {title}",
+  "music.panel.moveHint": "Drag, or use the up and down arrow keys",
   "music.panel.addMore": "Add more",
   "music.mood.chip.music-happy": "Cheerful",
   "music.mood.chip.music-calm": "Calm",

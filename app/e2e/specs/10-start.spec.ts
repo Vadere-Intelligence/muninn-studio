@@ -2,7 +2,8 @@ import { expect, test } from '@playwright/test';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { journey, Muninn } from '../lib/app';
-import { songName } from '../lib/media-tools';
+import { heardSong, watchPlayers } from '../lib/heard';
+import { run, songName } from '../lib/media-tools';
 
 /** Start screen specifics: dropping a folder and songs, the check screen with missing parts, recent projects, theme switch. */
 const j = journey({ name: '10-start' });
@@ -62,6 +63,27 @@ test.describe('start screen', () => {
     await dropFiles(m, [opus], { x: 300, y: 300 });
     await expect(list.getByRole('listitem')).toHaveCount(before + 2, { timeout: 10000 });
     await m.shot('dropped-more-songs', info);
+  });
+
+  test('a song of the list can be heard to know which one it is, also one the interface cannot play by itself', async ({}, info) => {
+    const m = j.m();
+    const page = m.page;
+    const alac = path.join(m.dir, 'dropped-songs', 'del iPhone.m4a');
+    run('ffmpeg', ['-v', 'error', '-y', '-i', m.media.songs[0]!, '-t', '12', '-vn', '-c:a', 'alac', alac]);
+    const box = (await page.getByTestId('music-panel').boundingBox())!;
+    await dropFiles(m, [alac], { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    await expect(page.getByRole('button', { name: 'Escuchar del iPhone' })).toBeEnabled({ timeout: 10000 });
+    await watchPlayers(page);
+    const list = page.getByRole('list', { name: 'Canciones, en orden de reproducción' });
+
+    await list.getByRole('button', { name: /^Escuchar/ }).first().click();
+    await expect.poll(async () => (await heardSong(page))?.time ?? 0, { timeout: 20000 }).toBeGreaterThan(0.3);
+    await m.shot('listening', info);
+    await page.getByRole('button', { name: 'Escuchar del iPhone' }).click();
+    await expect.poll(async () => (await heardSong(page))?.src ?? '', { timeout: 20000 }).toMatch(/-decoded\.flac/);
+    await expect.poll(async () => (await heardSong(page))?.time ?? 0).toBeGreaterThan(0.3);
+    await page.getByRole('button', { name: 'Parar del iPhone' }).click();
+    await expect.poll(() => heardSong(page)).toBeNull();
   });
 
   test('theme switch changes the whole window and is remembered', async ({}, info) => {
