@@ -13,7 +13,7 @@ function sameSong(a: Song, b: Song): boolean {
 
 /**
  * The film with another list of songs. The automatic edit cuts the last song where the pictures end: when it is no longer the last one it plays to its
- * end again (length 0 = the engine reads the file). A film fitted to its music keeps every length as the person left it.
+ * end again (length 0 = the engine reads the file), unless its length is the person's (`whole`). A film fitted to its music keeps every length as the person left it.
  */
 export function arrangeSongs(project: Project, change: (songs: Song[]) => Song[]): Project {
   const film = project.films[0];
@@ -27,7 +27,7 @@ export function arrangeSongs(project: Project, change: (songs: Song[]) => Song[]
   }
   const last = current[current.length - 1];
   const fitted = film.timing.fitToMusic === true || !!film.timing.fitStamp;
-  const songs = next.map((s, i) => (last && !fitted && i < next.length - 1 && !s.loop && sameSong(s, last) ? { ...s, duration: 0 } : s));
+  const songs = next.map((s, i) => (last && !fitted && i < next.length - 1 && !s.loop && !s.whole && sameSong(s, last) ? { ...s, duration: 0 } : s));
   if (film.tracks.audio.some((t) => t.kind === 'music')) {
     return setSongs(project, songs);
   }

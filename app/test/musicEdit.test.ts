@@ -33,6 +33,11 @@ describe('changing the songs of a finished film', () => {
     }
   });
 
+  it('keeps the length the person gave to the last song when it moves', () => {
+    const byHand = { ...C, duration: 110, whole: true };
+    expect(songsOf(arrangeSongs(film([A, B, byHand]), (now) => moveSong(now, 2, 0)))[0]).toEqual(['/c.mp3', 110]);
+  });
+
   it('gives back the same project when nothing changes', () => {
     const p = film([A, B]);
     expect(arrangeSongs(p, (now) => moveSong(now, 1, 2))).toBe(p);

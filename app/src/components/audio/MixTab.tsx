@@ -79,7 +79,7 @@ function SongTools({ session }: { session: Session }): React.JSX.Element | null 
         onCommit={(v) => edit({ in: v, duration: Math.max(1, Math.min(song.duration, length - v)), loop: loop && loop.start < v ? null : loop })}
         format={secs}
       />
-      <CommitSlider label={t('audio.mix.howLong')} value={song.duration} min={5} max={Math.max(6, length - start)} step={0.5} onCommit={(v) => edit({ duration: v })} format={secs} />
+      <CommitSlider label={t('audio.mix.howLong')} value={song.duration} min={5} max={Math.max(6, length - start)} step={0.5} onCommit={(v) => edit({ duration: v, whole: true })} format={secs} />
       <Row
         title={t('audio.mix.loop')}
         hint={t('audio.mix.loopHint')}

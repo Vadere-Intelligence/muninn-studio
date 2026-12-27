@@ -21,6 +21,8 @@ export interface Timing {
   fitTransitionFactor?: number | null;
   /** Written by the engine: while it matches the film, the one-off fit stays (see `Timing.FitStamp`). */
   fitStamp?: string | null;
+  /** Written by the engine: what the last fit was made under (see `Timing.FitSettings`). */
+  fitSettings?: string | null;
 }
 
 export interface Rect {
@@ -262,8 +264,10 @@ export interface Song {
   loop?: LoopRange | null;
   libraryId?: string | null;
   credit?: string | null;
-  /** Added to a film that was already made: it is heard whole and the pictures take its time (`Song.Whole`). */
+  /** Its length is the person's (added to a film that was already made, or set by hand): the pictures take its time (`Song.Whole`). */
   whole?: boolean;
+  /** Written by the engine: a repeat that fills a fixed photo time, not a song the person put (`Song.Repeat`). */
+  repeat?: boolean;
 }
 
 export type AudioOrigin = 'import' | 'recording' | 'speech' | 'library';
@@ -428,6 +432,8 @@ export interface Film {
   subtitles?: SubtitleTrack | null;
   chapters: { title: string; time: number }[];
   timing: Timing;
+  /** Written by the engine with the first change of songs: what every later one starts from (`MusicReference`). The app only carries it. */
+  musicReference?: unknown;
   intro?: Intro | null;
   look?: Look | null;
   excluded: ExcludedMedia[];
