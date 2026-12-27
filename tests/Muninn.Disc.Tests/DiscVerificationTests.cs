@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Muninn.Core.Localization;
 using Muninn.Core.Platforms;
 
 namespace Muninn.Disc.Tests;
@@ -107,18 +108,36 @@ public sealed class DiscVerificationTests
         Assert.Contains("libdvdnav: noise", await error, StringComparison.Ordinal);
     }
 
-    private static DiscResult Result(bool walked, params string[] problems)
+    private static DiscResult Result(bool walked, LatePictures? late = null, params string[] problems)
     {
-        return new DiscResult("/d.iso", 1, new List<DiscFilm>(), null, null, new List<ClickResult>(), problems, new DiscTimings(0, 0, 0, 0, 0, 0), MenusWalked: walked);
+        return new DiscResult("/d.iso", 1, new List<DiscFilm>(), null, null, new List<ClickResult>(), problems, new DiscTimings(0, 0, 0, 0, 0, 0), MenusWalked: walked, Late: late);
     }
 
     [Fact]
     public void VerifiedSaysYesOnlyWhenTheMenusWereWalkedAndNothingWasFound()
     {
+        var late = new LatePictures(54, 72, 2.18, 48);
         Assert.Equal("yes", Result(true).Verified);
+        Assert.Equal("partial", Result(true, late).Verified);
         Assert.Equal("not-checked", Result(false).Verified);
-        Assert.Equal("no", Result(true, "a button is dead").Verified);
-        Assert.Equal("no", Result(false, "the image cannot be opened").Verified);
+        Assert.Equal("not-checked", Result(false, late).Verified);
+        Assert.Equal("no", Result(true, null, "a button is dead").Verified);
+        Assert.Equal("no", Result(false, null, "the image cannot be opened").Verified);
         Assert.Equal("partial", (Result(false) with { StreamChecked = true }).Verified);
+    }
+
+    /// <summary>The lines are what tsMuxeR 4.0.0 wrote for noise of 97 Mbit/s and for one big picture, muxed as the films are.</summary>
+    [Fact]
+    public void PicturesThatThePlayerGetsLateAreToldToThePerson()
+    {
+        const string Ending = " late. The video's peaks are above the cap, so a player may stutter or freeze there. Re-encode the video with its peak bitrate capped below the cap, or raise the cap.";
+        var disc = LatePictures.Parse("   Warning: with --maxbitrate=48000, 54 of 72 video pictures arrive after they are due, up to 2.18 s" + Ending);
+        var menu = LatePictures.Parse("Warning: with --maxbitrate=48000, 1 of 1 video pictures arrive after they are due, up to 470 ms" + Ending);
+
+        Assert.Equal(new LatePictures(54, 72, 2.18, 48), disc);
+        Assert.Equal(new LatePictures(1, 1, 0.47, 48), menu);
+        Assert.Null(LatePictures.Parse("  Mux successful complete"));
+        Assert.Equal(disc, LatePictures.Worse(LatePictures.Worse(LatePictures.Worse(null, menu), disc), null));
+        Assert.Contains("2.2 s", Loc.For("en", "disc.readRate.late", ("limit", 48.0), ("seconds", 2.2)), StringComparison.Ordinal);
     }
 }

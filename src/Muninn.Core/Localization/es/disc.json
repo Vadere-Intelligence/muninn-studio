@@ -65,6 +65,7 @@
   "disc.menu.previous": "Anterior",
   "disc.menu.summary_one": "{count} película · {total}",
   "disc.menu.summary_other": "{count} películas · {total}",
+  "disc.readRate.late": "Algunas imágenes del disco llegarían hasta {seconds} s tarde en un reproductor que lea a {limit} Mbit/s, que es lo único que está obligado a dar. En el ordenador se verá bien, pero en un reproductor de salón puede dar tirones o pararse. Pruébalo antes de hacer copias.",
   "disc.subtitles.notOnDisc": "Los subtítulos de «{film}» son una pista que se elige al ver la película, y un disco hecho con Muninn no puede llevarla, así que el disco irá sin subtítulos. Si quieres que salgan, marca «Poner los subtítulos en la imagen» al crear el disco: se verán siempre.",
   "disc.target.isFile": "«{target}» es un fichero, no una carpeta.",
   "disc.target.isRoot": "No se puede usar la raíz del disco como carpeta de destino.",

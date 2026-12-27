@@ -478,7 +478,7 @@ public class AvchdTests
         var times = AvchdBuilder.ChapterTimes(films);
         Assert.Equal(new[] { 0.0, 20.0, 60.0, 80.0 }, times);
         var meta = AvchdBuilder.Meta(films, 25, times);
-        Assert.StartsWith("MUXOPT --no-pcr-on-video-pid --new-audio-pes --avchd --vbr --custom-chapters=00:00:00.000;00:00:20.000;00:01:00.000;00:01:20.000", meta);
+        Assert.StartsWith("MUXOPT --no-pcr-on-video-pid --new-audio-pes --avchd --vbr --maxbitrate=24000 --custom-chapters=00:00:00.000;00:00:20.000;00:01:00.000;00:01:20.000", meta);
         Assert.Contains("V_MPEG4/ISO/AVC, \"/w/film1.264\"+\"/w/film2.264\", fps=25, insertSEI, contSPS", meta);
         Assert.Contains("A_AC3, \"/w/film1_a1.ac3\"+\"/w/film2_a1.ac3\", lang=spa", meta);
     }

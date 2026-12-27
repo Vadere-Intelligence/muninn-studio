@@ -24,6 +24,8 @@ import subprocess
 import sys
 import tempfile
 
+import read_rate
+
 # Frame rate code of the BD-ROM video attribute byte (low nibble); the high nibble is the video format (8 = 2160p).
 _RATE_CODE = {23.976: 1, 24.0: 2, 25.0: 3, 29.97: 4, 50.0: 6, 59.94: 7}
 VIDEO_FORMAT_2160P = 8
@@ -157,7 +159,7 @@ def disc_language(project):
 
 def menu_meta(hevc, ac3, fps, lang):
     """tsMuxeR meta of the menu background clip."""
-    return ("MUXOPT --no-pcr-on-video-pid --new-audio-pes --vbr --disc-cdb --blu-ray-v3\n"
+    return (f"MUXOPT --no-pcr-on-video-pid --new-audio-pes --vbr --disc-cdb --blu-ray-v3 --maxbitrate={_MAXRATE_KBPS}\n"
             f'V_MPEGH/ISO/HEVC, "{hevc}", fps={fps}, insertSEI, contSPS\n'
             f'A_AC3, "{ac3}", lang={lang}\n')
 
@@ -190,7 +192,7 @@ def _hevc_menu_background(tool_path, ffmpeg_name, find_tsmuxer, fps, bg_image_pa
         with open(meta, "w", encoding="utf-8") as f:
             f.write(menu_meta(hevc, ac3, fps, lang))
         out = os.path.join(tmp, "mux_out")
-        subprocess.run([tsmuxer, meta, out], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        read_rate.pass_on(subprocess.run([tsmuxer, meta, out], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
         stream_dir = os.path.join(out, "BDMV", "STREAM")
         clip_dir = os.path.join(out, "BDMV", "CLIPINF")
         shutil.copy2(os.path.join(stream_dir, sorted(os.listdir(stream_dir))[0]), output_m2ts_path)
@@ -258,7 +260,9 @@ def apply(fps: float, lang: str = "und") -> None:
         return result
 
     menu_author.inject_menu_into_bdmv = uhd_inject
-    _ = disc_export
+
+    # 5. The films after the first are muxed without writing down what tsMuxeR says.
+    disc_export.subprocess = read_rate.Heard()
 
 
 # ---------------------------------------------------------------------------------------------- structure checks
