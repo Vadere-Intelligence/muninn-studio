@@ -2,7 +2,7 @@
 // turns a choice into an ordinary trim (`in`, `duration`, `durationLocked`, the same fields a hand trim writes) or into several scenes of one source, and
 // decides which videos are trimmed on their own when they are added.
 import { toast } from 'sonner';
-import { nextSceneId } from './edit';
+import { nextSceneId, sceneIdsInUse } from './edit';
 import { mediaInfo } from './hooks';
 import { f, t } from './i18n';
 import { baseName } from './format';
@@ -132,7 +132,7 @@ export function trimToRanges(project: Project, clipId: string, ranges: readonly 
     return null;
   }
   const rate = sourceRate(clip) || 1;
-  const used = new Set(film.tracks.visual.map((c) => c.id));
+  const used = new Set(sceneIdsInUse(film));
   const pieces: Clip[] = [];
   const durations: Record<string, number> = {};
   ranges.forEach((r, i) => {

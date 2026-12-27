@@ -587,6 +587,22 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public async Task AddMedia_does_not_give_a_scene_the_id_of_one_taken_out()
+    {
+        var song = Song("i.wav", 40);
+        var project = Sample(song, 2);
+        var film = project.Films[0];
+        var visual = film.Tracks.Visual.Select((c, i) => c with { Source = Photo($"i{i}.jpg", "red"), SourceWidth = 640, SourceHeight = 480 }).ToList();
+        // the text of a scene that is not there any more
+        var text = new TextItem { Id = "t001", Text = "x", Anchor = TextAnchor.Clip, ClipId = "c003", Duration = 2 };
+        project = project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Visual = visual }, TextItems = new List<TextItem> { text } } } };
+
+        var reply = await Call("project.addMedia", new JsonObject { ["project"] = ProjectNode(project), ["sources"] = new JsonArray(Photo("i9.jpg", "green")), ["useAi"] = false });
+
+        Assert.Equal(new[] { "c001", "c002", "c004" }, FromReply(reply).Films[0].Tracks.Visual.Select(c => c.Id).Order());
+    }
+
+    [Fact]
     public async Task AddMedia_keeps_the_sound_of_an_added_video_and_adds_the_original_track()
     {
         var song = Song("v.wav", 40);

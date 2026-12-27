@@ -333,15 +333,23 @@ export function sameKenBurns(a: KenBurns | null | undefined, b: KenBurns | null 
 
 // ---- split, duplicate, paste (timeline, lot 6d) ----
 
-/** Next free scene id in the `c001` style the server uses. */
+/**
+ * Next scene id in the `c001` style the server uses: one past the highest in use, as the server gives them (`ProjectEditor.NextClipId`), so the id of a scene
+ * that was taken out is not given to a new one, which would pick up the texts and layers still hung on the old one.
+ */
 export function nextSceneId(used: Iterable<string>): string {
-  const taken = new Set(used);
-  for (let n = 1; ; n++) {
-    const id = `c${String(n).padStart(3, '0')}`;
-    if (!taken.has(id)) {
-      return id;
-    }
+  let highest = 0;
+  for (const id of used) {
+    const number = /^c(\d+)$/.exec(id);
+    highest = number ? Math.max(highest, Number(number[1])) : highest;
   }
+  return `c${String(highest + 1).padStart(3, '0')}`;
+}
+
+/** Every scene id the film uses or still names: its scenes and the ones its texts and layers hang on. */
+export function sceneIdsInUse(film: Film): string[] {
+  const items = [...(film.textItems ?? []), ...(film.overlays ?? [])];
+  return [...film.tracks.visual.map((c) => c.id), ...items.flatMap((x) => (x.clipId ? [x.clipId] : []))];
 }
 
 /** Scenes that can be cut in two: a photo or a video (maps and collages are made of other things). */
@@ -364,7 +372,7 @@ export function splitClip(project: Project, clipId: string, offset: number): { p
   if (!film || !clip || !canSplit(clip) || offset < MIN_PIECE || clip.duration - offset < MIN_PIECE) {
     return null;
   }
-  const secondId = nextSceneId(film.tracks.visual.map((c) => c.id));
+  const secondId = nextSceneId(sceneIdsInUse(film));
   const rate = clip.kind === 'video' ? sourceRate(clip) : 0;
   // A reversed video plays the end of its window first, so the first half starts further on in the file.
   const reversed = clip.kind === 'video' && !!editOf(clip).reverse && rate > 0;
@@ -444,7 +452,7 @@ export function freezeFrame(project: Project, clipId: string, offset: number, st
   }
   const visual = working.films[0]!.tracks.visual;
   const at = visual.findIndex((c) => c.id === clipId);
-  const stillId = nextSceneId(visual.map((c) => c.id));
+  const stillId = nextSceneId(sceneIdsInUse(working.films[0]!));
   let transition: Transition = { name: clip.transition?.name ?? 'fade', duration: 0, locked: true };
   let next = visual;
   const carried = visual[at]!.transition;
@@ -512,7 +520,7 @@ export function pasteClips(project: Project, copies: Clip[], afterId: string | n
   if (!film || copies.length === 0) {
     return { project, ids: [] };
   }
-  const used = new Set(film.tracks.visual.map((c) => c.id));
+  const used = new Set(sceneIdsInUse(film));
   const renamed = new Map<string, string>();
   const made = copies.map((c) => {
     const id = nextSceneId(used);

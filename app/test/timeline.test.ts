@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { duplicateClips, nextSceneId, pasteClips, splitClip } from '../src/lib/edit';
+import { duplicateClips, nextSceneId, pasteClips, removeClips, splitClip } from '../src/lib/edit';
 import {
   beatTimes,
   clampPhotoLength,
@@ -299,9 +299,21 @@ describe('split, duplicate, paste', () => {
     expect(splitClip(p, 'c001', 3)).toBeNull();
   });
 
-  it('hands out free scene ids', () => {
-    expect(nextSceneId(['c001', 'c002', 'c004'])).toBe('c003');
+  it('hands out a scene id past the highest, as the server does', () => {
+    expect(nextSceneId(['c001', 'c002', 'c004'])).toBe('c005');
+    expect(nextSceneId(['v001', 'c999'])).toBe('c1000');
     expect(nextSceneId([])).toBe('c001');
+  });
+
+  it('never gives a new scene the id of one taken out, whose texts and layers stay in the film', () => {
+    const start = project();
+    const film = start.films[0]!;
+    film.textItems = [...film.textItems!, { ...film.textItems![0]!, id: 't9', anchor: 'clip', clipId: 'c003' }];
+    const without = removeClips(start, ['c003']);
+    const orphan = without.films[0]!.textItems!.find((t) => t.id === 't9')!;
+    expect(orphan.clipId).toBe('c003');
+    const made = [splitClip(without, 'c001', 2.5)!.ids[1], ...pasteClips(without, [photo('x', 3)], null).ids, ...duplicateClips(without, ['c001']).ids];
+    expect(made).toEqual(['c004', 'c004', 'c004']);
   });
 
   it('duplicates scenes right after the last one and pastes at the end', () => {

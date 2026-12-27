@@ -546,7 +546,7 @@ public sealed partial class AppMethods
         var present = film.Tracks.Visual.Select(c => c.Source).ToHashSet(StringComparer.Ordinal);
         var added = new List<(MediaItem Media, Clip Clip)>();
         var skipped = new List<SkippedMedia>();
-        var ids = film.Tracks.Visual.Select(c => c.Id).ToList();
+        var ids = ProjectEditor.IdsInUse(film).ToList();
         var fresh = sources.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal).Where(s => !present.Contains(s)).ToList();
         var deviceClocks = new DeviceClockSet(start.Devices, start.DeviceFiles);
         if (!skipUnusable)
