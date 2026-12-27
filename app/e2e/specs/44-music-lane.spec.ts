@@ -205,9 +205,9 @@ test.describe('music lane of the timeline', () => {
     await m.settle();
     expect(music(m).files).toContain(songs[5]);
 
-    // «Añadir mías» puts a song at the end, whole, and the film takes its time.
+    // «Añadir las mías» puts a song at the end, whole, and the film takes its time.
     await m.setDialogs({ songs: [m.media.songs[1]!] });
-    await box.getByRole('button', { name: 'Añadir mías' }).click();
+    await box.getByRole('button', { name: 'Añadir las mías' }).click();
     await expect(rows).toHaveCount(30);
     await m.settle();
     const last = m.project().films[0].tracks.audio[0].songs.at(-1);
@@ -217,6 +217,35 @@ test.describe('music lane of the timeline', () => {
     expect(now.film).toBeGreaterThan(before + 15);
     expect(Math.abs(now.film - now.music)).toBeLessThan(0.2);
     await m.shot('panel-added', info);
+  });
+
+  test('leaving right after moving a song leaves the film made on the new order, and no later edit loses a song', async () => {
+    const m = j.m();
+    const page = m.page;
+    const { file, songs } = writeLongFilm(m, 'salir-enseguida');
+    await m.openProject(file);
+    await m.settle();
+    await page.getByRole('button', { name: /^29 canciones$/ }).click();
+    const rows = page.getByTestId('film-songs').getByRole('listitem');
+    await rows.nth(28).getByRole('button', { name: /^Mover/ }).focus();
+    // the way out is pressed before the engine has had time to answer, as a quick hand would
+    await page.evaluate(() => {
+      const home = document.querySelector<HTMLElement>('button[aria-label="Volver al inicio"]')!;
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+      home.click();
+    });
+    await expect(page.getByRole('button', { name: /Crear película/ })).toBeVisible({ timeout: 60000 });
+    const saved = m.project().films[0].tracks.audio[0].songs;
+    expect(saved.map((s: any) => s.file)).toEqual([...songs.slice(0, 27), songs[28], songs[27]]);
+    expect(Math.min(...saved.map((s: any) => s.duration)), 'every song has its length').toBeGreaterThan(5);
+    expect(Math.abs(lengths(m).film - lengths(m).music), 'and the film ends with them').toBeLessThan(0.2);
+
+    await m.openProject(file);
+    await m.tiles().nth(3).click();
+    await page.keyboard.press('Delete');
+    await m.settle();
+    expect(m.project().films[0].tracks.visual).toHaveLength(59);
+    expect(music(m).files).toHaveLength(29);
   });
 
   test('with a fixed time for the photos, a song that does not fit is said, with the way to make room for it', async ({}, info) => {
@@ -231,12 +260,12 @@ test.describe('music lane of the timeline', () => {
     await m.settle();
     await page.getByRole('button', { name: /^1 canción$/ }).click();
     await m.setDialogs({ songs: [m.media.songs[1]!] });
-    await page.getByTestId('film-songs').getByRole('button', { name: 'Añadir mías' }).click();
+    await page.getByTestId('film-songs').getByRole('button', { name: 'Añadir las mías' }).click();
     await expect(page.getByText(/no ha entrado: la película dura/)).toBeVisible({ timeout: 60000 });
     await m.shot('left-out', info);
     await m.settle();
     expect(music(m).files).toEqual([m.media.songs[0]]);
-    await page.getByRole('button', { name: 'Alargar la película' }).click();
+    await page.getByTestId('songs-left-out').getByRole('button', { name: 'Alargar la película' }).click();
     await expect(page.getByTestId('film-songs').getByRole('listitem')).toHaveCount(2);
     await m.settle();
     expect(music(m).files).toEqual([...m.media.songs]);

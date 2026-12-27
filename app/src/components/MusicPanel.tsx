@@ -103,7 +103,7 @@ export function MusicPanel({ mode, onModeChange, library, songs, setSongs, info,
     { value: 'none', label: t('music.panel.none') },
   ];
   return (
-    <section aria-label={t('music.panel.aria')} data-drop-zone="songs" data-testid="music-panel" className={cn('flex min-h-0 flex-col gap-3 rounded-xl border bg-surface p-4 transition-colors', dropActive ? 'border-accent bg-accent/10' : 'border-border')}>
+    <section aria-label={t('music.panel.aria')} data-drop-zone="songs" data-testid="music-panel" className={cn('flex min-h-0 flex-col gap-3 rounded-xl border bg-surface p-4 transition-colors [@media(max-height:800px)]:gap-2 [@media(max-height:800px)]:p-3', dropActive ? 'border-accent bg-accent/10' : 'border-border')}>
       <Segmented label={t('music.panel.sourceLabel')} value={mode} onChange={onModeChange} options={options} fill />
       {mode === 'muninn' && library ? (
         <LibraryList library={library} songs={songs} setSongs={setSongs} fromLibrary={fromLibrary} onAddLibrary={onAddLibrary} themeId={themeId} themeName={themeName} musicSeconds={musicSeconds} match={match} onAddMatch={onAddMatch} onPickForMe={onPickForMe} />
@@ -319,7 +319,7 @@ function OwnList({ songs, setSongs, info, fromLibrary, musicSeconds, onPickOwn }
         label={t('music.panel.ownList')}
         onMove={(from, to) => setSongs((prev) => moveSong(prev, from, to))}
         onRemove={(i) => setSongs((prev) => prev.filter((_, k) => k !== i))}
-        className="-mr-2 min-h-[96px] flex-1 pr-2 pt-0.5"
+        className="-mr-2 min-h-[96px] flex-1 pr-2 pt-0.5 [@media(max-height:700px)]:min-h-[56px]"
       />
       <div className="flex shrink-0 items-center justify-between gap-3">
         <Summary songs={songs} musicSeconds={musicSeconds} hint={songs.length > 1 ? t('music.panel.reorderHint') : undefined} />

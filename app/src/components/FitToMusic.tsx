@@ -10,7 +10,8 @@ import { clock } from '@/lib/format';
 import { useEditBusy } from '@/lib/editBusy';
 import { fadeMusicEnd, fitReport, photosToLeaveOut, repeatMusic, songsSeconds, trimMusicTo, wholeSongs, withFit, clearFit, FIT_TOLERANCE } from '@/lib/fitMusic';
 import { rpc } from '@/lib/rpc';
-import { removeClips, setSongs, setTiming } from '@/lib/edit';
+import { removeClips, setTiming } from '@/lib/edit';
+import { changeMusic, NEW_MUSIC_FITTED } from '@/lib/musicEdit';
 import { useT } from '@/lib/i18n';
 import type { Session } from '@/lib/session';
 import type { FitScope, SongInfo } from '@/lib/types';
@@ -76,7 +77,7 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
   const fitWhole = (): void => {
     if (whole) {
       work.start();
-      session.edit((p) => setSongs(p, whole), { kind: 'update', options: { fitNow: true } });
+      changeMusic(session, () => whole, NEW_MUSIC_FITTED);
     }
   };
   const setScope = (scope: FitScope): void => {
@@ -90,7 +91,7 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
   /** A way out that changes the music: the film is fitted to the new music in the same step (one undo). */
   const withNewSongs = (songs: ReturnType<typeof repeatMusic>, fit = true): void => {
     if (songs) {
-      session.edit((p) => setSongs(p, songs), fit ? { kind: 'update', options: { fitNow: true } } : { kind: 'update' });
+      changeMusic(session, () => songs, fit ? NEW_MUSIC_FITTED : { kind: 'update' });
     }
   };
   const leaveOut = (): void => {

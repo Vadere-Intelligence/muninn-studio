@@ -1,4 +1,7 @@
 {
+  "music.leftOut.list": "Songs left out",
+  "music.leftOut.all": "See all {count}",
+  "music.leftOut.hide": "See fewer",
   "music.panel.muninn": "Muninn music",
   "music.panel.mine": "My songs",
   "music.panel.none": "No music",
@@ -34,7 +37,8 @@
   "music.panel.remove": "Remove",
   "music.panel.reorderHint": "Drag to change the order.",
   "music.panel.moveTitle": "Move {title}",
-  "music.panel.moveHint": "Drag, or use the up and down arrow keys",
+  "music.panel.moveHint": "Drag or use the up and down arrow keys",
+  "music.panel.movedTo": "{title}: {place} of {count}",
   "music.panel.addMore": "Add more",
   "music.mood.chip.music-happy": "Cheerful",
   "music.mood.chip.music-calm": "Calm",

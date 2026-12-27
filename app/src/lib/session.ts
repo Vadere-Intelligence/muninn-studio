@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { pushHistory, redoHistory, replacePresent, startHistory, undoHistory, type History } from './edit';
 import { merge3 } from './merge';
+import { asksForNewMusic, unmadeMusic } from './musicEdit';
 import { relocateHistory } from './relocate';
 import { changedSection, hasSection, neighbour, putBack, sameView, viewOf } from './sections';
 import { recordRetouches } from './retouchHistory';
@@ -119,6 +120,21 @@ export function fitEverywhere(history: History<Project>, id: string, sent: Proje
   return { past: history.past.map(fit), present: fit(history.present), future: history.future.map(fit) };
 }
 
+/**
+ * The history without the last change of a section, in every step that has it as it was sent (`sent` is that document): the section goes back to the last step the
+ * server had made (`made`). The same history when there is none.
+ */
+export function takenBack(history: History<Project>, id: string, sent: Project, made: (doc: Project) => boolean): History<Project> {
+  const filmOf = (doc: Project): Project['films'][number] | undefined => doc.films.find((f) => f.id === id);
+  const film = filmOf(sent);
+  const before = history.past.filter((doc) => filmOf(doc) !== film && made(doc)).map(filmOf).filter((f) => f !== undefined).at(-1);
+  if (!film || !before) {
+    return history;
+  }
+  const back = (doc: Project): Project => (doc.films.includes(film) ? { ...doc, films: doc.films.map((f) => (f === film ? before : f)) } : doc);
+  return { past: history.past.map(back), present: back(history.present), future: history.future.map(back) };
+}
+
 /** What `editSections` makes of the document, and the section to show then (by default the one on screen, or its neighbour when it is gone). */
 export interface SectionsEdit {
   document: Project;
@@ -180,8 +196,10 @@ export interface Session {
   current: () => Project;
   /** An undo for a toast: it undoes only while nothing else has changed since, so an old toast never undoes something else. */
   undoAction: () => () => void;
-  /** Saves what the person did at once, without waiting for the server to fit it; true when everything is on disk. */
+  /** Saves what the person did at once, without waiting for the server to fit it (only for the film to be made on new songs); true when everything is on disk. */
   flush: () => Promise<boolean>;
+  /** How many times a change could not be made, or was cancelled, and the film went back to how it was. */
+  wentBack: number;
   /** Builds the sound of the preview again for the present project (used when the stems of «Separar sonido» have just been made); the picture and the playhead stay. */
   refreshAudio: () => void;
   /** «Separar sonido» of every scene that asks for it, by scene id (made in the background whichever scene is selected). */
@@ -275,6 +293,10 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const applyingTo = useRef(section);
   /** Sequence of the settle that is running (0 = none). */
   const activeSettle = useRef(0);
+  /** Changes of songs the server is putting the film together on (`musicMade`), and what it made of the last one for the screen until its preview is ready. */
+  const makingMusic = useRef(new Set<Promise<void>>());
+  const madeMusic = useRef<{ project: Project; section: string } | null>(null);
+  const [wentBack, setWentBack] = useState(0);
   /** Something changed that is not on disk yet. */
   const dirty = useRef(opened.changed);
   /** When the undo history last went to disk with a save (null: not yet), and whether it changed since. */
@@ -388,6 +410,34 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       }
     });
   }, []);
+
+  /** Notes that the server is putting the film together on new songs, until the function it gives back is called. */
+  const startMusic = useCallback((): (() => void) => {
+    let done = (): void => undefined;
+    const job = new Promise<void>((resolve) => (done = resolve));
+    makingMusic.current.add(job);
+    return () => {
+      makingMusic.current.delete(job);
+      done();
+    };
+  }, []);
+
+  /**
+   * Waits until the film is put together on its new songs, before it is written: until then the photos are those of the music it had and a song can be there with no
+   * length, and a film left like that would lose songs with the next edit. It does not wait for the preview.
+   */
+  const musicMade = useCallback(async (): Promise<void> => {
+    while (makingMusic.current.size > 0) {
+      await Promise.all(makingMusic.current);
+    }
+    const made = madeMusic.current;
+    const present = historyRef.current.present;
+    const now = made ? putBack(present, made.section, made.project) : present;
+    if (now !== present) {
+      dirty.current = true;
+      setPresentHistory(replacePresent(historyRef.current, now));
+    }
+  }, [setPresentHistory]);
 
   /** A failed save: says why and offers to save the project somewhere else. */
   const saveFailed = useCallback(
@@ -521,12 +571,14 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     };
     running.current?.cancel();
     running.current = null;
+    madeMusic.current = null;
     setSaveState('working');
     // ends when the film with the change is on screen (saving it goes on quietly), and when a newer edit takes over
     const sent = historyRef.current.present;
     const title = opening ? t('sections.opening', { name: sent.films.find((f) => f.id === target)?.name ?? '' }) : t('common.applyingChange');
     const step: ServerStep = pending.current?.section === target ? pending.current.step : { kind: 'none' };
     const back = lastGood.current;
+    const musicDone = asksForNewMusic(step) ? startMusic() : null;
     // a section that is only shown changes nothing, so it can be left at any moment: the one on screen just stays
     const leave = opening && !back ? () => mine === sequence.current && running.current?.cancel() : null;
     const notice = beginWorking({ title, onCancel: leave }, 'edit', step.kind === 'none' && !opening ? WORKING_DELAY_SEEN_MS : undefined);
@@ -571,6 +623,10 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         if (mine !== sequence.current) {
           return;
         }
+        if (musicDone) {
+          madeMusic.current = { project, section: target };
+          musicDone();
+        }
       }
       const t1 = performance.now();
       // The picture is ready first; a new music mix (6-15 s) is built in the background and the preview plays the previous mix meanwhile.
@@ -583,6 +639,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       running.current = null;
       pending.current = null;
       lastGood.current = null;
+      madeMusic.current = null;
       unfittedSections.current.delete(target);
       // with nothing for the engine to change there is nothing to write back: the present may have been fitted meanwhile
       const now = project === next ? historyRef.current.present : putBack(historyRef.current.present, target, project);
@@ -621,8 +678,12 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       running.current = null;
       pending.current = null;
       lastGood.current = null;
+      madeMusic.current = null;
       if (back) {
         setPresentHistory(back);
+        setWentBack((n) => n + 1);
+        // the change may have been written meanwhile (leaving that was called off)
+        dirty.current = true;
       }
       if (opening && !back) {
         // the section on screen has not changed
@@ -642,12 +703,13 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       clearTimeout(wayOut);
       stopListening();
       notice.end();
+      musicDone?.();
       onScreen();
       if (activeSettle.current === mine) {
         activeSettle.current = 0;
       }
     }
-  }, [persist, saveFailed, watchPhotos, followAudio, setPresentHistory]);
+  }, [persist, saveFailed, watchPhotos, followAudio, setPresentHistory, startMusic]);
 
   const settle = useCallback((target: string = pending.current?.section ?? sectionRef.current): void => {
     settling.current = new Promise((applied) => void settleNow(target, applied));
@@ -661,6 +723,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
     pending.current = null;
     lastGood.current = null;
     setPresentHistory(back);
+    setWentBack((n) => n + 1);
     revision.current++;
     dirty.current = true;
     settle();
@@ -670,6 +733,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
   const fitAside = useCallback(
     (id: string, step: ServerStep): void => {
       const sent = historyRef.current.present;
+      const musicDone = asksForNewMusic(step) ? startMusic() : null;
       const job = (async (): Promise<void> => {
         try {
           if (step.kind !== 'none') {
@@ -684,8 +748,18 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
             dirty.current = true;
           }
         } catch (e) {
-          unfittedSections.current.set(id, step);
-          console.debug('[sections] fit later', errorMessage(e));
+          const back = musicDone && !closed.current ? takenBack(historyRef.current, id, sent, (doc) => unfitted.current.get(doc)?.section !== id) : historyRef.current;
+          if (back !== historyRef.current) {
+            // songs that cannot be used are not left in the film, as when the section is on screen
+            setPresentHistory(back);
+            dirty.current = true;
+            toast.error(t('editor.session.changeFailed'), { description: errorMessage(e) });
+          } else {
+            unfittedSections.current.set(id, step);
+            console.debug('[sections] fit later', errorMessage(e));
+          }
+        } finally {
+          musicDone?.();
         }
         if (!closed.current && dirty.current && applying.current === 0) {
           void persist(historyRef.current.present).catch(saveFailed);
@@ -694,7 +768,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       asides.current.add(job);
       void job.finally(() => asides.current.delete(job));
     },
-    [persist, saveFailed, setPresentHistory],
+    [persist, saveFailed, setPresentHistory, startMusic],
   );
 
   /** A new present: one undo step, with what the server still has to do for the section `target` (the one on screen, or the one to show with it). */
@@ -821,7 +895,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
         // Nothing to undo or redo: keep the preview (and the playback) as it is.
         return;
       }
-      const need = unfitted.current.get(to.present);
+      const need = unfitted.current.get(to.present) ?? unmadeMusic(to.present);
       // the section where the step was made comes on screen, so nobody undoes something they do not see
       const target = need && hasSection(to.present, need.section) ? need.section : changedSection(previous.present, to.present, sectionRef.current);
       pending.current = { step: need?.step ?? { kind: 'none' }, section: target };
@@ -907,6 +981,7 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
 
   const saveNow = useCallback(async (): Promise<boolean> => {
     try {
+      await musicMade();
       // Ctrl+S writes everything: the undo history and the objects removed from videos too
       await persist(historyRef.current.present, 0, true);
       return true;
@@ -914,15 +989,16 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       saveFailed(e);
       return false;
     }
-  }, [persist, saveFailed]);
+  }, [persist, saveFailed, musicMade]);
 
   const flush = useCallback(async (): Promise<boolean> => {
+    await musicMade();
     // The present goes to disk at once, as it is: a settle only saves after the server has fitted the edit and prepared the preview, which
     // can take long (new proxies for a long video, hundreds of photos), and closing the window must not wait for that or lose the edit.
     // Also when only the undo history (it goes once a minute) or the objects removed from videos (automatic saves leave them in the cache) are not
     // in the file yet: they are written now, so closing keeps every step and every slow result.
     return flushProject(saveRefs, () => persist(historyRef.current.present, 0, true), saveFailed);
-  }, [persist, saveFailed, saveRefs]);
+  }, [persist, saveFailed, saveRefs, musicMade]);
 
   const saveCopy = useCallback((target: string, includeMedia: boolean, onProgress?: (done: number, total: number) => void): CallHandle<unknown> => {
     // `source`: the copy takes the cover design of this film
@@ -958,8 +1034,19 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       audioJob.current?.cancel();
       photoJob.current?.cancel();
       // Leaving without a flush (e.g. the editor crashed): at least what the user did is written, even if the server has not fitted it.
-      if (dirty.current || historyStale.current) {
-        void persist(historyRef.current.present, 0, true).catch(() => undefined);
+      const write = (): void => void persist(historyRef.current.present, 0, true).catch(() => undefined);
+      const left = pending.current;
+      if (left && asksForNewMusic(left.step) && madeMusic.current === null) {
+        // on new songs it is put together first, or stays as it was
+        const doc = historyRef.current.present;
+        void fitCall(viewOf(doc, left.section), left.step)
+          .promise.then(
+            (r) => setPresentHistory(replacePresent(historyRef.current, putBack(doc, left.section, r.project))),
+            () => lastGood.current && setPresentHistory(lastGood.current),
+          )
+          .then(write);
+      } else if (dirty.current || historyStale.current) {
+        void musicMade().then(write);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -999,10 +1086,11 @@ export function useSession(initial: Loaded, onSaved: (path: string, name: string
       current,
       undoAction,
       flush,
+      wentBack,
       refreshAudio,
       stems,
       cancelStems,
     }),
-    [history, view, section, showSection, editSections, adoptDocument, currentDocument, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, saveCopy, adopt, relocate, current, undoAction, flush, refreshAudio, stems, cancelStems],
+    [history, view, section, showSection, editSections, adoptDocument, currentDocument, preview, version, saveState, audioUpdating, photosProcessing, path, edit, undo, redo, saveNow, saveCopy, adopt, relocate, current, undoAction, flush, wentBack, refreshAudio, stems, cancelStems],
   );
 }

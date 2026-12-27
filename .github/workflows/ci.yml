@@ -134,8 +134,9 @@ jobs:
 
   e2e-linux:
     # The app as a person uses it (Playwright + Electron) and the pixel test of the zoom on vertical photos, on a Linux runner with no GPU:
-    # a virtual screen (Xvfb) and Mesa's software OpenGL (llvmpipe) behind ANGLE. Only the journeys of the usability round (45 to 49) and the
-    # film they start from (00-create): the whole battery needs the sample library and the models, which the runners do not have.
+    # a virtual screen (Xvfb) and Mesa's software OpenGL (llvmpipe) behind ANGLE. Only the start screen (10), the journeys of the usability round (45 to
+    # 51) and the film they start from (00-create): the whole battery needs the sample library and the models, which the runners do not have.
+    # 44-music-lane needs nothing more, but its film of 29 songs would take the job from 6 to some 10 minutes.
     # Without the models 47-erase-people stops at the «Borrar objetos» panel and counts as skipped.
     name: e2e and pixels (Linux, software GL)
     needs: matrix
@@ -192,10 +193,10 @@ jobs:
       - name: Pixel test of the zoom on vertical photos (point 3)
         run: xvfb-run -a -s "-screen 0 1920x1080x24" npm test -w renderer -- kenburnsEdge
 
-      - name: e2e of the usability round
+      - name: e2e of the start screen and the usability round
         if: ${{ !cancelled() }}
         working-directory: app
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" npx playwright test -c e2e/playwright.config.ts e2e/specs/00-create.spec.ts e2e/specs/45-from-scratch.spec.ts e2e/specs/46-project-file.spec.ts e2e/specs/47-erase-people.spec.ts e2e/specs/48-photo-editor.spec.ts e2e/specs/49-retouch-history.spec.ts e2e/specs/50-big-photo.spec.ts e2e/specs/51-missing-media.spec.ts
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" npx playwright test -c e2e/playwright.config.ts e2e/specs/00-create.spec.ts e2e/specs/10-start.spec.ts e2e/specs/45-from-scratch.spec.ts e2e/specs/46-project-file.spec.ts e2e/specs/47-erase-people.spec.ts e2e/specs/48-photo-editor.spec.ts e2e/specs/49-retouch-history.spec.ts e2e/specs/50-big-photo.spec.ts e2e/specs/51-missing-media.spec.ts
 
       - name: Keep the report
         if: ${{ !cancelled() }}
