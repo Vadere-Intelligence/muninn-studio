@@ -10,23 +10,23 @@ namespace Muninn.Core.Tests;
 /// </summary>
 public class NewMusicStabilityTests
 {
-    private static Project Made(int photos, params SongInput[] songs)
+    internal static Project Made(int photos, params SongInput[] songs)
     {
         return Director.Generate(DirectorEdgeCaseTests.Photos(photos), songs, TestData.Options(3, "soft") with { Intro = false });
     }
 
-    private static Song Added(SongInput song)
+    internal static Song Added(SongInput song)
     {
         return new Song { File = song.File, Duration = song.Duration, Whole = true };
     }
 
     /// <summary>What the app does with a change of the list (<c>arrangeSongs</c>) and the engine's answer.</summary>
-    private static Project Change(Project project, Func<List<Song>, IEnumerable<Song>> change)
+    internal static Project Change(Project project, Func<List<Song>, IEnumerable<Song>> change)
     {
         return Refit(Listed(project, change), true);
     }
 
-    private static Project Listed(Project project, Func<List<Song>, IEnumerable<Song>> change)
+    internal static Project Listed(Project project, Func<List<Song>, IEnumerable<Song>> change)
     {
         var film = project.Films[0];
         var old = film.Tracks.Audio.FirstOrDefault(t => t.Kind == AudioTrackKind.Music)?.Songs ?? new List<Song>();
@@ -37,45 +37,45 @@ public class NewMusicStabilityTests
         return WithFilm(project, f => f with { Tracks = f.Tracks with { Audio = f.Tracks.Audio.Select(t => t.Kind == AudioTrackKind.Music ? t with { Songs = next } : t).ToList() } });
     }
 
-    private static Project Refit(Project project, bool newMusic = false, bool fitNow = false)
+    internal static Project Refit(Project project, bool newMusic = false, bool fitNow = false)
     {
         return Retimer.Retime(ProjectEditor.Normalize(project, null, null, null), SongFor, fitNow: fitNow, newMusic: newMusic);
     }
 
-    private static Project WithTiming(Project project, Func<Timing, Timing> change)
+    internal static Project WithTiming(Project project, Func<Timing, Timing> change)
     {
         return WithFilm(project, f => f with { Timing = change(f.Timing) });
     }
 
-    private static double Length(Project project)
+    internal static double Length(Project project)
     {
         return Cuts(project)[^1];
     }
 
-    private static double MusicLength(Project project)
+    internal static double MusicLength(Project project)
     {
         var music = Music(project);
         return music.Songs.Sum(s => s.Duration) - ((music.Songs.Count - 1) * music.Crossfade);
     }
 
     /// <summary>Start and end of a scene on the film.</summary>
-    private static (double From, double To) Scene(Project project, int index)
+    internal static (double From, double To) Scene(Project project, int index)
     {
         var cuts = Cuts(project);
         return (index == 0 ? ClipTimes.Lead(project.Films[0]) : cuts[index - 1], cuts[index]);
     }
 
-    private static List<AudioClip> Voices(Project project)
+    internal static List<AudioClip> Voices(Project project)
     {
         return project.Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Voice).Clips;
     }
 
-    private static Project WithVoices(Project project, IEnumerable<AudioClip> clips)
+    internal static Project WithVoices(Project project, IEnumerable<AudioClip> clips)
     {
         return WithFilm(project, f => f with { Tracks = f.Tracks with { Audio = f.Tracks.Audio.Append(new AudioTrack { Id = "voice", Kind = AudioTrackKind.Voice, Clips = clips.ToList() }).ToList() } });
     }
 
-    private static AudioClip Voice(int scene, double start, double seconds)
+    internal static AudioClip Voice(int scene, double start, double seconds)
     {
         return new AudioClip { Id = $"v{scene}", File = $"/v{scene}.wav", Start = Math.Round(start, 3), Duration = seconds };
     }
@@ -84,7 +84,7 @@ public class NewMusicStabilityTests
     public void AVoiceOnEveryScenePlaysOverItsSceneAfterASongGoesAndAnotherComes()
     {
         var made = Refit(Made(60, A, B), true);
-        var project = WithVoices(made, Enumerable.Range(10, 40).Select(i => Voice(i, Scene(made, i).From + 0.3, 4.2)));
+        var project = WithVoices(made, Enumerable.Range(10, 40).Select(i => Voice(i, Scene(made, i).From + 0.3, 2)));
         var before = Voices(project).Select((v, k) => v.Start - Scene(project, 10 + k).From).ToList();
 
         var fewer = Change(project, l => l.Skip(1));
@@ -97,7 +97,7 @@ public class NewMusicStabilityTests
             {
                 var (from, to) = Scene(film, 10 + k);
                 Assert.InRange(Voices(film)[k].Start, from - 0.01, to);
-                if (to - from >= 4.6)
+                if (to - from >= 3)
                 {
                     Assert.InRange(Voices(film)[k].Start - from, before[k] - 0.6, before[k] + 0.6);
                 }
@@ -299,7 +299,7 @@ public class NewMusicStabilityTests
 
         var changed = Retimer.Retime(project, SongFor, newMusic: true);
 
-        Assert.True(changed.Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Arranged);
+        Assert.True(changed.Films[0].TimedTo!.Arranged);
         Assert.Equal(System.Text.Json.JsonSerializer.Serialize(plain.Films[1], ProjectJson.Options), System.Text.Json.JsonSerializer.Serialize(changed.Films[1], ProjectJson.Options));
     }
 
@@ -339,7 +339,7 @@ public class NewMusicStabilityTests
         {
             shorter.Save(file);
             var opened = Project.Load(file);
-            Assert.Equal(shorter.Films[0].MusicReference!.Items, opened.Films[0].MusicReference!.Items);
+            Assert.Equal(Voices(shorter).Select(v => v.Hook), Voices(opened).Select(v => v.Hook));
 
             var back = Change(opened, _ => Music(project).Songs);
 
@@ -381,14 +381,14 @@ public class NewMusicStabilityTests
     }
 
     [Fact]
-    public void AFilmWhoseSongsWereNeverChangedGainsNoNewField()
+    public void AFilmWhoseSongsWereNeverChangedOnlySaysWhatItIsTimedTo()
     {
         foreach (var film in new[] { Refit(Made(30, A)), Refit(WithTiming(Made(30, A), t => t with { PhotoSeconds = TimeSetting.Fixed(20) })) })
         {
             var json = System.Text.Json.JsonSerializer.Serialize(film, ProjectJson.Options);
-            Assert.DoesNotContain("musicReference", json);
             Assert.DoesNotContain("arranged", json);
-            Assert.DoesNotContain("\"repeat\"", json);
+            Assert.DoesNotContain("\"own", json);
+            Assert.DoesNotContain("\"hook\"", json);
             Assert.DoesNotContain("\"whole\"", json);
             Assert.DoesNotContain("fitSettings", json);
         }

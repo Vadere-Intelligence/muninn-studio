@@ -406,12 +406,57 @@ public sealed class EditingTests : IDisposable
         var reply = await Call("project.update", new JsonObject { ["project"] = ProjectNode(project), ["newMusic"] = true, ["useAi"] = false });
 
         var track = FromReply(reply).Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
-        Assert.True(track.Arranged);
+        Assert.True(FromReply(reply).Films[0].TimedTo!.Arranged);
         Assert.Equal(new[] { "n1.wav", "n2.wav" }, track.Songs.Select(s => Path.GetFileName(s.File)));
         Assert.Equal(30, track.Songs[1].Duration, 1);
 
         var later = await Call("project.update", new JsonObject { ["project"] = ProjectNode(FromReply(reply)), ["useAi"] = false });
         Assert.Equal(2, FromReply(later).Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Songs.Count);
+    }
+
+    [Fact]
+    public async Task A_film_saved_halfway_through_a_change_of_songs_recovers_with_the_next_edit()
+    {
+        // closed right after moving a song: the file has it without a length, over the pictures of the old list
+        var project = Sample(Song("h1.wav", 20), 12);
+        var film = project.Films[0];
+        var music = film.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        var songs = new List<Song> { new() { File = Song("h2.wav", 25), Duration = 0 }, music.Songs[0], new() { File = Song("h3.wav", 22), Duration = 22 } };
+        project = project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Audio = film.Tracks.Audio.Select(t => ReferenceEquals(t, music) ? music with { Songs = songs } : t).ToList() } } } };
+        var path = Path.Combine(Path.GetDirectoryName(songs[0].File)!, "half.muninn.json");
+        project.Save(path);
+
+        var opened = FromReply(await Call("project.open", new JsonObject { ["path"] = path }));
+        Assert.Equal(25, opened.Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Songs[0].Duration, 1);
+        var titled = opened with { Films = new List<Film> { opened.Films[0] with { Name = "x" } } };
+
+        foreach (var method in new[] { "project.update", "project.retime" })
+        {
+            var after = FromReply(await Call(method, new JsonObject { ["project"] = ProjectNode(titled), ["useAi"] = false })).Films[0];
+            var track = after.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+            Assert.Equal(new[] { "h2.wav", "h1.wav", "h3.wav" }, track.Songs.Select(s => Path.GetFileName(s.File)));
+            Assert.Equal(track.Songs.Sum(s => s.Duration) - (2 * track.Crossfade), Muninn.Core.Timeline.TimelineResolver.TotalDuration(after), 1);
+        }
+    }
+
+    [Fact]
+    public async Task A_film_with_a_fixed_photo_time_made_longer_for_its_songs_keeps_them_when_a_scene_goes()
+    {
+        var project = Sample(Song("k1.wav", 20), 8);
+        var film = project.Films[0];
+        var music = film.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        var songs = music.Songs.Concat(new[] { 25, 22, 30 }.Select(s => new Song { File = Song($"k{s}.wav", s), Duration = 0, Whole = true })).ToList();
+        project = project with { Films = new List<Film> { film with { Timing = film.Timing with { PhotoSeconds = TimeSetting.Fixed(3) }, Tracks = film.Tracks with { Audio = film.Tracks.Audio.Select(t => ReferenceEquals(t, music) ? music with { Songs = songs } : t).ToList() } } } };
+
+        var longer = FromReply(await Call("project.update", new JsonObject { ["project"] = ProjectNode(project), ["newMusic"] = true, ["fitNow"] = true, ["useAi"] = false })).Films[0];
+        Assert.Equal(4, longer.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Songs.Count);
+        var seconds = Muninn.Core.Timeline.TimelineResolver.TotalDuration(longer);
+        Assert.True(seconds > 80);
+
+        var shorter = project with { Films = new List<Film> { longer with { Tracks = longer.Tracks with { Visual = longer.Tracks.Visual.Where((_, i) => i != 3).ToList() } } } };
+        var after = FromReply(await Call("project.update", new JsonObject { ["project"] = ProjectNode(shorter), ["useAi"] = false })).Films[0];
+        Assert.Equal(4, after.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Songs.Count);
+        Assert.Equal(seconds, Muninn.Core.Timeline.TimelineResolver.TotalDuration(after), 1);
     }
 
     [Fact]

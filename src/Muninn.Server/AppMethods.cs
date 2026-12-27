@@ -316,7 +316,7 @@ public sealed partial class AppMethods
             progress => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = progress.Stage, done = progress.Done, total = progress.Total, current = progress.Current }),
             line => ctx.Notify("log", new { requestId = ctx.Id, line }),
             ctx.Cancellation).ConfigureAwait(false);
-        var project = result.Project;
+        var project = Retimer.Adopt(result.Project);
         foreach (var s in result.Skipped)
         {
             ServerLog.Write($"project.new skipped [{s.Reason}] {s.File}", s.Detail);
@@ -345,7 +345,7 @@ public sealed partial class AppMethods
         };
     }
 
-    private Task<object?> OpenProject(RpcContext ctx)
+    private async Task<object?> OpenProject(RpcContext ctx)
     {
         var p = ctx.Get<PathParams>();
         if (!File.Exists(p.Path))
@@ -374,7 +374,17 @@ public sealed partial class AppMethods
             throw ErrorCatalog.Error(ErrorCatalog.ProjectCode(ex), p.Path, ex.Message);
         }
 
-        var project = loaded.Project;
+        // A film left halfway through a change of songs has one without a length: it gets it, and as the film was not timed to it yet, the next edit puts it together.
+        var project = Retimer.Adopt(loaded.Project);
+        try
+        {
+            project = await FillSongLengths(project, ctx.Cancellation, skipMissing: true).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ServerLog.Write($"project.open could not read a song of {p.Path}", ex.Message);
+        }
+
         if (loaded.RecoveredFrom is not null)
         {
             ServerLog.Write($"project.open recovered {p.Path} from {loaded.RecoveredFrom}");
@@ -399,7 +409,7 @@ public sealed partial class AppMethods
             package = package is null ? null : new { keptInside = package.KeptInside, includedMedia = package.IncludedMedia, mediaFolders = package.MediaFolders },
         };
         AcquireProjectLock(p.Path);
-        return Task.FromResult<object?>(reply);
+        return reply;
     }
 
     /// <summary>
@@ -539,7 +549,8 @@ public sealed partial class AppMethods
     private async Task<object?> Retime(RpcContext ctx)
     {
         var p = ctx.Get<RetimeParams>();
-        var project = await AutoMontage.RetimeAsync(p.Project, p.Timing, p.TargetDuration, p.UseAi, _aiCache, null, ctx.Cancellation, p.FitNow).ConfigureAwait(false);
+        var start = await FillSongLengths(Retimer.Adopt(p.Project), ctx.Cancellation).ConfigureAwait(false);
+        var project = await AutoMontage.RetimeAsync(start, p.Timing, p.TargetDuration, p.UseAi, _aiCache, null, ctx.Cancellation, p.FitNow).ConfigureAwait(false);
         return Reply(AutoText.Refresh(project), p.IncludePlan);
     }
 

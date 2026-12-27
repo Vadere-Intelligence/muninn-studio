@@ -339,7 +339,8 @@ public sealed partial class AppMethods
     }
 
     /// <summary>Songs the client added with a zero length play in full.</summary>
-    private static async Task<Project> FillSongLengths(Project project, CancellationToken ct)
+    /// <param name="skipMissing">A song whose file is not there keeps no length instead of being an error.</param>
+    private static async Task<Project> FillSongLengths(Project project, CancellationToken ct, bool skipMissing = false)
     {
         var films = new List<Film>();
         foreach (var film in project.Films)
@@ -357,6 +358,12 @@ public sealed partial class AppMethods
                 foreach (var song in track.Songs)
                 {
                     if (song.Duration > 0)
+                    {
+                        songs.Add(song);
+                        continue;
+                    }
+
+                    if (skipMissing && !File.Exists(song.File))
                     {
                         songs.Add(song);
                         continue;
@@ -380,7 +387,7 @@ public sealed partial class AppMethods
     {
         try
         {
-            project = await FillSongLengths(project, ct).ConfigureAwait(false);
+            project = await FillSongLengths(Retimer.Adopt(project), ct).ConfigureAwait(false);
             var film = FirstFilm(project);
             if (film.AutoText.ChapterCaptions || film.Map.Mode == "auto")
             {

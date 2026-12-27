@@ -104,7 +104,7 @@ public static class ProjectEditor
 
                 if (wanted is null)
                 {
-                    clips[i] = clips[i] with { DurationLocked = false, FitWeight = fitOn ? null : clips[i].FitWeight };
+                    clips[i] = clips[i] with { DurationLocked = false, Own = null, FitWeight = fitOn ? null : clips[i].FitWeight };
                     continue;
                 }
 
@@ -122,7 +122,7 @@ public static class ProjectEditor
                 // a scene that plays the clip of a motion photo is never shorter than the clip
                 var visible = Math.Max(Math.Max(0.5, wanted.Value), MotionScenes.MinVisible(film, clips[i]));
                 var weight = fitOn && MusicFit.IsScalable(film, clips[i]) ? Director.Round(Math.Max(0.1, visible - MusicFit.FixedPart(film, clips[i])) / fitFactor) : clips[i].FitWeight;
-                clips[i] = clips[i] with { Duration = Director.Round(visible + before + after), DurationLocked = true, FitWeight = weight };
+                clips[i] = clips[i] with { Duration = Director.Round(visible + before + after), DurationLocked = true, Own = null, FitWeight = weight };
             }
         }
 

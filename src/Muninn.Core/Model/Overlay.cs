@@ -120,6 +120,9 @@ public sealed record OverlayItem
     public double Start { get; init; }
     public double Duration { get; init; } = 4;
 
+    /// <summary>Where one placed on film time (<see cref="TextAnchor.Time"/>) belongs, in a film whose songs were changed.</summary>
+    public SceneHook? Hook { get; init; }
+
     // ---- placement ----
     /// <summary>Centre of the overlay in the frame, 0..1.</summary>
     public double X { get; init; } = 0.5;

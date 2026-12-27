@@ -247,7 +247,7 @@ public class NewMusicTests
             Assert.InRange(voice[0].Start, now[40], now[41]);
             Assert.True(voice[1].Start >= voice[0].Start + voice[0].Duration - 0.01, "the two voices do not talk at once");
             Assert.Equal(now[59], film.TextItems[0].Start, 1);
-            Assert.Equal(now[61], film.TextItems[0].Start + film.TextItems[0].Duration, 1);
+            Assert.Equal(cuts[61] - cuts[59], film.TextItems[0].Duration, 1);
             Assert.Equal((1.0, 2.0), (film.TextItems[1].Start, film.TextItems[1].Duration));
             Assert.Equal(now[^1], film.Overlays[0].Duration, 1);
             var cue = film.Subtitles!.Cues[0];

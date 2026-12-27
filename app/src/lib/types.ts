@@ -25,6 +25,20 @@ export interface Timing {
   fitSettings?: string | null;
 }
 
+/** Written by the engine next to a length it had to change: the length the thing has on its own, good while it still lasts `now`. The app only carries it. */
+export interface OwnLength {
+  seconds: number;
+  now: number;
+}
+
+/** Written by the engine: the scene that something placed on film time belongs to, good while it still starts at `start`. The app only carries it. */
+export interface SceneHook {
+  to: string;
+  at: number;
+  of: number;
+  start: number;
+}
+
 export interface Rect {
   x: number;
   y: number;
@@ -56,6 +70,7 @@ export interface Transition {
   locked?: boolean;
   /** Fit to the music: base length of the transition (written by the engine). */
   fitWeight?: number | null;
+  own?: OwnLength | null;
 }
 
 export interface VideoEdit {
@@ -193,6 +208,7 @@ export interface Clip {
   sourceHeight: number;
   in?: number;
   duration: number;
+  own?: OwnLength | null;
   fit: 'cover' | 'contain-blur';
   kenBurns?: KenBurns | null;
   look?: Look | null;
@@ -268,6 +284,7 @@ export interface Song {
   whole?: boolean;
   /** Written by the engine: a repeat that fills a fixed photo time, not a song the person put (`Song.Repeat`). */
   repeat?: boolean;
+  own?: OwnLength | null;
 }
 
 export type AudioOrigin = 'import' | 'recording' | 'speech' | 'library';
@@ -281,6 +298,7 @@ export interface AudioClip {
   volume?: number;
   in?: number;
   duration: number;
+  hook?: SceneHook | null;
   fadeIn?: number;
   fadeOut?: number;
   envelope?: VolumePoint[];
@@ -356,8 +374,7 @@ export interface AudioTrack {
   volume: number;
   songs: Song[];
   crossfade?: number;
-  /** Written by the engine once the person has changed the songs: the automatic pace leaves none out. */
-  arranged?: boolean;
+  ownCrossfade?: OwnLength | null;
   clips?: AudioClip[];
   muted?: boolean;
   solo?: boolean;
@@ -390,6 +407,7 @@ export interface SubtitleCue {
   end: number;
   text: string;
   words?: SubtitleWord[];
+  hook?: SceneHook | null;
 }
 
 export type SubtitlePreset = 'classic' | 'box' | 'karaoke' | 'cine';
@@ -410,6 +428,7 @@ export interface Intro {
   backdrop?: string | null;
   transition?: Transition | null;
   locked?: boolean;
+  own?: OwnLength | null;
   /** Look of the text: classic, serif, script, cinema, typewriter or bold. */
   style?: string | null;
 }
@@ -432,8 +451,8 @@ export interface Film {
   subtitles?: SubtitleTrack | null;
   chapters: { title: string; time: number }[];
   timing: Timing;
-  /** Written by the engine with the first change of songs: what every later one starts from (`MusicReference`). The app only carries it. */
-  musicReference?: unknown;
+  /** Written by the engine: the songs the film was last put together on, so it sees when they are other ones. The app only carries it. */
+  timedTo?: { songs: { file: string; in: number; duration: number }[]; arranged?: boolean } | null;
   intro?: Intro | null;
   look?: Look | null;
   excluded: ExcludedMedia[];

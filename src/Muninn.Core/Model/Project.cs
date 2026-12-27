@@ -430,6 +430,9 @@ public sealed record Transition
     /// Kept between edits so the proportions never drift; null when the fit is off.
     /// </summary>
     public double? FitWeight { get; init; }
+
+    /// <summary>The length a person gave it (or, after the opening slide, the one it was made with) while the scenes it joins are too short for it or a fit has stretched it.</summary>
+    public OwnLength? Own { get; init; }
 }
 
 /// <summary>
@@ -570,6 +573,9 @@ public sealed record Clip
     /// <summary>Real capture time of the media (null when only the file date is known).</summary>
     public DateTimeOffset? TakenAt { get; init; }
 
+    /// <summary>Visible seconds of a video or of a hand-set scene when nothing moves its cut (never on an automatic photo: the engine works that length out every time).</summary>
+    public OwnLength? Own { get; init; }
+
     /// <summary>Why the director chose and framed this clip (analysis reasons and director decisions), for a future "why?" UI.</summary>
     public List<string> Why { get; init; } = new();
 }
@@ -614,11 +620,13 @@ public sealed record Song
     public bool Whole { get; init; }
 
     /// <summary>
-    /// The engine repeated this song to fill a fixed photo time or a wanted length (written only on an <see cref="AudioTrack.Arranged"/> list, where every other song is the
-    /// person's): it goes when the film is back at the automatic pace.
+    /// The engine repeated this song to fill a fixed photo time or a wanted length: it stands for the song of the list it repeats, and goes when the songs are changed.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Repeat { get; init; }
+
+    /// <summary>The length this song has when nothing cuts it short.</summary>
+    public OwnLength? Own { get; init; }
 }
 
 /// <summary>A piece of sound placed on the timeline of a voice or effects track.</summary>
@@ -661,6 +669,9 @@ public sealed record AudioClip
     public AudioEq? Eq { get; init; }
     public string? LibraryId { get; init; }
     public string? Credit { get; init; }
+
+    /// <summary>Where it belongs, in a film whose songs were changed.</summary>
+    public SceneHook? Hook { get; init; }
 }
 
 public sealed record AudioTrack
@@ -675,12 +686,8 @@ public sealed record AudioTrack
     /// <summary>Music only: crossfade between consecutive songs, in seconds.</summary>
     public double Crossfade { get; init; }
 
-    /// <summary>
-    /// Music only: the person has changed the songs of the finished film (order, one more, one less). The automatic pace then leaves none of them out: it only decides
-    /// where the last one ends. False = the list the film was made with, whose last songs go when the pictures need less music.
-    /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool Arranged { get; init; }
+    /// <summary>Music only: the crossfade the track has when its songs are long enough for it (see <see cref="OwnLength"/>).</summary>
+    public OwnLength? OwnCrossfade { get; init; }
 
     /// <summary>Voice and effects: the pieces placed on the timeline.</summary>
     public List<AudioClip> Clips { get; init; } = new();
@@ -728,6 +735,9 @@ public sealed record SubtitleCue
     public required double End { get; init; }
     public required string Text { get; init; }
     public List<SubtitleWord> Words { get; init; } = new();
+
+    /// <summary>Where it belongs, in a film whose songs were changed.</summary>
+    public SceneHook? Hook { get; init; }
 }
 
 public sealed record SubtitleWord(string Text, double Start, double End);
@@ -783,40 +793,64 @@ public sealed record TextOverlay
     public required double Start { get; init; }
     public required double Duration { get; init; }
     public TitleKind Kind { get; init; } = TitleKind.ChapterCard;
+
+    /// <summary>Where a <see cref="TitleKind.Text"/> belongs, in a film whose songs were changed.</summary>
+    public SceneHook? Hook { get; init; }
 }
 
 /// <summary>
-/// The film as it was before the person changed its songs for the first time. Every change of music is worked out from here and not from the result of the one before,
-/// so nothing drifts and a list that comes back brings its film back. Written by the engine with the first change (<c>newMusic</c>); a film whose songs were never
-/// changed has none, and whatever the person edits later takes its new place as the reference.
+/// A length the engine had to change, next to the one it stands for: a song cut where the pictures end, a video whose cut went to the beat, an opening slide that ends on a
+/// bar. Every re-fit starts from <paramref name="Seconds"/>, never from the result of the last one, so nothing wears away. It only counts while the thing still lasts
+/// <paramref name="Now"/>: when it does not, somebody has given it another length, and that one is its own.
 /// </summary>
-public sealed record MusicReference
+/// <param name="Seconds">Its own length: what the person or the file gives it.</param>
+/// <param name="Now">What the engine left it at.</param>
+public sealed record OwnLength(double Seconds, double Now)
 {
-    /// <summary>Seconds the opening slide leaves before the first scene, and what the last change made of them (when the film has another value, somebody edited the slide).</summary>
-    public double Lead { get; init; }
-    public double LeadNow { get; init; }
+    /// <summary>The length to start from: the own one while the engine's still stands, else what is there now.</summary>
+    public static double Of(OwnLength? own, double now, double otherwise)
+    {
+        return own is { Seconds: > 0 } && Math.Abs(own.Now - now) < 0.002 ? own.Seconds : otherwise;
+    }
 
-    /// <summary>Visible seconds of every scene, by its id: what each one asks for at the automatic pace. Only the proportions between them count.</summary>
-    public Dictionary<string, double> Scenes { get; init; } = new();
-
-    /// <summary>What is placed on film time, with the scene it belongs to.</summary>
-    public List<SceneAnchor> Items { get; init; } = new();
+    /// <summary>What to write next to a length the engine leaves: nothing when it is the own one.</summary>
+    public static OwnLength? For(double own, double left, double now)
+    {
+        return own > 0 && Math.Abs(own - left) > 0.004 ? new OwnLength(Math.Round(own, 3), now) : null;
+    }
 }
 
-/// <summary>Where a voice, a sound, a text, a sticker, a title or a subtitle placed on film time belongs.</summary>
-/// <param name="Kind"><c>clip</c>, <c>text</c>, <c>overlay</c>, <c>title</c> or <c>cue</c>.</param>
-/// <param name="Id">Id of the item; empty when it has none.</param>
-/// <param name="From">The moment it starts.</param>
-/// <param name="To">The moment it ends; null when its length never changes.</param>
-/// <param name="Length">Seconds it lasted at that moment.</param>
-/// <param name="Start">Where the last change of music left it, with <paramref name="Now"/> as its length and <paramref name="Scene"/> as the start of its scene: when the film says otherwise, it was edited since.</param>
-public sealed record SceneAnchor(string Kind, string Id, ScenePoint From, ScenePoint? To, double Length, double Start, double Now, double Scene);
+/// <summary>
+/// Where something placed on film time belongs, once the songs of the film have been changed: its place in seconds follows from here on every re-fit. It only counts while the
+/// thing still starts at <paramref name="Start"/>: when it does not, somebody has moved it, and it belongs where it is now.
+/// </summary>
+/// <param name="To">Id of the scene; <c>^</c> the start of the film, <c>$</c> its end, <c>*</c> all of it; <c>clip/id</c> or <c>cue/id</c> the voice or the subtitle it was put over.</param>
+/// <param name="At">Seconds after the start of that.</param>
+/// <param name="Of">Seconds the scene lasted then: in a shorter one the moment comes sooner, in proportion. 0 = the moment never moves.</param>
+/// <param name="Start">Where the last re-fit left it.</param>
+public sealed record SceneHook(string To, double At, double Of, double Start);
 
-/// <summary>A moment of the film, as seconds into a scene.</summary>
-/// <param name="Clip">Id of the scene; <c>^</c> is the opening slide and <c>$</c> the end of the film.</param>
-/// <param name="At">Seconds after the start of the scene.</param>
-/// <param name="Of">Seconds the scene lasted then: in a shorter one the moment comes sooner, in proportion.</param>
-public sealed record ScenePoint(string Clip, double At, double Of);
+/// <summary>A song as a film was timed to it: the file, its start point and how long it plays.</summary>
+public sealed record TimedSong(string File, double In, double Duration)
+{
+    public static TimedSong Of(Song song)
+    {
+        return new TimedSong(song.File, Math.Round(song.In, 2), Math.Round(song.Duration, 2));
+    }
+}
+
+/// <summary>What a film was last put together on, written by the engine with every re-fit: when the film has other songs, they were changed since.</summary>
+public sealed record TimedTo
+{
+    public List<TimedSong> Songs { get; init; } = new();
+
+    /// <summary>
+    /// The person has changed the songs of the finished film (order, one more, one less, a length). From then on none of them is left out at the automatic pace, and
+    /// every length and place of the film is worked out from the project itself (see <c>NewMusic</c>). False = the film as the director made it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Arranged { get; init; }
+}
 
 public sealed record FilmTracks
 {
@@ -871,6 +905,9 @@ public sealed record Intro
     /// <summary>Look of the text (see <see cref="IntroStyles"/>). Null = classic.</summary>
     public string? Style { get; init; }
 
+    /// <summary>Seconds it leaves before the first scene when it does not have to end on a bar.</summary>
+    public OwnLength? Own { get; init; }
+
     /// <summary>The slide has something to say.</summary>
     [JsonIgnore]
     public bool Active => Enabled && (!string.IsNullOrWhiteSpace(Place) || !string.IsNullOrWhiteSpace(Date));
@@ -899,8 +936,8 @@ public sealed record Film
     /// <summary>Photo and transition times: automatic (default) or fixed. <c>muninn retime</c> applies edits of this block.</summary>
     public Timing Timing { get; init; } = new();
 
-    /// <summary>What every change of the songs starts from (see <see cref="Model.MusicReference"/>). Null = the songs were never changed after the film was made.</summary>
-    public MusicReference? MusicReference { get; init; }
+    /// <summary>The songs the cuts were last placed on. Null = a film from an older version that no re-fit has seen yet.</summary>
+    public TimedTo? TimedTo { get; init; }
 
     /// <summary>Text over the film (titles, captions, lower thirds, credits). Chapter cards of older films stay in <see cref="Titles"/>.</summary>
     public List<TextItem> TextItems { get; init; } = new();
