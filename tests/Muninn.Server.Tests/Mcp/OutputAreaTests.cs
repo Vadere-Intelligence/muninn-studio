@@ -366,6 +366,7 @@ public sealed class OutputAreaTests : IDisposable
         Assert.Equal("no-media", await agent.Refused("film.estimate", new { folders = new[] { Directory.CreateDirectory(Path.Combine(_world.In, "empty")).FullName } }));
 
         var film = await agent.Run("film.blank", new { title = "By hand", folders = new[] { _world.In }, music = songs, @out = "hand", use_ai = false });
+        Assert.Null(film["not_usable"]);
         var path = film["film"]!["path"]!.GetValue<string>();
         var project = ProjectPackage.Read(path);
         Assert.Equal(4, project.Films[0].Tracks.Visual.Count);
@@ -493,7 +494,7 @@ public sealed class OutputAreaTests : IDisposable
             power = await JobOf(agent, "power.when_done", new { action = "shutdown" });
         }
 
-        Assert.Equal("done", Text(await agent.Run("job_status", new { job_id = first, wait_seconds = 45 }), "status"));
+        _world.Done(await agent.Run("job_status", new { job_id = first, wait_seconds = 45 }));
         await Task.Delay(TimeSpan.FromSeconds(2));
         // in the minute there is to say no
         Assert.Equal("running", Text((await agent.Call("job_status", new { job_id = power })).Answer, "status"));

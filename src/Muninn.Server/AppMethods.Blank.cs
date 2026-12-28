@@ -57,6 +57,7 @@ public sealed partial class AppMethods
             foreach (var s in skipped)
             {
                 ServerLog.Write($"project.blank skipped [{s.Reason}] {s.File}", s.Detail);
+                ctx.Notify("log", new { requestId = ctx.Id, line = $"skipped {s.File}: {s.Detail}" });
             }
 
             var leftOut = skipped.Where(u => u.Kind is not null).Select(u => new ExcludedMedia(u.File, u.Kind!.Value, new List<string> { u.Reason })).ToList();

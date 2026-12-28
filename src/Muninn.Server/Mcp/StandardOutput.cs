@@ -47,15 +47,21 @@ internal static partial class StandardOutput
     /// <summary>Sends both outputs to a file: a job has nobody to talk to, and the client it was born from may be gone.</summary>
     public static void SendToFile(string path)
     {
-        var file = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-        var writer = new StreamWriter(file) { AutoFlush = true };
+        Stream log = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
         if (!OperatingSystem.IsWindows())
         {
-            var descriptor = (int)file.SafeFileHandle.DangerousGetHandle();
-            Checked(dup2(descriptor, Out));
-            Checked(dup2(descriptor, Error));
+            using (var file = (FileStream)log)
+            {
+                var descriptor = (int)file.SafeFileHandle.DangerousGetHandle();
+                Checked(dup2(descriptor, Out));
+                Checked(dup2(descriptor, Error));
+            }
+
+            // through the same descriptor as native code and the children: a stream of the file keeps a place of its own, and each would write over the other
+            log = Console.OpenStandardError();
         }
 
+        var writer = new StreamWriter(log) { AutoFlush = true };
         var shared = TextWriter.Synchronized(writer);
         Console.SetOut(shared);
         Console.SetError(shared);

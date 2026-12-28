@@ -13,10 +13,12 @@ namespace Muninn.Server.Tests.Mcp;
 internal sealed class AgentClient : IAsyncDisposable
 {
     private readonly McpClient _client;
+    private readonly AgentWorld _world;
 
-    private AgentClient(McpClient client)
+    private AgentClient(McpClient client, AgentWorld world)
     {
         _client = client;
+        _world = world;
     }
 
     /// <summary>What the person answers.</summary>
@@ -71,7 +73,7 @@ internal sealed class AgentClient : IAsyncDisposable
                     return ValueTask.FromResult(new ElicitResult { Action = self.Says });
                 },
             },
-        }));
+        }), world);
         return self;
     }
 
@@ -95,8 +97,7 @@ internal sealed class AgentClient : IAsyncDisposable
             return answer;
         }
 
-        Assert.True(answer["status"]!.GetValue<string>() == "done", answer.ToJsonString());
-        return answer["result"]!;
+        return _world.Done(answer);
     }
 
     /// <summary>The answer as it comes: of a long job, the job.</summary>

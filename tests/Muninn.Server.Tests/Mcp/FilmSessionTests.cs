@@ -212,9 +212,9 @@ public sealed class FilmSessionTests : IDisposable
         File.Copy(Path.Combine(_world.In, "photo2.jpg"), Path.Combine(folder, "b.jpg"));
         var huge = _world.HugePicture(folder, "huge.png");
 
-        var made = await _world.Run("film_create", new { folders = new[] { folder }, title = "Sent", @out = "sent", wait_seconds = 45 });
+        var made = _world.Done(await _world.Run("film_create", new { folders = new[] { folder }, title = "Sent", @out = "sent", wait_seconds = 45 }));
 
-        var left = Assert.Single(made["result"]!["not_usable"]!.AsArray())!;
+        var left = Assert.Single(made["not_usable"]!.AsArray())!;
         Assert.Equal(("huge.png", Muninn.Core.Localization.Loc.T("server.skipped.tooBig")), (left["file"]!.GetValue<string>(), left["why"]!.GetValue<string>()));
 
         // the film remembers it, and says why it is not in it

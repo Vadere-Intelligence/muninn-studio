@@ -306,6 +306,9 @@ internal static class FilmArea
             {
                 log.Add(line);
             }
+
+            // the agent is told that a file could not be used, and only the log of the job says why
+            Console.Error.WriteLine(line);
         }, ct).ConfigureAwait(false);
         var made = args.WholeSongs ? await WholeSongsAsync(context, result.Project, songs, own, ct).ConfigureAwait(false) : result.Project;
         string Original(string path)

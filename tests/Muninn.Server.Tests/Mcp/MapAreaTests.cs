@@ -125,8 +125,8 @@ public sealed class MapAreaTests : IDisposable
         Assert.Contains("map.import_route", note);
         Assert.DoesNotContain("43", note);
         Assert.Equal(note, (await world.Run("map.auto", new { film, revision = 1, on = true }))["result"]!["note"]!.GetValue<string>());
-        var made = await world.Run("film_create", new { folders = new[] { world.In }, title = "Summer", @out = "made", wait_seconds = 45 });
-        Assert.Contains(note, made["result"]!["notes"]!.AsArray().Select(n => n!.GetValue<string>()));
+        var made = world.Done(await world.Run("film_create", new { folders = new[] { world.In }, title = "Summer", @out = "made", wait_seconds = 45 }));
+        Assert.Contains(note, made["notes"]!.AsArray().Select(n => n!.GetValue<string>()));
     }
 
     /// <summary>The names are not told, and an agent that wrote one would think that it was lost.</summary>

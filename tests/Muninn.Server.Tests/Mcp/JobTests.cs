@@ -27,12 +27,11 @@ public sealed class JobTests : IDisposable
     [Fact]
     public async Task AFilmIsMadeInAnotherProcess()
     {
-        var made = await _world.Run("film_create", Description("summer"));
+        var made = _world.Done(await _world.Run("film_create", Description("summer")));
 
-        Assert.Equal("done", made["status"]!.GetValue<string>());
-        var film = made["result"]!["film"]!;
+        var film = made["film"]!;
         Assert.Equal(Path.Combine(_world.Out, "summer.muninn"), film["path"]!.GetValue<string>());
-        Assert.False(made["result"]!["ai"]!["photos"]!.GetValue<bool>());
+        Assert.False(made["ai"]!["photos"]!.GetValue<bool>());
         // the film names the files of the person and not the links it was made with
         Assert.All(ProjectStore.Paths(ProjectPackage.Read(film["path"]!.GetValue<string>())), p => Assert.StartsWith(_world.In, p));
         Assert.Equal(new[] { "summer.muninn" }, Directory.EnumerateFileSystemEntries(_world.Out).Select(Path.GetFileName));
@@ -49,10 +48,23 @@ public sealed class JobTests : IDisposable
         var manifest = File.ReadAllText(Path.Combine(_world.Private, "m.mpd"));
         _world.File(_world.In, "trap.mp4", manifest.Replace("<Representation", $"<BaseURL>{_world.Private}/</BaseURL><Representation"));
 
-        var made = await _world.Run("film_create", Description("summer"));
+        var made = _world.Done(await _world.Run("film_create", Description("summer")));
 
-        Assert.Equal("trap.mp4", made["result"]!["not_usable"]![0]!["file"]!.GetValue<string>());
-        Assert.Equal(0, made["result"]!["film"]!["sections"]![0]!["videos"]!.GetValue<int>());
+        Assert.Equal("trap.mp4", made["not_usable"]![0]!["file"]!.GetValue<string>());
+        Assert.Equal(0, made["film"]!["sections"]![0]!["videos"]!.GetValue<int>());
+    }
+
+    /// <summary>The agent is told that a file could not be used. Without the reason nobody can find out what is wrong with a computer.</summary>
+    [Theory]
+    [InlineData("film_create")]
+    [InlineData("film.blank")]
+    public async Task TheLogOfAJobSaysWhyAFileCouldNotBeUsed(string action)
+    {
+        _world.File(_world.In, "damaged.jpg", "this is not a picture");
+
+        _world.Done(await _world.Run(action, new { title = "Summer", folders = new[] { _world.In }, @out = "summer", wait_seconds = 45 }));
+
+        Assert.Matches(@"skipped .*damaged\.jpg: \S+", File.ReadAllText(Jobs.All().Single().LogFile));
     }
 
     [Fact]
@@ -103,8 +115,8 @@ public sealed class JobTests : IDisposable
             Assert.Equal("queued", (await Status(second, 1))["status"]!.GetValue<string>());
         }
 
-        Assert.Equal("done", (await Status(first, 45))["status"]!.GetValue<string>());
-        Assert.Equal("done", (await Status(second, 45))["status"]!.GetValue<string>());
+        _world.Done(await Status(first, 45));
+        _world.Done(await Status(second, 45));
         Assert.True(Jobs.Find(second).State.Started >= Jobs.Find(first).State.Finished);
         Assert.Equal(new[] { second, first }, (await _world.Run("job_status", new { }))["jobs"]!.AsArray().Select(j => Id(j!)));
     }
@@ -119,7 +131,7 @@ public sealed class JobTests : IDisposable
             _world.Restart();
         }
 
-        Assert.Equal("done", (await Status(job, 45))["status"]!.GetValue<string>());
+        _world.Done(await Status(job, 45));
         Assert.True(File.Exists(Path.Combine(_world.Out, "summer.muninn")));
     }
 

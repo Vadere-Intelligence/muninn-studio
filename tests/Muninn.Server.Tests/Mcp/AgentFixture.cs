@@ -146,6 +146,25 @@ internal sealed class AgentWorld : IDisposable
         return error;
     }
 
+    /// <summary>What a job gives, once it is sure that it is done. One that is not fails with its log, which says why.</summary>
+    public JsonNode Done(JsonNode job)
+    {
+        if (job["status"]?.GetValue<string>() != "done")
+        {
+            var log = job["job_id"] is { } id ? Path.Combine(Settings.StateDir, "jobs", id.GetValue<string>(), "job.log") : null;
+            Assert.Fail(job.ToJsonString() + "\n" + (System.IO.File.Exists(log) ? ReadShared(log) : "(no log)"));
+        }
+
+        return job["result"]!;
+    }
+
+    /// <summary>The process of the job may still have its log open.</summary>
+    private static string ReadShared(string path)
+    {
+        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd();
+    }
+
     public string File(string folder, string name, string text = "x")
     {
         // with the separators of the system, as the ones that come out

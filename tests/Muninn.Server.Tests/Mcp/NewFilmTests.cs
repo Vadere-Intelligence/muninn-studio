@@ -80,8 +80,6 @@ public sealed class NewFilmTests : IDisposable
         args["title"] = title;
         args["out"] = title.Replace(' ', '-');
         args["wait_seconds"] = 45;
-        var reply = await _world.Run("film_create", args);
-        Assert.True(reply["status"]!.GetValue<string>() == "done", reply.ToJsonString());
-        return reply["result"]!;
+        return _world.Done(await _world.Run("film_create", args));
     }
 }
