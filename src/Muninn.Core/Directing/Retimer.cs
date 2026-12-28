@@ -189,7 +189,7 @@ public static class Retimer
             : music.Songs;
         var songs = played.Select(Heard).ToList();
         var ownSongs = played.Select((s, k) => arranged ? NewMusic.OwnSeconds(s, songs[k].Song.Duration, film) : s.Duration).ToList();
-        var ownCrossfade = arranged ? OwnLength.Of(music.OwnCrossfade, music.Crossfade, music.Crossfade) : music.Crossfade;
+        var ownCrossfade = arranged ? OwnLength.Of(music.OwnCrossfade, music.Crossfade, music.Crossfade > 0.01 ? music.Crossfade : style.Crossfade) : music.Crossfade;
         if (arranged && !fit && played[0].File != SilentStandIn && (timing.FixedPhoto is null || timing.SnapToBeat))
         {
             lead = NewMusic.LeadOnBeat(ownLead, songs[0].Analysis);
@@ -247,7 +247,9 @@ public static class Retimer
         else if (timing.FixedPhoto is { } photoSeconds)
         {
             var list = arranged ? songs.Select((s, k) => (Song: s.Song with { Duration = ownSongs[k] }, s.Analysis)).ToList() : songs;
-            var plan = FixedTimeline.Plan(items, list, ownCrossfade > 0.01 ? ownCrossfade : null, style, lead, photoSeconds, target, timing.SnapToBeat);
+            FixedTimeline.Result Plan(int count) => FixedTimeline.Plan(items, list.Take(count).ToList(), ownCrossfade > 0.01 ? ownCrossfade : null, style, lead, photoSeconds, target, timing.SnapToBeat);
+            // (a song that is never heard does not count for the others: the first ones are enough when nothing has to be repeated)
+            var plan = Enumerable.Range(1, arranged ? list.Count - 1 : 0).Select(Plan).FirstOrDefault(p => p.Entries.All(e => e.Index == e.SourceIndex)) ?? Plan(list.Count);
             entries = plan.Entries;
             ends = plan.Ends;
             crossfade = plan.Crossfade;
@@ -280,7 +282,7 @@ public static class Retimer
                 if (arranged)
                 {
                     var longest = lead + items.Sum(i => i.Kind == CutKind.Flexible ? MusicFit.MaxPhotoSeconds : i.Desired);
-                    used = NewMusic.Lengths(played, analyses, ownSongs, crossfade, ideal, longest, slack);
+                    used = NewMusic.Lengths(played, analyses, ownSongs, lengths => SongCrossfade(lengths, ownCrossfade, style), ideal, longest, slack);
                     musicTrimmed = used[^1] < ownSongs[used.Length - 1] - 1;
                     crossfade = SongCrossfade(used, ownCrossfade, style);
                 }
@@ -584,7 +586,7 @@ public static class Retimer
         var audio = hasTrack
             ? film.Tracks.Audio.Select(t => t.Kind == AudioTrackKind.Music ? t with { Songs = new List<Song> { song }, Crossfade = 0 } : t).ToList()
             : film.Tracks.Audio.Append(new AudioTrack { Id = "music", Kind = AudioTrackKind.Music, Volume = 1.0, Songs = new List<Song> { song } }).ToList();
-        var withMusic = film with { Tracks = film.Tracks with { Audio = audio }, Timing = silentTiming, TimedTo = NewMusic.Timed(new[] { song }, film.TimedTo!.Arranged) };
+        var withMusic = film with { Tracks = film.Tracks with { Audio = audio }, Timing = silentTiming, TimedTo = NewMusic.Timed(new[] { song }, film.TimedTo!.Arranged, film.TimedTo.Scenes) };
 
         // Only the fixed photo time takes the wanted length itself (the pictures may be fewer than it asks for); the automatic pace fills the stand-in.
         var retimed = RetimeFilm(withMusic, project, file => file == SilentStandIn ? standIn : songFor(file), silentTiming, fixedTime ? target : null, false, videoLength, newMusic);
@@ -597,7 +599,7 @@ public static class Retimer
             Tracks = retimed.Tracks with { Audio = silentAudio },
             Chapters = retimed.Chapters.Select(c => c with { Song = null }).ToList(),
             Timing = timing with { FitFactor = null, FitTransitionFactor = null, FitStamp = null, FitSettings = null },
-            TimedTo = NewMusic.Timed(Array.Empty<Song>(), arranged),
+            TimedTo = NewMusic.Timed(Array.Empty<Song>(), arranged, retimed.TimedTo!.Scenes),
         };
     }
 

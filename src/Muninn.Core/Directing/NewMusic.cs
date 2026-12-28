@@ -25,9 +25,9 @@ internal static class NewMusic
         return film.Tracks.Audio.FirstOrDefault(t => t.Kind == AudioTrackKind.Music)?.Songs ?? new List<Song>();
     }
 
-    public static TimedTo Timed(IEnumerable<Song> songs, bool arranged)
+    public static TimedTo Timed(IEnumerable<Song> songs, bool arranged, List<TimedScene>? scenes = null)
     {
-        return new TimedTo { Songs = songs.Select(TimedSong.Of).ToList(), Arranged = arranged };
+        return new TimedTo { Songs = songs.Select(TimedSong.Of).ToList(), Arranged = arranged, Scenes = scenes };
     }
 
     /// <summary>
@@ -101,7 +101,9 @@ internal static class NewMusic
         var before = film.TimedTo;
         var cutByTheEngine = before is { Arranged: false, Songs.Count: > 0 } && before.Songs[^1] == TimedSong.Of(song) && !song.Whole && song.Loop is null
             && !film.Timing.FitToMusic && film.Timing.FitStamp is null;
-        return cutByTheEngine ? Director.Round(Math.Max(whole, song.Duration)) : OwnLength.Of(song.Own, song.Duration, song.Duration);
+        var own = cutByTheEngine ? Director.Round(Math.Max(whole, song.Duration)) : OwnLength.Of(song.Own, song.Duration, song.Duration);
+        // (its start may have been moved since: only a loop plays longer than what is left of the file)
+        return song.Loop is null && whole > 0.01 ? Math.Min(own, Director.Round(whole)) : own;
     }
 
     /// <summary>
@@ -150,20 +152,21 @@ internal static class NewMusic
     /// (<paramref name="longest"/>) would reach are left out, and the film is made on the others as if they had not been asked for.
     /// </summary>
     /// <param name="own">The own length of every song (<see cref="OwnSeconds"/>): none plays longer.</param>
+    /// <param name="crossfadeOf">The crossfade of a list with these lengths: a song that is left out does not count for the others.</param>
     /// <param name="ideal">Length of the pictures at the style's pace.</param>
     /// <param name="slack">A last song that ends this close to the pictures is not cut.</param>
-    public static double[] Lengths(IReadOnlyList<Song> list, IReadOnlyList<BeatAnalysis> analyses, IReadOnlyList<double> own, double crossfade, double ideal, double longest, double slack)
+    public static double[] Lengths(IReadOnlyList<Song> list, IReadOnlyList<BeatAnalysis> analyses, IReadOnlyList<double> own, Func<IReadOnlyList<double>, double> crossfadeOf, double ideal, double longest, double slack)
     {
         var count = list.Count;
-        double StartOf(int k) => own.Take(k).Sum() - (k * crossfade);
-        while (count > 1 && longest - StartOf(count - 1) < Math.Min(MinTail, own[count - 1]))
+        double Start() => own.Take(count - 1).Sum() - ((count - 1) * crossfadeOf(own.Take(count).ToArray()));
+        while (count > 1 && longest - Start() < Math.Min(MinTail, own[count - 1]))
         {
             count--;
         }
 
         var used = own.Take(count).ToArray();
         var last = count - 1;
-        var start = StartOf(last);
+        var start = Start();
         if (!list[last].Whole && start + used[last] - ideal > slack)
         {
             var input = new SongInput(list[last].File, used[last], analyses[last]);

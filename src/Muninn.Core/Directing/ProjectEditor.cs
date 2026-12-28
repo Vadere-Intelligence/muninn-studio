@@ -89,9 +89,9 @@ public static class ProjectEditor
         var intro = film.Intro;
         var introHalf = intro is { Active: true } ? (intro.Transition?.Duration ?? 0) / 2 : 0;
 
-        // Fit to the music is on: a time typed by hand becomes the scene's weight (what it would last at factor 1), so the fit keeps the proportion;
+        // The film is fitted to its music (the mode, or once): a time typed by hand becomes the scene's weight (what it would last at factor 1), so the fit keeps the proportion;
         // unlocking drops the weight and the scene takes the usual one again.
-        var fitOn = film.Timing.FitToMusic;
+        var fitOn = film.Timing.FitToMusic || film.Timing.FitStamp is not null;
         var fitFactor = film.Timing.FitFactor is > 0 ? film.Timing.FitFactor.Value : 1.0;
         if (durations is not null)
         {

@@ -1,3 +1,4 @@
+using Muninn.Core.Media;
 using Muninn.Core.Model;
 
 namespace Muninn.Core.Directing;
@@ -9,6 +10,8 @@ namespace Muninn.Core.Directing;
 /// <list type="bullet">
 /// <item>It starts as long after the start of its scene as it was put, or sooner in proportion while the scene is shorter. What starts over the opening slide, or in the first
 /// second, belongs to the start of the film.</item>
+/// <item>Over a video it stays on its picture: the second of the file counts, whatever is trimmed, however fast it plays and in whichever piece it is now. What was over a
+/// part that is gone is over the nearest one left.</item>
 /// <item>Two voices of a track (or two subtitles) never start to talk at once: one waits for the one before, and gives way when the film ends. Two that were put one over the
 /// other stay like that. Other sounds may meet: each one is where its scene is.</item>
 /// <item>What would go on after the end of the film starts sooner. Voices that are longer than the film all together end up one over the other at its end.</item>
@@ -26,12 +29,13 @@ internal static class SceneHooks
     /// <summary>Two moments are the same.</summary>
     private const double Same = 0.002;
 
-    /// <param name="before">The film as it came, with the person's edit and its items where they were left: something without a hook belongs where it is here.</param>
+    /// <param name="before">The film as it came, with the person's edit and its items where they were left: something without a hook belongs to the scene that was there in the
+    /// film the person saw (<see cref="TimedTo.Scenes"/>), or is there in this one when that scene is gone.</param>
     /// <param name="after">The same film with its new cuts.</param>
     /// <param name="fresh">The songs of this film change for the first time: every hook is made now.</param>
     public static Film Follow(Film before, Film after, bool fresh)
     {
-        var scenes = new Scenes(before, after);
+        var scenes = new Scenes(before, after, fresh ? null : before.TimedTo?.Scenes);
         var voices = new List<(AudioClip Old, AudioClip New)>();
         var audio = after.Tracks.Audio.Select(track =>
         {
@@ -49,13 +53,7 @@ internal static class SceneHooks
                 voices.AddRange(track.Clips.Zip(clips));
             }
 
-            // the volume drawn over a voice or a sound goes with it: a point belongs to the nearest one
-            var curve = track.Envelope.Select(p =>
-            {
-                var nearest = Enumerable.Range(0, clips.Count).MinBy(i => Math.Max(track.Clips[i].Start - p.Time, p.Time - track.Clips[i].Start - track.Clips[i].Duration) is var far && far > 0 ? far : 0);
-                return p with { Time = Director.Round(Math.Max(0, p.Time + clips[nearest].Start - track.Clips[nearest].Start)) };
-            });
-            return track with { Clips = clips, Envelope = curve.OrderBy(p => p.Time).ToList() };
+            return track with { Clips = clips, Envelope = MoveLine(track, clips, fresh) };
         }).ToList();
 
         var texts = after.TextItems.Select(t =>
@@ -92,11 +90,56 @@ internal static class SceneHooks
         return after with
         {
             Tracks = after.Tracks with { Audio = audio },
+            TimedTo = after.TimedTo! with { Scenes = Layout(after) },
             TextItems = texts,
             Overlays = overlays,
             Titles = titles,
             Subtitles = after.Subtitles is { Cues.Count: > 0 } subtitles ? subtitles with { Cues = MoveCues(subtitles.Cues, scenes, voices, fresh) } : after.Subtitles,
         };
+    }
+
+    /// <summary>Where every scene of a film is.</summary>
+    private static List<TimedScene> Layout(Film film)
+    {
+        var (clips, visible) = (film.Tracks.Visual, ClipTimes.Visible(film));
+        var layout = new List<TimedScene>();
+        var start = ClipTimes.Lead(film);
+        for (var i = 0; i < clips.Count; i++)
+        {
+            var head = Head(film, i);
+            double? Second(double offset) => Plays(clips[i]) ? Director.Round(VideoFx.SourceTimeAt(clips[i], offset)) : null;
+            layout.Add(new TimedScene(clips[i].Id, Director.Round(start), Director.Round(visible[i]), Second(head), Second(head + visible[i])));
+            start += visible[i];
+        }
+
+        return layout;
+    }
+
+    /// <summary>Seconds a scene has already played, under the transition into it, when it counts as on screen.</summary>
+    private static double Head(Film film, int i)
+    {
+        return (i > 0 ? film.Tracks.Visual[i - 1].Transition?.Duration ?? 0 : film.Intro is { Active: true } intro ? intro.Transition?.Duration ?? 0 : 0) / 2;
+    }
+
+    private static bool Plays(Clip clip)
+    {
+        return clip.Kind == ClipKind.Video && !VideoFx.IsFrozen(clip);
+    }
+
+    /// <summary>The volume drawn over the voices or the sounds of a track goes with them: a point belongs to the clip that was nearest when it was drawn, and none goes past another.</summary>
+    private static List<VolumePoint> MoveLine(AudioTrack track, List<AudioClip> clips, bool fresh)
+    {
+        var line = new List<VolumePoint>();
+        foreach (var point in track.Envelope.OrderBy(p => p.Time))
+        {
+            var known = !fresh && point.Hook is { } hook && Math.Abs(hook.Start - point.Time) < Same ? track.Clips.FindIndex(c => OverClip + c.Id == hook.To) : -1;
+            var i = known >= 0 ? known : Enumerable.Range(0, clips.Count).MinBy(k => Math.Max(0, Math.Max(track.Clips[k].Start - point.Time, point.Time - track.Clips[k].Start - track.Clips[k].Duration)));
+            var at = known >= 0 ? point.Hook!.At : Director.Round(point.Time - track.Clips[i].Start);
+            var time = Director.Round(Math.Max(line.Count > 0 ? line[^1].Time : 0, clips[i].Start + at));
+            line.Add(point with { Time = time, Hook = new SceneHook(OverClip + clips[i].Id, at, 0, time) });
+        }
+
+        return line;
     }
 
     private static List<SubtitleCue> MoveCues(List<SubtitleCue> cues, Scenes scenes, List<(AudioClip Old, AudioClip New)> voices, bool fresh)
@@ -129,14 +172,14 @@ internal static class SceneHooks
     {
         var piece = new Piece(string.Empty, known, start, length);
         // (the app writes «all the film» in tenths of a second)
-        var overAll = stretches && (piece.Stands ? known!.To == AllTheFilm && Math.Abs(known.Of - length) < Same : start < 0.05 && Math.Abs(length - scenes.OldEnd) < 0.11);
+        var overAll = stretches && (piece.Stands ? known!.To == AllTheFilm && Math.Abs(known.Of - length) < Same : start < 0.05 && scenes.Ends.Any(e => Math.Abs(length - e) < 0.11));
         if (overAll)
         {
             var end = Director.Round(scenes.NewEnd);
             return (new SceneHook(AllTheFilm, 0, end, 0), end);
         }
 
-        var hook = piece.Stands && known!.To != AllTheFilm && scenes.Holds(known, start) ? known : scenes.HookAt(start);
+        var hook = (piece.Stands && known!.To != AllTheFilm ? scenes.Home(known) : null) ?? scenes.HookAt(start);
         return (hook with { Start = Director.Round(Math.Max(0, Math.Min(scenes.At(hook), scenes.NewEnd - length))) }, length);
     }
 
@@ -159,9 +202,9 @@ internal static class SceneHooks
         {
             var piece = pieces[i];
             var overlaps = over is not null && under >= 0 && pieces[under].End > piece.Start + Same && byId.ContainsKey(pieces[under].Id);
-            if (piece.Stands && Known(piece.Hook!, i) && !(overlaps && !pieces[under].Stands))
+            if (piece.Stands && Known(piece.Hook!, i) is { } known && !(overlaps && !pieces[under].Stands))
             {
-                hooks[i] = piece.Hook!;
+                hooks[i] = known;
             }
             else if (overlaps)
             {
@@ -177,16 +220,16 @@ internal static class SceneHooks
             under = under < 0 || piece.End > pieces[under].End ? i : under;
         }
 
-        bool Known(SceneHook hook, int i)
+        SceneHook? Known(SceneHook hook, int i)
         {
             if (over is not null && hook.To.StartsWith(over, StringComparison.Ordinal))
             {
-                return byId.TryGetValue(hook.To[over.Length..], out var other) && pieces[other].Stands && place[other] < place[i];
+                return byId.TryGetValue(hook.To[over.Length..], out var other) && pieces[other].Stands && place[other] < place[i] ? hook : null;
             }
 
             return hook.To.StartsWith(OverClip, StringComparison.Ordinal)
-                ? voices.Any(v => OverClip + v.Old.Id == hook.To && v.Old.Hook is { } own && Math.Abs(own.Start - v.Old.Start) < Same)
-                : scenes.Holds(hook, pieces[i].Start);
+                ? voices.Any(v => OverClip + v.Old.Id == hook.To && v.Old.Hook is { } own && Math.Abs(own.Start - v.Old.Start) < Same) ? hook : null
+                : scenes.Home(hook);
         }
 
         // Every piece with the ones put over it is a block; the blocks go to their scenes, and wait for each other.
@@ -207,7 +250,9 @@ internal static class SceneHooks
         double Wanted(int i) => voices.FirstOrDefault(v => OverClip + v.Old.Id == hooks[i].To).New is { } voice ? voice.Start + hooks[i].At : scenes.At(hooks[i]);
         var blocks = order.GroupBy(i => root[i])
             .Select(g => (Root: g.Key, Wanted: Math.Max(0, Wanted(g.Key)), Length: g.Max(i => offset[i] + pieces[i].Length)))
-            .OrderBy(b => b.Wanted)
+            // (two that want the same moment keep the order of the list, wherever the last re-fit left them)
+            .OrderBy(b => Math.Round(b.Wanted, 2))
+            .ThenBy(b => b.Root)
             .ToList();
         var starts = blocks.Select(b => b.Wanted).ToArray();
         if (over is null)
@@ -241,78 +286,131 @@ internal static class SceneHooks
         return t >= voice.Start - 0.05 && t < voice.Start + voice.Duration;
     }
 
-    /// <summary>The scenes of the film as it came and with its new cuts.</summary>
+    /// <summary>The scenes of the film: as the person saw them, as they came and with their new cuts.</summary>
     private sealed class Scenes
     {
         private readonly List<Clip> _clips;
-        private readonly double[] _before;
-        private readonly double[] _after;
-        private readonly double _slide;
+        private readonly Film _new;
+        private readonly double[] _heads;
+        private readonly List<TimedScene> _came;
+        private readonly List<TimedScene> _seen;
+        private readonly List<TimedScene> _after;
+        private readonly HashSet<string>? _known;
         private readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
 
-        public Scenes(Film before, Film after)
+        /// <param name="last">The scenes of the last re-fit; null = the film as it came is the one the person saw.</param>
+        public Scenes(Film before, Film after, List<TimedScene>? last)
         {
             _clips = before.Tracks.Visual;
-            _before = Edges(before);
-            _after = Edges(after);
-            _slide = _before[0];
+            _new = after;
+            _heads = _clips.Select((_, i) => Head(before, i)).ToArray();
+            _came = Layout(before);
+            _seen = last ?? _came;
+            _after = Layout(after);
+            _known = last?.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
             for (var i = 0; i < _clips.Count; i++)
             {
                 _index.TryAdd(_clips[i].Id, i);
             }
         }
 
-        public double OldEnd => _before[^1];
+        public double NewEnd => End(_after);
 
-        public double NewEnd => _after[^1];
+        /// <summary>The ends of the film a person may have meant with «all of it».</summary>
+        public double[] Ends => new[] { End(_seen), End(_came) };
 
-        /// <summary>The start of every scene, and the end of the last one.</summary>
-        private static double[] Edges(Film film)
-        {
-            var edges = new List<double> { ClipTimes.Lead(film) };
-            foreach (var seconds in ClipTimes.Visible(film))
-            {
-                edges.Add(edges[^1] + seconds);
-            }
+        private static double End(List<TimedScene> scenes) => scenes[^1].Start + scenes[^1].Seconds;
 
-            return edges.ToArray();
-        }
-
-        /// <summary>The hook of something that starts at a moment of the film as it came; one on a cut (or a hair before it) belongs to the scene that starts there.</summary>
+        /// <summary>The hook of something that was put at a moment of the film the person saw. When its scene is gone it belongs to the one that is there now.</summary>
         public SceneHook HookAt(double t)
         {
-            if (t < Math.Max(_slide - 0.05, 1))
+            var hook = HookIn(_seen, t);
+            return Home(hook) ?? HookIn(_came, t);
+        }
+
+        /// <summary>One on a cut (or a hair before it) belongs to the scene that starts there.</summary>
+        private SceneHook HookIn(List<TimedScene> scenes, double t)
+        {
+            if (t < Math.Max(scenes[0].Start - 0.05, 1))
             {
                 return new SceneHook(FilmStart, Director.Round(t), 0, 0);
             }
 
-            var i = _before.Length - 1;
-            while (i > 0 && _before[i] - 0.05 > t)
+            if (t >= End(scenes) - 0.05)
             {
-                i--;
+                return new SceneHook(FilmEnd, Director.Round(t - End(scenes)), 0, 0);
             }
 
-            return i == _clips.Count
-                ? new SceneHook(FilmEnd, Director.Round(t - _before[i]), 0, 0)
-                : new SceneHook(_clips[i].Id, Director.Round(t - _before[i]), Director.Round(_before[i + 1] - _before[i]), 0);
+            var scene = scenes[Math.Max(0, scenes.FindLastIndex(s => s.Start - 0.05 <= t))];
+            return new SceneHook(scene.Id, Director.Round(t - scene.Start), scene.Seconds, 0) { Source = SecondAt(scene, t - scene.Start) };
         }
 
-        /// <summary>Whether the scene of a hook is still there. When it has been split, what was over its second half belongs to that one (not what is there because it waits for the voice before).</summary>
-        public bool Holds(SceneHook hook, double start)
+        /// <summary>The second of its file a video shows at a moment of the scene.</summary>
+        private double? SecondAt(TimedScene scene, double at)
+        {
+            if (scene is not { First: { } first, Last: { } last })
+            {
+                return null;
+            }
+
+            // (between both ends the speed may change, with a curve: it is known when the scene is still the same)
+            return _index.TryGetValue(scene.Id, out var i) && _came[i] == scene with { Start = _came[i].Start }
+                ? Director.Round(VideoFx.SourceTimeAt(_clips[i], _heads[i] + at))
+                : Director.Round(first + ((last - first) * Math.Clamp(at / scene.Seconds, 0, 1)));
+        }
+
+        /// <summary>
+        /// The hook with the scene it belongs to now; null when that one is gone. A scene that has been cut since the last re-fit (in two, by a frozen frame, into its best
+        /// moments) leaves its pieces one after another, the first with its id and the others new: what was over it goes to the piece it is on.
+        /// </summary>
+        public SceneHook? Home(SceneHook hook)
         {
             if (hook.To is FilmStart or FilmEnd)
             {
-                return true;
+                return hook;
             }
 
             if (!_index.TryGetValue(hook.To, out var i))
             {
-                return false;
+                return null;
             }
 
-            var split = i + 1 < _clips.Count && _clips[i + 1].Source == _clips[i].Source && _clips[i].Transition is { Duration: <= 0.001 } && start > _before[i + 1] - Same
-                && hook.At * (_before[i + 2] - _before[i]) > hook.Of * (_before[i + 1] - _before[i]);
-            return !split;
+            if (_known is null || !_known.Contains(hook.To))
+            {
+                return hook;
+            }
+
+            bool New(int k) => k < _clips.Count && !_known.Contains(_clips[k].Id);
+            if (hook.Source is { } second && Plays(_clips[i]))
+            {
+                var best = i;
+                for (var k = i + 1; New(k); k++)
+                {
+                    best = Plays(_clips[k]) && _clips[k].Source == _clips[i].Source && FarFrom(_clips[k], second) < FarFrom(_clips[best], second) - Same ? k : best;
+                }
+
+                return best == i ? hook : hook with { To = _clips[best].Id };
+            }
+
+            if (!New(i + 1) || _clips[i + 1].Source != _clips[i].Source || _clips[i].Transition is not { Duration: <= 0.001 })
+            {
+                return hook;
+            }
+
+            var was = _seen.Find(s => s.Id == hook.To)!.Seconds;
+            var at = Director.Round(hook.At * Share(hook, was));
+            return at > _came[i].Seconds - Same
+                ? hook with { To = _clips[i + 1].Id, At = Director.Round(at - _came[i].Seconds), Of = _came[i + 1].Seconds }
+                : hook with { At = at, Of = _came[i].Seconds };
+        }
+
+        private static double Share(SceneHook hook, double seconds) => hook is { Of: > 0, At: > 0 } ? Math.Min(1, seconds / hook.Of) : 1;
+
+        /// <summary>Seconds of the file between a moment of it and the part a video shows.</summary>
+        private static double FarFrom(Clip clip, double second)
+        {
+            var (a, b) = (VideoFx.SourceTimeAt(clip, 0), VideoFx.SourceTimeAt(clip, clip.Duration));
+            return Math.Max(0, Math.Max(Math.Min(a, b) - second, second - Math.Max(a, b)));
         }
 
         /// <summary>The moment of a hook in the film with its new cuts.</summary>
@@ -323,9 +421,22 @@ internal static class SceneHooks
                 return hook.At;
             }
 
-            var i = hook.To == FilmEnd ? _clips.Count : _index[hook.To];
-            var share = i < _clips.Count && hook is { Of: > 0, At: > 0 } ? Math.Min(1, (_after[i + 1] - _after[i]) / hook.Of) : 1;
-            return Math.Max(0, _after[i] + (hook.At * share));
+            if (hook.To == FilmEnd)
+            {
+                return Math.Max(0, NewEnd + hook.At);
+            }
+
+            var i = _index[hook.To];
+            var (clip, scene) = (_new.Tracks.Visual[i], _after[i]);
+            if (hook.Source is not { } second || !Plays(clip))
+            {
+                return Math.Max(0, scene.Start + (hook.At * Share(hook, scene.Seconds)));
+            }
+
+            // (a moment that is not in the scene any more: the end of it that is nearer to it)
+            var offset = VideoFx.OffsetOf(clip, second)
+                ?? (Math.Abs(VideoFx.SourceTimeAt(clip, 0) - second) <= Math.Abs(VideoFx.SourceTimeAt(clip, clip.Duration) - second) ? 0 : clip.Duration);
+            return scene.Start + Math.Clamp(offset - Head(_new, i), 0, Math.Max(0, scene.Seconds - 0.1));
         }
     }
 }

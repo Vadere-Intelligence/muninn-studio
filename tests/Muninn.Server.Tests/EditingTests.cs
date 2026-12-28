@@ -457,6 +457,11 @@ public sealed class EditingTests : IDisposable
         var after = FromReply(await Call("project.update", new JsonObject { ["project"] = ProjectNode(shorter), ["useAi"] = false })).Films[0];
         Assert.Equal(4, after.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Songs.Count);
         Assert.Equal(seconds, Muninn.Core.Timeline.TimelineResolver.TotalDuration(after), 1);
+
+        // and a length typed there is heard: the scene makes room for itself among the others
+        var typed = FromReply(await Call("project.update", new JsonObject { ["project"] = ProjectNode(project with { Films = new List<Film> { after } }), ["durations"] = new JsonObject { [after.Tracks.Visual[1].Id] = 20.0 }, ["useAi"] = false })).Films[0];
+        Assert.InRange(Muninn.Core.Directing.ClipTimes.Visible(typed)[1], 16, 21);
+        Assert.Equal(seconds, Muninn.Core.Timeline.TimelineResolver.TotalDuration(typed), 1);
     }
 
     [Fact]

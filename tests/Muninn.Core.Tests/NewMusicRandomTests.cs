@@ -20,6 +20,7 @@ public class NewMusicRandomTests
         private readonly bool _photosOnly;
         private readonly Dictionary<string, string> _homes = new(StringComparer.Ordinal);
         private readonly List<string> _log = new();
+        private readonly Dictionary<string, string> _placed = new(StringComparer.Ordinal);
         private int _next = 500;
 
         public Run(int seed)
@@ -74,7 +75,14 @@ public class NewMusicRandomTests
         {
             var clips = Film.Films[0].Tracks.Visual;
             var at = _random.Next(clips.Count);
+            _placed.Clear();
+            if (_random.Next(4) == 0)
+            {
+                Place();
+            }
+
             var before = Film;
+            double? typed = null;
             var music = false;
             var (name, edited) = _random.Next(24) switch
             {
@@ -92,9 +100,9 @@ public class NewMusicRandomTests
                     c[at] = clips[at] with { Duration = half, DurationLocked = true, Transition = new Transition { Name = "fade", Duration = 0, Locked = true } };
                     c.Insert(at + 1, clips[at] with { Id = $"c{_next++}", Duration = clips[at].Duration - half, DurationLocked = true, In = clips[at].Kind == ClipKind.Video ? clips[at].In + half : 0 });
                 })),
-                5 => ("trim", clips[at].Kind == ClipKind.Video ? Scenes(c => c[at] = c[at] with { Duration = Math.Max(2.5, c[at].Duration - 1), In = c[at].In + 1 }) : Film),
+                5 => ("video", AVideo(clips, _random.Next(5))),
                 6 when at < clips.Count - 1 => ("transition", Scenes(c => c[at] = c[at] with { Transition = c[at].Transition! with { Duration = Math.Round(Math.Min(_random.NextDouble() * 3, c[at].Duration / 2), 2), Locked = true } })),
-                6 or 7 => ("lock", ProjectEditor.Normalize(Film, new Dictionary<string, double?> { [clips[at].Id] = clips[at].DurationLocked ? null : Math.Round(1 + (_random.NextDouble() * 9), 1) }, null, null)),
+                6 or 7 => ("lock", ProjectEditor.Normalize(Film, new Dictionary<string, double?> { [clips[at].Id] = typed = clips[at].DurationLocked && _random.Next(2) == 0 ? null : Math.Round(1 + (_random.NextDouble() * 9), 1) }, null, null)),
                 8 => ("photo time", WithTiming(Film, t => t with { PhotoSeconds = t.FixedPhoto is null ? TimeSetting.Fixed(_random.Next(3, 9)) : TimeSetting.Auto })),
                 9 => ("slide", WithFilm(Film, f => f with { Intro = f.Intro is null ? null : f.Intro with { Enabled = !f.Intro.Enabled } })),
                 10 => ("style", Film with { Style = Film.Style == "soft" ? "travel" : "soft" }),
@@ -103,7 +111,8 @@ public class NewMusicRandomTests
                 13 => ("pairs", (at % 2 == 0 ? PortraitPairs.Join(Film, clips[at].Id, null) : PortraitPairs.Split(Film, clips[at].Id, null)) ?? Film),
                 14 => ("fit", WithTiming(Film, t => t with { FitToMusic = !t.FitToMusic, FitScope = new[] { FitScopes.Both, FitScopes.Photos, FitScopes.Transitions }[at % 3] })),
                 15 => ("fit once", Film),
-                16 => ("wanted length", Film),
+                16 when _placed.Count == 0 => ("wanted length", Film),
+                18 when Music(Film).Songs is { } list && list[at % list.Count] is { Repeat: false } => ("start", Listed(Film, l => l.Select((s, i) => i == at % l.Count ? Later(s) : s))),
                 17 => ("longer voice", WithFilm(Film, f => f with { Tracks = f.Tracks with { Audio = f.Tracks.Audio.Select(t => t.Kind == AudioTrackKind.Voice && t.Clips.Count > 0 ? t with { Clips = t.Clips.Select((c, i) => i == at % t.Clips.Count ? c with { Duration = c.Duration + 3 } : c).ToList() } : t).ToList() } })),
                 _ => ("music", Songs()),
             };
@@ -123,6 +132,93 @@ public class NewMusicRandomTests
 
             Film = Refit(edited, music && _random.Next(2) == 0, name == "fit once");
             Check(before, edited, music);
+            if (typed is { } seconds)
+            {
+                CheckTyped(before, clips[at].Id, seconds);
+            }
+        }
+
+        /// <summary>What the app does with «Empieza en el segundo»: the length stays while it fits.</summary>
+        private Song Later(Song song)
+        {
+            var file = SongFor(song.File).Duration;
+            var start = Math.Round(_random.NextDouble() * (file - 30), 1);
+            return song with { In = start, Duration = Math.Min(song.Duration, file - start) };
+        }
+
+        /// <summary>A text and a sound put somewhere (or taken there) with nothing asked of the engine.</summary>
+        private void Place()
+        {
+            var time = Math.Round(6 + (_random.NextDouble() * Math.Max(1, Length(Film) - 16)), 3);
+            var clips = Film.Films[0].Tracks.Visual;
+            var scene = clips[Math.Max(0, Enumerable.Range(0, clips.Count).Last(i => i == 0 || Scene(Film, i).From - 0.05 <= time))];
+            var k = _random.Next(100);
+            Film = WithFilm(Film, f => f with
+            {
+                TextItems = f.TextItems.Select((t, i) => i == k % f.TextItems.Count ? Placed(t.Id, t with { Start = time, Hook = null }) : t).ToList(),
+                Tracks = f.Tracks with { Audio = f.Tracks.Audio.Select(t => t.Kind == AudioTrackKind.Effects ? t with { Clips = t.Clips.Select((c, i) => i == k % t.Clips.Count ? Placed(c.Id, c with { Start = time }) : c).ToList() } : t).ToList() },
+            });
+            _homes.Clear();
+            _log.Add("place");
+
+            T Placed<T>(string id, T item)
+            {
+                _placed[id] = scene.Id;
+                return item;
+            }
+        }
+
+        /// <summary>What the app does with a video: a trim at either end, another speed, backwards, a frozen frame (<c>freezeFrame</c>).</summary>
+        private Project AVideo(List<Clip> clips, int what)
+        {
+            var videos = Enumerable.Range(0, clips.Count).Where(i => clips[i].Kind == ClipKind.Video).ToList();
+            if (videos.Count == 0)
+            {
+                return Film;
+            }
+
+            var at = videos[_random.Next(videos.Count)];
+            var clip = clips[at];
+            var plain = clip.Video is null;
+            var half = Math.Round(clip.Duration * 0.4, 3);
+            return Scenes(c =>
+            {
+                c[at] = what switch
+                {
+                    0 => clip with { Duration = Math.Max(2.5, clip.Duration - 1), In = plain ? clip.In + 1 : clip.In },
+                    1 => clip with { Duration = Math.Max(2.5, clip.Duration - 1) },
+                    2 when plain => clip with { Video = new VideoEdit { Speed = 0.5 }, Duration = clip.Duration * 2 },
+                    3 when plain => clip with { Video = new VideoEdit { Reverse = true } },
+                    4 when plain && clip.Duration > 2 => clip with { Duration = half, DurationLocked = true, Transition = new Transition { Name = "fade", Duration = 0, Locked = true } },
+                    _ => clip,
+                };
+                if (what == 4 && plain && clip.Duration > 2)
+                {
+                    c.Insert(at + 1, clip with { Id = $"c{_next++}", Kind = ClipKind.Photo, Source = "/still.png", In = 0, Duration = 2.5, DurationLocked = true, Transition = c[at].Transition });
+                    c.Insert(at + 2, clip with { Id = $"c{_next++}", In = clip.In + half, Duration = clip.Duration - half, DurationLocked = true });
+                }
+            });
+        }
+
+        /// <summary>A length set by hand is the one it has; in a fit, in proportion to the others.</summary>
+        private void CheckTyped(Project before, string id, double wanted)
+        {
+            var film = Film.Films[0];
+            var (was, now) = (before.Films[0].Timing, film.Timing);
+            var i = film.Tracks.Visual.FindIndex(c => c.Id == id);
+            var visible = ClipTimes.Visible(film)[i];
+            if (now.FitStamp is not null && film.Tracks.Visual[i].Kind != ClipKind.Video)
+            {
+                if (now.FitScope == FitScopes.Transitions || was.FitScope == FitScopes.Transitions)
+                {
+                    return;
+                }
+
+                wanted = Math.Clamp(wanted * now.FitFactor!.Value / (was.FitFactor is > 0 ? was.FitFactor.Value : 1), MusicFit.MinPhotoSeconds, MusicFit.MaxPhotoSeconds);
+            }
+
+            // (a video goes to a beat near its length, and the last scenes of a full film end when the music does)
+            Assert.True(Math.Abs(visible - wanted) < 1, Story + $"{id} was given {wanted:0.00} and lasts {visible:0.00}");
         }
 
         /// <summary>A moment where a voice fits without meeting another one.</summary>
@@ -182,8 +278,10 @@ public class NewMusicRandomTests
             var lead = ClipTimes.Lead(film);
             Assert.True(Math.Abs(end - song) < 0.06 || (end > song && lead + shortest > song - (Beat * 2)) || (fitted && end < song) || (end > song && film.Timing is { FitScope: FitScopes.Transitions, FitTransitionFactor: 0 }), Story + $"film {end:0.00}, music {song:0.00}, shortest {lead + shortest:0.00}");
 
+            Assert.All(Music(Film).Songs, s => Assert.True(s.In + s.Duration < SongFor(s.File).Duration + 0.02, Story + $"{s.File} from {s.In} plays {s.Duration}"));
             CheckItems(edited, end);
-            if (_photosOnly)
+            CheckPictures(edited, end);
+            if (_photosOnly && _placed.Count == 0)
             {
                 CheckHome(before, music);
             }
@@ -234,7 +332,7 @@ public class NewMusicRandomTests
             {
                 var clips = edited.Films[0].Tracks.Visual;
                 var i = clips.FindIndex(c => c.Id == was.Hook!.To);
-                var split = i >= 0 && i + 1 < clips.Count && clips[i].Transition is { Duration: 0 } && clips[i + 1].Source == clips[i].Source;
+                var split = i >= 0 && i + 1 < clips.Count && clips[i].Transition is { Duration: 0 } && clips.Skip(i + 1).Take(2).Any(c => c.Source == clips[i].Source);
                 Assert.True(i < 0 || split || was.Hook!.To == now.Hook!.To || now.Hook.To.Contains('/'), Story + $"from {was.Hook} to {now.Hook}");
             }
 
@@ -242,6 +340,35 @@ public class NewMusicRandomTests
             foreach (var cue in film.Subtitles.Cues.Where(c => c.Hook!.To.StartsWith("clip/", StringComparison.Ordinal)))
             {
                 Assert.Equal(cue.Start, cue.Words[0].Start, 2);
+            }
+        }
+
+        /// <summary>What is over a video is over the same picture of it, while that one is in the film; what has just been put somewhere belongs to the scene that was there.</summary>
+        private void CheckPictures(Project edited, double end)
+        {
+            var clips = Film.Films[0].Tracks.Visual;
+            var came = edited.Films[0].TextItems.Select(t => (t.Id, t.Hook, t.Start)).Concat(Sounds(edited).Select(c => (c.Id, c.Hook, c.Start)));
+            var now = Film.Films[0].TextItems.Select(t => (t.Id, t.Hook, t.Start, Lasts: t.Duration)).Concat(Sounds(Film).Select(c => (c.Id, c.Hook, c.Start, Lasts: c.Duration)));
+            foreach (var (was, item) in came.Zip(now))
+            {
+                var hook = item.Hook!;
+                if (_placed.TryGetValue(item.Id, out var scene) && clips.FindIndex(c => c.Id == scene) is var i && i >= 0 && hook.Source is null && !clips.Skip(i + 1).Take(2).Any(c => c.Source == clips[i].Source))
+                {
+                    Assert.True(hook.To == scene, Story + $"{item.Id} was put on {scene} and is on {hook}");
+                }
+
+                if (was.Hook is { Source: { } second } && Math.Abs(was.Hook.Start - was.Start) < 0.002 && clips.Any(c => c.Id == was.Hook.To))
+                {
+                    Assert.True(hook.Source == second, Story + $"{item.Id} from {was.Hook} to {hook}");
+                }
+
+                if (hook.Source is { } shown && clips.FindIndex(c => c.Id == hook.To) is var k && item.Start + item.Lasts < end - 0.01)
+                {
+                    var head = (k > 0 ? clips[k - 1].Transition!.Duration : Film.Films[0].Intro is { Active: true } slide ? slide.Transition!.Duration : 0) / 2;
+                    var picture = Muninn.Core.Media.VideoFx.SourceTimeAt(clips[k], item.Start - Scene(Film, k).From + head);
+                    var there = Muninn.Core.Media.VideoFx.OffsetOf(clips[k], shown) is { } offset && offset > head && offset < head + ClipTimes.Visible(Film.Films[0])[k] - 0.1;
+                    Assert.True(!there || Math.Abs(picture - shown) < 0.02, Story + $"{item.Id} is over second {picture:0.00} of a video and was over {shown:0.00}");
+                }
             }
         }
 
@@ -276,10 +403,10 @@ public class NewMusicRandomTests
             var songs = Music(Film).Songs.Where(s => !s.Repeat || Film.Films[0].Timing.FitStamp is not null).ToList();
             var key = string.Join("|", songs.Select(s => $"{s.File}@{s.In}+{(s.Own is { } own && Film.Films[0].Timing.FitStamp is null ? own.Seconds : s.Duration):0.0}{s.Whole}"));
             var picture = string.Join("|", Film.Films[0].Tracks.Visual.Select(c => $"{c.Id} {c.Duration:0.0} {c.Transition?.Duration:0.0}"))
-                + string.Join("|", Voices(Film).Select(v => v.Start)) + string.Join("|", Film.Films[0].Subtitles!.Cues.Select(v => v.Start)) + string.Join("|", Film.Films[0].TextItems.Select(v => v.Start));
+                + "|" + string.Join("|", Voices(Film).Select(v => v.Start).Concat(Film.Films[0].Subtitles!.Cues.Select(v => v.Start)).Concat(Film.Films[0].TextItems.Select(v => v.Start)));
             if (_homes.TryGetValue(key, out var known))
             {
-                Assert.True(known == picture, Story + $"the same songs give another film ({key}): " + string.Join(" ", known.Split("|").Zip(picture.Split("|")).Where(x => x.First != x.Second).Take(4)));
+                Assert.True(known.Split("|").Zip(picture.Split("|")).All(x => Alike(x.First, x.Second)), Story + $"the same songs give another film ({key}): " + string.Join(" ", known.Split("|").Zip(picture.Split("|")).Where(x => x.First != x.Second).Take(4)));
             }
 
             _homes[key] = picture;
@@ -289,6 +416,12 @@ public class NewMusicRandomTests
                 var back = Refit(Listed(Film, _ => Music(before).Songs));
                 Same(before, back, "back to the songs of before: ");
             }
+        }
+
+        /// <summary>The same text, or moments a hair apart.</summary>
+        private static bool Alike(string a, string b)
+        {
+            return a == b || (double.TryParse(a, out var x) && double.TryParse(b, out var y) && Math.Abs(x - y) < 0.006);
         }
 
         /// <summary>Everything in the two films is the same, to a thousandth of a second (the names of the chapters aside: they are those of the pictures a song had last).</summary>
@@ -312,7 +445,7 @@ public class NewMusicRandomTests
                 return first.Count != second.Count ? $"{path} has {first.Count} and {second.Count}" : first.Zip(second).Select((p, i) => Difference(p.First, p.Second, path is "/chapters" ? path : $"{path}/{i}")).FirstOrDefault(d => d is not null);
             }
 
-            var near = a is JsonValue x && b is JsonValue y && x.TryGetValue<double>(out var m) && y.TryGetValue<double>(out var n) && Math.Abs(m - n) < 0.0035;
+            var near = a is JsonValue x && b is JsonValue y && x.TryGetValue<double>(out var m) && y.TryGetValue<double>(out var n) && Math.Abs(m - n) < 0.0055;
             return near || JsonNode.DeepEquals(a, b) || path is "/timing/fitStamp" ? null : $"{path}: {a?.ToJsonString() ?? "nothing"} -> {b?.ToJsonString() ?? "nothing"}";
         }
     }

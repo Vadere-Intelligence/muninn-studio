@@ -37,6 +37,8 @@ export interface SceneHook {
   at: number;
   of: number;
   start: number;
+  /** Over a video: the second of its file that was on screen. */
+  source?: number | null;
 }
 
 export interface Rect {
@@ -259,6 +261,8 @@ export interface Clip {
 export interface VolumePoint {
   time: number;
   gain: number;
+  /** On the line of a whole track: the clip the point goes with (written by the engine). */
+  hook?: SceneHook | null;
 }
 
 export interface LoopRange {
@@ -452,7 +456,12 @@ export interface Film {
   chapters: { title: string; time: number }[];
   timing: Timing;
   /** Written by the engine: the songs the film was last put together on, so it sees when they are other ones. The app only carries it. */
-  timedTo?: { songs: { file: string; in: number; duration: number }[]; arranged?: boolean } | null;
+  timedTo?: {
+    songs: { file: string; in: number; duration: number }[];
+    arranged?: boolean;
+    /** The scenes as the engine left them, once `arranged`: what is put on the film since belongs to the scene that was there. */
+    scenes?: { id: string; start: number; seconds: number; first?: number | null; last?: number | null }[] | null;
+  } | null;
   intro?: Intro | null;
   look?: Look | null;
   excluded: ExcludedMedia[];

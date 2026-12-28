@@ -104,7 +104,9 @@ public static class ProjectSanitizer
             Highlights = SanitizeHighlights(film.Highlights),
             MotionPhotos = film.MotionPhotos is { } film1 && !MotionModes.IsValid(film1) ? null : film.MotionPhotos,
             Intro = film.Intro is { } intro ? intro with { Duration = Range(intro.Duration, 0, 60, 4.5), Own = Sane(intro.Own) } : null,
-            TimedTo = film.TimedTo is { Songs: { } timed } && timed.All(t => t is { File: not null }) ? film.TimedTo : null,
+            TimedTo = film.TimedTo is { Songs: { } timed } && timed.All(t => t is { File: not null })
+                ? film.TimedTo with { Scenes = film.TimedTo.Scenes is { Count: > 0 } scenes && scenes.All(s => s is { Id: not null, Seconds: > 0 } && double.IsFinite(s.Start + s.Seconds)) ? scenes : null }
+                : null,
             Subtitles = film.Subtitles is { Cues: { } cues } subtitles ? subtitles with { Cues = Items(cues).Select(c => c with { Hook = Sane(c.Hook) }).ToList() } : film.Subtitles,
             Tracks = tracks with
             {
@@ -117,7 +119,7 @@ public static class ProjectSanitizer
     /// <summary>What the engine remembers of a length or a place; one that cannot be right is dropped, and the thing is where it is and lasts what it lasts.</summary>
     private static OwnLength? Sane(OwnLength? own) => own is { Seconds: > 0 and <= MaxVideoSeconds } && double.IsFinite(own.Now) ? own : null;
 
-    private static SceneHook? Sane(SceneHook? hook) => hook is { To: not null, Of: >= 0 and <= MaxVideoSeconds } && Math.Abs(hook.At) <= MaxVideoSeconds && double.IsFinite(hook.Start) ? hook : null;
+    private static SceneHook? Sane(SceneHook? hook) => hook is { To: not null, Of: >= 0 and <= MaxVideoSeconds } && Math.Abs(hook.At) <= MaxVideoSeconds && double.IsFinite(hook.Start) && double.IsFinite(hook.Source ?? 0) ? hook : null;
 
     private static HighlightSettings SanitizeHighlights(HighlightSettings? settings)
     {
@@ -212,7 +214,7 @@ public static class ProjectSanitizer
             Volume = Range(track.Volume, 0, 8, 1),
             Crossfade = Range(track.Crossfade, 0, 60, 0),
             OwnCrossfade = Sane(track.OwnCrossfade),
-            Envelope = Items(track.Envelope),
+            Envelope = Items(track.Envelope).Select(p => p.Hook is null ? p : p with { Hook = Sane(p.Hook) }).ToList(),
             Songs = Items(track.Songs).Select(s => s with
             {
                 In = Range(s.In, 0, MaxSourceOffset, 0),

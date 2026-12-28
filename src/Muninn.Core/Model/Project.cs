@@ -140,7 +140,11 @@ public enum AudioOrigin
 }
 
 /// <summary>A volume keyframe: <see cref="Gain"/> (a multiplier, 1 = unchanged) at <see cref="Time"/> seconds. Straight lines join the points.</summary>
-public sealed record VolumePoint(double Time, double Gain);
+public sealed record VolumePoint(double Time, double Gain)
+{
+    /// <summary>On the line of a whole voice or sound track: the clip it goes with, in a film whose songs were changed.</summary>
+    public SceneHook? Hook { get; init; }
+}
 
 /// <summary>A peaking band of the free equaliser: centre frequency in Hz, gain in dB and Q.</summary>
 public sealed record EqBand(double Freq, double Gain, double Q = 1);
@@ -828,7 +832,19 @@ public sealed record OwnLength(double Seconds, double Now)
 /// <param name="At">Seconds after the start of that.</param>
 /// <param name="Of">Seconds the scene lasted then: in a shorter one the moment comes sooner, in proportion. 0 = the moment never moves.</param>
 /// <param name="Start">Where the last re-fit left it.</param>
-public sealed record SceneHook(string To, double At, double Of, double Start);
+public sealed record SceneHook(string To, double At, double Of, double Start)
+{
+    /// <summary>Over a video that plays: the second of its file that was on screen. It is what counts there, so a trim, another speed or playing backwards leave the thing on its picture.</summary>
+    public double? Source { get; init; }
+}
+
+/// <summary>Where the last re-fit left a scene.</summary>
+/// <param name="Id">Id of the scene.</param>
+/// <param name="Start">The moment of the film it starts at.</param>
+/// <param name="Seconds">How long it is on screen.</param>
+/// <param name="First">A video that plays: the second of its file it starts with.</param>
+/// <param name="Last">The one it ends with (before <paramref name="First"/> when it plays backwards).</param>
+public sealed record TimedScene(string Id, double Start, double Seconds, double? First = null, double? Last = null);
 
 /// <summary>A song as a film was timed to it: the file, its start point and how long it plays.</summary>
 public sealed record TimedSong(string File, double In, double Duration)
@@ -843,6 +859,12 @@ public sealed record TimedSong(string File, double In, double Duration)
 public sealed record TimedTo
 {
     public List<TimedSong> Songs { get; init; } = new();
+
+    /// <summary>
+    /// The film the person saw while they put things on it, once <see cref="Arranged"/>: something placed since belongs to the scene that was there, also when the scenes are
+    /// other ones by the time the engine hears of it. Read only for that, and written anew with every re-fit.
+    /// </summary>
+    public List<TimedScene>? Scenes { get; init; }
 
     /// <summary>
     /// The person has changed the songs of the finished film (order, one more, one less, a length). From then on none of them is left out at the automatic pace, and
