@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { updateSong } from '../src/lib/audio';
 import { musicSongs } from '../src/lib/edit';
 import { arrangeSongs, changeMusic, followSong, leftOut, NEW_MUSIC, NEW_MUSIC_FITTED, notPlayed, withAdded, withNotPlayed } from '../src/lib/musicEdit';
 import { mergeSteps, type ServerStep } from '../src/lib/session';
@@ -101,5 +102,33 @@ describe('changing the songs of a finished film', () => {
 
   it('knows the songs that did not fit', () => {
     expect(leftOut([A, B, B, C], film([A]).films[0]!).map((s) => s.file)).toEqual(['/b.mp3', '/c.mp3']);
+  });
+});
+
+describe('the repeats that fill a fixed photo time', () => {
+  const again: Song = { ...A, duration: 7, repeat: true };
+
+  it('are not songs of the list: a change leaves them out, wherever the new song goes', () => {
+    const p = film([A, B, again], { photoSeconds: 3 });
+    expect(songsOf(arrangeSongs(p, (now) => withAdded(now, [C])))).toEqual([['/a.mp3', 180], ['/b.mp3', 200], ['/c.mp3', 67]]);
+    expect(songsOf(arrangeSongs(p, (now) => now.filter((_, i) => i !== 0)))).toEqual([['/b.mp3', 200]]);
+    expect(arrangeSongs(p, (now) => moveSong(now, 1, 2)), 'past a repeat is where it was').toBe(p);
+  });
+
+  it('«Alargar la película» does not turn them into songs', () => {
+    const left = notPlayed([A, B, C], film([A, B, again]).films[0]!);
+    expect(left).toEqual({ missing: [C], cut: null });
+    expect(withNotPlayed([A, B, again], left)).toEqual([A, B, C]);
+  });
+
+  it('the selection of a song never ends on one', () => {
+    expect(followSong([B, A], [{ ...B }, { ...again }, { ...A }], 1)).toBe(2);
+    expect(followSong([A, B], [{ ...B }, { ...B, duration: 7, repeat: true }], 0)).toBeNull();
+  });
+
+  it('sound as their song: its volume and fades are theirs, its start and length are not', () => {
+    const volumes = (p: Project): unknown[] => musicSongs(p.films[0]!).map((s) => [s.volume, s.duration]);
+    expect(volumes(updateSong(film([A, B, again]), 0, { volume: 0.5 }))).toEqual([[0.5, 180], [undefined, 200], [0.5, 7]]);
+    expect(volumes(updateSong(film([A, B, again]), 0, { duration: 90, whole: true }))).toEqual([[undefined, 90], [undefined, 200], [undefined, 7]]);
   });
 });

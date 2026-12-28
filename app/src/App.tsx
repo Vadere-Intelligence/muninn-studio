@@ -218,7 +218,14 @@ export function App(): React.JSX.Element {
 
   /** Leaves the editor (if it is open) only once its last edits are on disk; when they cannot be saved, asks first. Asked again meanwhile, only the last one goes on. */
   const [leaveEditor] = useState(() => lastWins(async (): Promise<boolean> => {
-    if (await runWorking({ title: t('misc.app.savingFilm') }, flushEditor)) {
+    // a film being put together on new songs can take long: the way out is to stay, and the save goes on (as when closing the window)
+    let stay = (): void => undefined;
+    const stayed = new Promise<'stay'>((resolve) => (stay = () => resolve('stay')));
+    const saved = await runWorking({ title: t('misc.app.savingFilm'), onCancel: () => stay() }, () => Promise.race([flushEditor(), stayed]));
+    if (saved === 'stay') {
+      return false;
+    }
+    if (saved) {
       return true;
     }
     return new Promise<boolean>((resolve) => {

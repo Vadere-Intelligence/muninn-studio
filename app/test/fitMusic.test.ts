@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearFit, fadeMusicEnd, fitReport, neededSeconds, photosToLeaveOut, repeatMusic, runsPastMusic, trimMusicTo, withFit } from '../src/lib/fitMusic';
+import { clearFit, fadeMusicEnd, fitReport, neededSeconds, photosToLeaveOut, repeatMusic, runsPastMusic, trimMusicTo, wholeSongs, withFit } from '../src/lib/fitMusic';
 import { mergeSteps } from '../src/lib/session';
 import type { Clip, Film, Project, Song, Timing } from '../src/lib/types';
 
@@ -130,6 +130,15 @@ describe('ways out', () => {
 
   it('does not repeat music that already reaches', () => {
     expect(repeatMusic(film(photos(10), [song('a', 100)]))).toBeNull();
+  });
+
+  it('takes the repeats that fill a fixed photo time for what they are, not for songs', () => {
+    const again = { ...song('a', 7), repeat: true };
+    const whole = wholeSongs(film(photos(10), [song('a', 20), song('b', 20), again]), new Map([['a', 60], ['b', 20]]))!;
+    expect(whole.map((s) => [s.file, s.duration])).toEqual([['a', 60], ['b', 20]]);
+    expect(wholeSongs(film(photos(10), [song('a', 60), again]), new Map([['a', 60]])), 'the repeat is short, the song is not').toBeNull();
+    const repeated = repeatMusic(film(photos(20), [song('a', 10), song('b', 5), { ...song('a', 3), repeat: true }], {}, 0))!;
+    expect(repeated.slice(0, 4).map((s) => [s.file, s.duration, s.repeat])).toEqual([['a', 10, undefined], ['b', 5, undefined], ['a', 10, undefined], ['b', 5, undefined]]);
   });
 
   it('trims the music to the longest film with a fade-out and drops whole songs after it', () => {

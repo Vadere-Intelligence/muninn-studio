@@ -56,6 +56,25 @@ describe('«La música de tu película»', () => {
     expect(onAdd).toHaveBeenCalledOnce();
   });
 
+  it('a repeat that fills the film is shown as one: heard, but not counted, moved or taken out', async () => {
+    const [a, b] = [song('a', 100), song('b', 80)];
+    await show(songsList(film([90, 90], [a, b, { ...song('a', 7), repeat: true, artist: 'Someone' }])));
+    expect(host.textContent).toContain('2 canciones · 3:07');
+    const last = host.querySelector<HTMLElement>('li:nth-child(3)')!;
+    expect(last.textContent).toContain('Se repite · 0:07');
+    expect(last.textContent).not.toContain('Someone');
+    expect([...last.querySelectorAll('button')].map((x) => x.getAttribute('aria-label'))).toEqual(['Escuchar a']);
+    expect(last.getAttribute('draggable')).toBe('false');
+    // the last song has nowhere to go down, and one dropped on a repeat lands after the last song
+    await act(async () => host.querySelector<HTMLElement>('li:nth-child(2) [data-handle]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+    expect(onSongs).not.toHaveBeenCalled();
+    const drag = (target: Element, type: string): Promise<void> => act(async () => void target.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer: { setData: () => undefined, effectAllowed: '' } })));
+    await drag(host.querySelector('li')!, 'dragstart');
+    await drag(last, 'dragover');
+    await drag(last, 'drop');
+    expect(onSongs.mock.calls[0]![0]([a, b])).toEqual([b, a]);
+  });
+
   it('says so when the film ends before its music', async () => {
     await show(songsList(film([60, 60], [song('a', 100), song('b', 100)])));
     expect(host.textContent).toContain('La película acaba antes que la música: los últimos 1:20 no se oyen.');
@@ -97,7 +116,24 @@ describe('the strip of songs under the preview', () => {
   });
 });
 
+describe('the strip with a repeat that fills the film', () => {
+  it('says what it is and has no ✕; nor has the only song', async () => {
+    const clock = { get: () => 0, subscribe: () => () => undefined, set: () => undefined } as never;
+    await show(<MusicLane compact film={film([107], [song('a', 100), { ...song('a', 7), repeat: true }])} duration={107} clock={clock} onChange={onSongs} onRemove={onRemove} onAdd={onAdd} />);
+    expect(host.textContent).toContain('Se repite: a');
+    expect(host.querySelectorAll('button')).toHaveLength(0);
+  });
+});
+
 describe('«Ajustar a la música» with songs that change', () => {
+  it('the mode fits the film to its songs, not to the repeats that filled it', async () => {
+    await show(<FitToMusic session={session(film([50, 57], [song('a', 60), song('b', 40), { ...song('a', 7), repeat: true }]))} onAddSongs={() => undefined} />);
+    await press('Ajustar a la música');
+    await act(async () => document.querySelector<HTMLElement>('[data-testid="fit-music-keep"]')!.click());
+    expect(steps.at(-1)!.step).toMatchObject({ kind: 'retime', fitNow: true });
+    expect(steps.at(-1)!.project.films[0]!.tracks.audio[0]!.songs.map((s) => s.title)).toEqual(['a', 'b']);
+  });
+
   it('puts the film together on them, as any other change of songs', async () => {
     await show(<FitToMusic session={session(film([50, 50], [song('a', 60), song('b', 40)]))} onAddSongs={() => undefined} />);
     await press('Ajustar a la música');

@@ -2,7 +2,7 @@ import { Plus } from 'lucide-react';
 import * as React from 'react';
 import { SongRows, type SongRow } from '@/components/SongRows';
 import { Button } from '@/components/ui/button';
-import { musicLength, musicSongs } from '@/lib/edit';
+import { musicLength, musicSongs, withoutRepeats } from '@/lib/edit';
 import { fitReport } from '@/lib/fitMusic';
 import { clock, songTitle } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -23,9 +23,10 @@ export function FilmSongs({ session, onSongs, onAdd, onRemove, onBeforePlay }: {
     // the same song can be twice in a film
     const nth = (seen.get(s.file) ?? 0) + 1;
     seen.set(s.file, nth);
-    return { key: `${nth}|${s.file}`, file: s.file, title: shownTitle(titles, s.libraryId, s.title?.trim() || songTitle(s.file)), subtitle: s.artist ?? undefined, seconds: s.duration };
+    return { key: `${nth}|${s.file}`, file: s.file, title: shownTitle(titles, s.libraryId, s.title?.trim() || songTitle(s.file)), subtitle: s.repeat ? t('music.panel.repeat') : (s.artist ?? undefined), seconds: s.duration, repeat: s.repeat };
   });
-  const count = t('common.songs', { count: songs.length });
+  const listed = withoutRepeats(songs).length;
+  const count = t('common.songs', { count: listed });
   // the film ends before its music: what is left over is not heard
   const over = film.tracks.visual.length > 0 && session.saveState !== 'working' ? -fitReport(film).miss : 0;
   return (
@@ -52,7 +53,7 @@ export function FilmSongs({ session, onSongs, onAdd, onRemove, onBeforePlay }: {
             onBeforePlay={onBeforePlay}
             className="-mr-2 max-h-[324px] pr-2 pt-0.5"
           />
-          {songs.length > 1 ? <p className="text-xs text-muted-foreground">{t('music.panel.reorderHint')}</p> : null}
+          {listed > 1 ? <p className="text-xs text-muted-foreground">{t('music.panel.reorderHint')}</p> : null}
         </>
       )}
     </section>

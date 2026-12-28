@@ -38,6 +38,8 @@
   "music.panel.reorderHint": "Arrastra para cambiar el orden.",
   "music.panel.moveTitle": "Mover {title}",
   "music.panel.moveHint": "Arrastra o usa las flechas arriba y abajo",
+  "music.panel.repeat": "Se repite",
+  "music.panel.repeatHint": "Muninn la repite para llenar la película",
   "music.panel.movedTo": "{title}: {place} de {count}",
   "music.panel.addMore": "Añadir más",
   "music.mood.chip.music-happy": "Alegre",

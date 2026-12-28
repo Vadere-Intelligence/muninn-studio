@@ -270,4 +270,53 @@ test.describe('music lane of the timeline', () => {
     await m.settle();
     expect(music(m).files).toEqual([...m.media.songs]);
   });
+
+  test('with a fixed time for the photos, a song that repeats to fill the film is said to, and is never taken for one of the songs', async ({}, info) => {
+    const m = j.m();
+    const page = m.page;
+    const { file, songs } = writeLongFilm(m, 'se-repite');
+    const project = JSON.parse(readFileSync(file, 'utf8'));
+    const film = project.films[0];
+    film.timing = { photoSeconds: 3, snapToBeat: true, transitionSeconds: 'auto' };
+    film.tracks.visual = film.tracks.visual.slice(0, 14).map((c: any) => ({ ...c, duration: 4 }));
+    film.tracks.audio[0].songs = songs.slice(0, 2).map((f) => ({ file: f, duration: 20 }));
+    writeFileSync(file, JSON.stringify(project, null, 2));
+    await m.openProject(file);
+    await m.settle();
+    await page.getByRole('button', { name: /^\d+ canci/ }).click();
+    const box = page.getByTestId('film-songs');
+    const rows = box.getByRole('listitem');
+    const notice = page.getByTestId('songs-left-out');
+    const add = async (more: string[]): Promise<void> => {
+      await m.setDialogs({ songs: more });
+      await box.getByRole('button', { name: 'Añadir las mías' }).click();
+      await expect(notice).toBeVisible({ timeout: 60000 });
+      await m.settle();
+    };
+    await add(songs.slice(2, 6));
+    await rows.first().getByRole('button', { name: /^Quitar/ }).click();
+    await m.settle();
+    await expect(notice, 'the notice speaks of the list of before').toHaveCount(0);
+    const saved = (): any[] => m.project().films[0].tracks.audio[0].songs;
+    const own = saved().filter((s) => !s.repeat).length;
+    expect(saved().length, 'the engine fills the film').toBeGreaterThan(own);
+    await expect(box).toContainText(`${own} canci`);
+    await expect(rows.last()).toContainText('Se repite');
+    await expect(rows.last().getByRole('button')).toHaveCount(1);
+    await m.shot('repeat', info);
+
+    // an undo of a song that did not fit takes its notice away too
+    await add(songs.slice(6, 8));
+    await page.keyboard.press('Control+z');
+    await expect(notice).toHaveCount(0);
+    await m.settle();
+
+    await add(songs.slice(3, 6));
+    const before = saved().filter((s) => !s.repeat).map((s) => s.file);
+    await notice.getByRole('button', { name: 'Alargar la película' }).click();
+    await expect(rows.last()).not.toContainText('Se repite');
+    await m.settle();
+    expect(music(m).files).toEqual([...before, ...songs.slice(3, 6).filter((f) => !before.includes(f))]);
+    expect(saved().some((s) => s.repeat)).toBe(false);
+  });
 });

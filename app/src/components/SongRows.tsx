@@ -1,4 +1,4 @@
-import { GripVertical, Pause, Play, TriangleAlert, X } from 'lucide-react';
+import { GripVertical, Pause, Play, Repeat, TriangleAlert, X } from 'lucide-react';
 import * as React from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,8 @@ export interface SongRow {
   seconds?: number | null;
   /** Why the song cannot be used. */
   problem?: string | null;
+  /** Muninn plays it again to fill the film: it can be heard, but it is not one of the songs, so it is not moved or taken out. They come after the songs. */
+  repeat?: boolean;
 }
 
 interface Props {
@@ -49,6 +51,9 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
   /** Where a song has gone with the keys, for who cannot see it. */
   const [place, setPlace] = useState('');
 
+  const count = rows.filter((r) => !r.repeat).length;
+  const lastSong = rows.findLastIndex((r) => !r.repeat);
+
   // A song that is taken out stops being heard.
   const heard = preview.playing ?? preview.starting;
   const gone = heard !== null && !rows.some((r) => r.key === heard);
@@ -68,9 +73,9 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
     moved.current = null;
     list.current?.children[at]?.querySelector<HTMLElement>('[data-handle]')?.focus();
     if (at >= 0) {
-      setPlace(t('music.panel.movedTo', { title: rows[at]!.title, place: at + 1, count: rows.length }));
+      setPlace(t('music.panel.movedTo', { title: rows[at]!.title, place: at + 1, count }));
     }
-  }, [rows, t]);
+  }, [rows, count, t]);
 
   useEffect(() => {
     if (problem) {
@@ -111,7 +116,7 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
           return (
             <li
               key={row.key}
-              draggable
+              draggable={!row.repeat}
               onDragStart={(e) => {
                 e.dataTransfer.setData('application/x-muninn-song', String(i));
                 e.dataTransfer.effectAllowed = 'move';
@@ -119,7 +124,7 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
               }}
               onDragOver={() => {
                 if (dragFrom !== null) {
-                  setDragOver(i);
+                  setDragOver(row.repeat ? lastSong : i);
                 }
               }}
               onDragEnd={endDrag}
@@ -130,26 +135,32 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
                 dragFrom === i && 'opacity-40',
               )}
             >
-              <button
-                type="button"
-                data-handle
-                aria-label={t('music.panel.moveTitle', { title: row.title })}
-                title={t('music.panel.moveHint')}
-                onKeyDown={(e) => {
-                  const to = e.key === 'ArrowUp' ? i - 1 : e.key === 'ArrowDown' ? i + 1 : null;
-                  if (to === null) {
-                    return;
-                  }
-                  e.preventDefault();
-                  if (to >= 0 && to < rows.length) {
-                    moved.current = row.key;
-                    onMove(i, to);
-                  }
-                }}
-                className="grid h-8 w-5 shrink-0 cursor-grab place-items-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
-              >
-                <GripVertical className="size-4" aria-hidden="true" />
-              </button>
+              {row.repeat ? (
+                <span className="grid h-8 w-5 shrink-0 place-items-center text-muted-foreground">
+                  <Repeat className="size-3.5" aria-hidden="true" />
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  data-handle
+                  aria-label={t('music.panel.moveTitle', { title: row.title })}
+                  title={t('music.panel.moveHint')}
+                  onKeyDown={(e) => {
+                    const to = e.key === 'ArrowUp' ? i - 1 : e.key === 'ArrowDown' ? i + 1 : null;
+                    if (to === null) {
+                      return;
+                    }
+                    e.preventDefault();
+                    if (rows[to] && !rows[to].repeat) {
+                      moved.current = row.key;
+                      onMove(i, to);
+                    }
+                  }}
+                  className="grid h-8 w-5 shrink-0 cursor-grab place-items-center rounded text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  <GripVertical className="size-4" aria-hidden="true" />
+                </button>
+              )}
               <Tip label={t(on ? 'music.panel.stop' : 'music.panel.listen')}>
                 <Button
                   variant="ghost"
@@ -166,7 +177,7 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
                   {preview.starting === row.key && slow ? <Spinner /> : on ? <Pause /> : <Play />}
                 </Button>
               </Tip>
-              <span className={cn('min-w-0 flex-1', problem?.key === row.key && 'py-1.5')} title={baseName(row.file)}>
+              <span className={cn('min-w-0 flex-1', problem?.key === row.key && 'py-1.5')} title={row.repeat ? t('music.panel.repeatHint') : baseName(row.file)}>
                 <span className="block truncate text-sm font-medium">{row.title}</span>
                 {row.problem ? (
                   <span className="flex items-center gap-1 truncate text-xs text-destructive" title={row.problem}>
@@ -183,11 +194,13 @@ export function SongRows({ rows, label, onMove, onRemove, onBeforePlay, classNam
                   </span>
                 ) : null}
               </span>
-              <Tip label={t('music.panel.remove')}>
-                <Button variant="ghost" size="icon" className="size-8 shrink-0" onClick={() => onRemove(i)} aria-label={t('music.panel.removeTitle', { title: row.title })}>
-                  <X />
-                </Button>
-              </Tip>
+              {row.repeat ? null : (
+                <Tip label={t('music.panel.remove')}>
+                  <Button variant="ghost" size="icon" className="size-8 shrink-0" onClick={() => onRemove(i)} aria-label={t('music.panel.removeTitle', { title: row.title })}>
+                    <X />
+                  </Button>
+                </Tip>
+              )}
             </li>
           );
         })}
