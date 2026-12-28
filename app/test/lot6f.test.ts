@@ -81,14 +81,27 @@ describe('paste settings on many scenes', () => {
   });
 
   it('does not push a photo look on a video and keeps the kinds apart', () => {
-    const v = video('v', { kenBurns: kb, stabilize: true });
+    const v = video('v', { kenBurns: kb, video: { stabilize: 'strong', speed: 2 } });
     const snapV = copySettings(v);
     expect(availableParts(snapV)).toEqual(['frame', 'effects', 'transition']);
     const r = pasteSettings(project([v, photo('a'), video('w')]), ['a', 'w'], snapV, ['look', 'frame', 'effects']);
     // a photo gets no framing from a video; the other video gets the move and the steadying
     expect(clipOf(r.project, 'a').kenBurns ?? null).toBeNull();
     expect(clipOf(r.project, 'w').kenBurns).toEqual(kb);
-    expect(clipOf(r.project, 'w').stabilize).toBe(true);
+    expect(clipOf(r.project, 'w').video).toEqual({ stabilize: 'strong' });
+  });
+
+  it('carries the stabilising where the panel of the video writes it, and only that', () => {
+    const p = project([video('a', { video: { stabilize: 'soft' } }), video('b', { video: { speed: 2, stabilize: 'strong' } }), video('c'), video('old', { stabilize: true })]);
+    const paste = (from: string, to: string): Clip => clipOf(pasteSettings(p, [to], copySettings(clipOf(p, from)), ['effects']).project, to);
+    expect(paste('a', 'b').video).toEqual({ speed: 2, stabilize: 'soft' });
+    // one without it takes it away, as before
+    expect(paste('c', 'b').video).toEqual({ speed: 2, stabilize: 'off' });
+    expect(paste('c', 'old').stabilize).toBeUndefined();
+    // a film of an older version has it in a field of its own
+    expect(paste('old', 'c').video).toEqual({ stabilize: 'normal' });
+    expect(pasteSettings(p, ['c'], copySettings(clipOf(p, 'c')), ['effects']).changed).toBe(0);
+    expect(pasteSettings(project([video('a'), video('c')]), ['c'], copySettings(video('a')), ['effects']).changed).toBe(0);
   });
 
   it('offers only what the scene has', () => {
