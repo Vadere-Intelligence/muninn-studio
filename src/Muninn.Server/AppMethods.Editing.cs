@@ -383,6 +383,21 @@ public sealed partial class AppMethods
         return project with { Films = films };
     }
 
+    /// <summary>A film as it goes in or out of the editor: one left halfway through an edit is put together first (<see cref="AutoMontage.PutRightAsync"/>).</summary>
+    private async Task<Project> PutRight(Project project, CancellationToken ct)
+    {
+        try
+        {
+            project = await FillSongLengths(project, ct, skipMissing: true).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ServerLog.Write("a song could not be read", ex.Message);
+        }
+
+        return await AutoMontage.PutRightAsync(project, true, _aiCache, line => ServerLog.Write(line), ct).ConfigureAwait(false);
+    }
+
     private async Task<Project> NormalizeAndRetime(Project project, Dictionary<string, double?>? durations, long? shuffle, string? style, bool useAi, CancellationToken ct, bool fitNow = false, bool newMusic = false)
     {
         try

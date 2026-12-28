@@ -224,6 +224,7 @@ public sealed partial class AppMethods
     private async Task<object?> AudioExportStart(RpcContext ctx)
     {
         var p = ctx.Get<AudioExportParams>();
+        p = p with { Project = await PutRight(p.Project, ctx.Cancellation).ConfigureAwait(false) };
         var film = FirstFilm(p.Project);
         var target = p.Loudness.ToLowerInvariant() switch
         {

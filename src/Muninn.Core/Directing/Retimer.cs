@@ -39,6 +39,25 @@ public static class Retimer
         return project.Films.All(f => f.TimedTo is not null) ? project : project with { Films = project.Films.Select(NewMusic.Adopt).ToList() };
     }
 
+    /// <summary>
+    /// Whether a film is as its last re-fit left it. False = it was written halfway through an edit (its scenes or songs are other ones by now): in a film on new songs what
+    /// is placed on film time is then still where the scenes of before had it.
+    /// </summary>
+    public static bool Settled(Film film)
+    {
+        return film.TimedTo is not { } timed || film.Tracks.Visual.Count == 0 || (!NewMusic.Changed(film) && (!timed.Arranged || SceneHooks.Match(film)));
+    }
+
+    /// <summary>
+    /// The project with what is placed on the time of a film left halfway put where its scenes are now. The scenes last what they last: this needs no songs, and is for
+    /// whoever draws a film as it is written. The next re-fit gives the same as without it.
+    /// </summary>
+    public static Project Settle(Project project)
+    {
+        static bool Astray(Film film) => film.TimedTo is { Arranged: true } && film.Tracks.Visual.Count > 0 && !SceneHooks.Match(film);
+        return project.Films.Any(Astray) ? project with { Films = project.Films.Select(f => Astray(f) ? SceneHooks.Follow(f, f, false) : f).ToList() } : project;
+    }
+
     /// <summary>The beat grid of a song that starts <paramref name="start"/> seconds into its file (a trimmed start): beat times count from where the song is heard.</summary>
     internal static BeatAnalysis ShiftBeats(BeatAnalysis analysis, double start)
     {

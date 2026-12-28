@@ -88,6 +88,26 @@ public class NewMusicPlacesTests
         Assert.All(fitted.Films[0].Tracks.Visual.Where(c => c.Id != id), c => Assert.True(Seconds(fitted, c.Id) < Seconds(fitted, id)));
     }
 
+    [Theory]
+    [InlineData(5, true)]
+    [InlineData(5, false)]
+    [InlineData(8, true)]
+    [InlineData(40, true)]
+    public void ALengthSetByHandInAFittedFilmIsTheOneTypedAlsoWithFewPhotos(int photos, bool fixedTime)
+    {
+        var made = Refit(WithTiming(Made(photos, DirectorEdgeCaseTests.Song(60, 100, "a")), t => t with { PhotoSeconds = fixedTime ? TimeSetting.Fixed(4) : TimeSetting.Auto }));
+        var film = Refit(Listed(made, l => l.Select(s => s with { Duration = photos * 7 })), true, fitNow: true);
+        var id = film.Films[0].Tracks.Visual[2].Id;
+        foreach (var wanted in new[] { 5.0, 12, 3 })
+        {
+            film = Typed(film, id, wanted);
+
+            Assert.InRange(Seconds(film, id), wanted - 0.1, wanted + 0.1);
+            Assert.Equal(MusicLength(film), Length(film), 1);
+            Assert.Equal(Cuts(film), Cuts(Refit(Refit(film))), (a, b) => Math.Abs(a - b) < 0.01);
+        }
+    }
+
     [Fact]
     public void ASongThatStartsLaterEndsWithItsFile()
     {
@@ -374,5 +394,136 @@ public class NewMusicPlacesTests
         Assert.DoesNotContain(Music(once).Songs, s => s.File == shorty.File);
         Assert.Equal(Music(once).Crossfade, Music(twice).Crossfade, 2);
         Assert.Equal(Cuts(once), Cuts(twice), (a, b) => Math.Abs(a - b) < 0.02);
+    }
+
+    /// <summary>A film on new songs with a voice, a sound, a text and a sticker over scene <see cref="At"/>, and a voice over every scene of a stretch.</summary>
+    private static Project Dressed()
+    {
+        var film = Change(Made(30, A), l => l.Prepend(Added(B)));
+        double On(int scene) => Math.Round(Scene(film, scene).From + 1, 3);
+        film = WithVoices(film, Enumerable.Range(6, 9).Select(i => Voice(i, On(i), 1)));
+        return Refit(WithFilm(film, f => f with
+        {
+            Tracks = f.Tracks with { Audio = f.Tracks.Audio.Append(new AudioTrack { Id = "fx", Kind = AudioTrackKind.Effects, Clips = new List<AudioClip> { Voice(At, On(At), 1) with { Id = "fx" } } }).ToList() },
+            TextItems = new List<TextItem> { new() { Id = "t", Text = "x", Anchor = TextAnchor.Time, Start = On(At), Duration = 1 } },
+            Overlays = new List<OverlayItem> { new() { Id = "o", Anchor = TextAnchor.Time, Start = On(At), Duration = 1 } },
+            Subtitles = new SubtitleTrack { Cues = new List<SubtitleCue> { new() { Id = "s", Text = "s", Start = On(At + 1) + 2, End = On(At + 1) + 3 } } },
+        }));
+    }
+
+    private static List<(string Id, double Start)> Items(Project project)
+    {
+        var film = project.Films[0];
+        return Voices(project).Select(v => (v.Id, v.Start)).Append(("fx", film.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Effects).Clips[0].Start))
+            .Append(("t", film.TextItems[0].Start)).Append(("o", film.Overlays[0].Start)).Append(("s", film.Subtitles!.Cues[0].Start)).ToList();
+    }
+
+    [Theory]
+    [InlineData(5, 11)]
+    [InlineData(12, 1)]
+    [InlineData(0, 14)]
+    public void WhatWasOverScenesThatAreTakenOutIsWhereTheyWere(int first, int count)
+    {
+        var film = Dressed();
+        var gone = film.Films[0].Tracks.Visual.Skip(first).Take(count).Select(c => c.Id).ToHashSet();
+        var next = film.Films[0].Tracks.Visual[first + count].Id;
+
+        var less = Refit(Scenes(film, c => c.Where(x => !gone.Contains(x.Id))));
+
+        var join = Scene(less, less.Films[0].Tracks.Visual.FindIndex(c => c.Id == next)).From;
+        Assert.All(Items(less).Where(i => i.Id is "fx" or "t" or "o"), i => Assert.InRange(i.Start, join - 0.01, join + 0.4));
+        // the voices one after another from there, in the order they had
+        var voices = Voices(less).Where(v => gone.Contains(film.Films[0].Tracks.Visual[int.Parse(v.Id[1..])].Id)).ToList();
+        Assert.Equal(voices.OrderBy(v => v.Start), voices);
+        Assert.InRange(voices[0].Start, join - 0.01, join + 0.4);
+        Assert.InRange(voices[^1].Start, join, join + voices.Count + 0.5);
+        Assert.Equal(Items(less), Items(Refit(Refit(less))));
+
+        // undone, the film is the one it was; and it stays there
+        Assert.Equal(Items(film), Items(Refit(film)));
+    }
+
+    [Fact]
+    public void WhatWasOverTheLastScenesEndsWithTheFilmWhenTheyAreTakenOut()
+    {
+        var film = Dressed();
+        var less = Refit(Scenes(film, c => c.Take(9)));
+
+        var last = Scene(less, 8);
+        Assert.All(Items(less).Where(i => i.Id is "fx" or "t" or "o" or "s"), i => Assert.InRange(i.Start, last.To - 2.1, last.To - 0.99));
+        Assert.Equal(Items(less), Items(Refit(less)));
+        // scenes put after them do not take it along
+        var more = Refit(Scenes(less, c => c.Concat(film.Films[0].Tracks.Visual.Skip(20))));
+        var there = Scene(more, 8);
+        Assert.InRange(Items(more).First(i => i.Id == "t").Start, there.From, there.To);
+    }
+
+    [Fact]
+    public void WhatWasOverPhotosPutTogetherIsOnTheOneThatHasThem()
+    {
+        var film = Dressed();
+        var both = Refit(Scenes(film, c => c.Select((x, i) => i == At ? x with { Id = "joined" } : x).Where((_, i) => i != At + 1)));
+
+        Assert.Equal("joined", both.Films[0].TextItems[0].Hook!.To);
+        Assert.Equal("joined", both.Films[0].Subtitles!.Cues[0].Hook!.To);
+    }
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("paste")]
+    [InlineData("best")]
+    [InlineData("trim")]
+    [InlineData("songs")]
+    [InlineData("slide")]
+    public void AFilmLeftHalfwayIsSeenAndPutRightWithoutItsSongs(string edit)
+    {
+        var film = Dressed();
+        var clips = film.Films[0].Tracks.Visual;
+        Assert.True(Retimer.Settled(film.Films[0]));
+        Assert.Same(film, Retimer.Settle(film));
+
+        var half = ProjectJson.Deserialize<Project>(ProjectJson.Serialize(edit switch
+        {
+            "remove" => Scenes(film, c => c.Where((_, i) => i is < 3 or > 7)),
+            "paste" => Scenes(film, c => c.Take(4).Concat(c.Skip(9).Take(3).Select((x, i) => x with { Id = $"p{i}" })).Concat(c.Skip(4))),
+            "best" => Scenes(film, c => c.Select((x, i) => i == At ? x with { Duration = x.Duration / 2, Transition = new Transition { Name = "fade", Duration = 0, Locked = true } } : x)),
+            "trim" => Scenes(film, c => c.Select((x, i) => i == 4 ? x with { Duration = x.Duration + 2 } : x)),
+            "slide" => WithFilm(film, f => f with { Intro = new Intro { Place = "Gijón", Duration = 5, Transition = new Transition { Name = "fade", Duration = 1 } } }),
+            _ => Listed(film, l => l.Skip(1)),
+        }));
+        Assert.False(Retimer.Settled(half.Films[0]));
+
+        // the scenes last what they lasted, and everything is on its own
+        var right = Retimer.Settle(half);
+        Assert.Equal(Cuts(half), Cuts(right));
+        var over = right.Films[0].Tracks.Visual.FindIndex(c => c.Id == clips[At].Id);
+        Assert.InRange(right.Films[0].TextItems[0].Start, Scene(right, over).From, Scene(right, over).To);
+        // and the next re-fit gives the film it would have given without stopping there
+        Assert.Equal(Items(Refit(half)), Items(Refit(right)), (a, b) => a.Id == b.Id && Math.Abs(a.Start - b.Start) < 0.01);
+        Assert.True(Retimer.Settled(Refit(half).Films[0]));
+    }
+
+    [Fact]
+    public void AFilmWithoutNewSongsIsLeftAsItCame()
+    {
+        var film = Made(20, A);
+        Assert.True(Retimer.Settled(film.Films[0]));
+        var half = Scenes(Retimer.Adopt(film), c => c.Skip(4));
+        Assert.True(Retimer.Settled(half.Films[0]));
+        Assert.Same(half, Retimer.Settle(half));
+    }
+
+    [Fact]
+    public void ScenesPastedOrMovedAroundLeaveWhatIsOverTheOthersThere()
+    {
+        var film = Dressed();
+        var copies = film.Films[0].Tracks.Visual.Skip(At).Take(2).Select((c, i) => c with { Id = $"p{i}" }).ToList();
+        foreach (var edited in new[] { Scenes(film, c => copies.Concat(c)), Scenes(film, c => c.Take(At + 2).Concat(copies).Concat(c.Skip(At + 2))), Scenes(film, c => c.Skip(10).Take(6).Concat(c.Take(10)).Concat(c.Skip(16))) })
+        {
+            var now = Refit(edited);
+            var id = film.Films[0].Tracks.Visual[At].Id;
+            Assert.Equal(id, now.Films[0].TextItems[0].Hook!.To);
+            Assert.Equal(Items(now), Items(Refit(now)));
+        }
     }
 }

@@ -374,16 +374,8 @@ public sealed partial class AppMethods
             throw ErrorCatalog.Error(ErrorCatalog.ProjectCode(ex), p.Path, ex.Message);
         }
 
-        // A film left halfway through a change of songs has one without a length: it gets it, and as the film was not timed to it yet, the next edit puts it together.
-        var project = Retimer.Adopt(loaded.Project);
-        try
-        {
-            project = await FillSongLengths(project, ctx.Cancellation, skipMissing: true).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            ServerLog.Write($"project.open could not read a song of {p.Path}", ex.Message);
-        }
+        // A film left halfway through an edit (closed at once, a crash) is put together now: until then its songs may have no length, and what is over its scenes is not on them.
+        var project = await PutRight(Retimer.Adopt(loaded.Project), ctx.Cancellation).ConfigureAwait(false);
 
         if (loaded.RecoveredFrom is not null)
         {
@@ -936,7 +928,7 @@ public sealed partial class AppMethods
                 return await FaceBlurWorkflow.EnsureAsync(shaped, _cacheDir, cts.Token).ConfigureAwait(false);
             }
 
-            var project = await ProjectSections.ChangeEachAsync(p.Project, Prepare).ConfigureAwait(false);
+            var project = await ProjectSections.ChangeEachAsync(await PutRight(p.Project, cts.Token).ConfigureAwait(false), Prepare).ConfigureAwait(false);
 
             // 8K and HDR10: HEVC only, and the machine must have the memory and the encoder for them (checked now, not half an hour in)
             var hardware = p.Hw is null ? null : HardwareEncoders.Resolve(p.Hw, p.Codec);

@@ -356,6 +356,36 @@ public static class AutoMontage
         return Retimer.Retime(project, file => songs[file], timing, targetDuration, fitNow, source => lengths.GetValueOrDefault(source), newMusic);
     }
 
+    /// <summary>
+    /// The project as it goes into the editor or out of it: a film that was written halfway through an edit (<see cref="Retimer.Settled"/>: Muninn closed at once, a crash) is
+    /// fitted, and when that cannot be done (a song that is not there) at least what is placed on its time goes to its scenes. The others come back as they are.
+    /// </summary>
+    public static async Task<Project> PutRightAsync(Project project, bool useAi, string? aiCache, Action<string>? log, CancellationToken ct)
+    {
+        if (project.Films.All(Retimer.Settled))
+        {
+            return project;
+        }
+
+        return await ProjectSections.ChangeEachAsync(project, async section =>
+        {
+            if (section.Films.All(Retimer.Settled))
+            {
+                return section;
+            }
+
+            try
+            {
+                return AutoText.Refresh(await RetimeAsync(ProjectEditor.Normalize(section, null, null, null), null, null, useAi, aiCache, log, ct).ConfigureAwait(false));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log?.Invoke($"a film left halfway could not be fitted: {ex.Message}");
+                return Retimer.Settle(section);
+            }
+        }).ConfigureAwait(false);
+    }
+
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, double> VideoLengths = new(StringComparer.Ordinal);
 
     /// <summary>Length of a video file in seconds (0 when it cannot be read), remembered by file, size and date: every edit re-times the film.</summary>

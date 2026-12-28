@@ -95,6 +95,9 @@ public static class ProjectEditor
         var fitFactor = film.Timing.FitFactor is > 0 ? film.Timing.FitFactor.Value : 1.0;
         if (durations is not null)
         {
+            // (once a fit is made of what the project says, the factor the others will have is known: the scene lasts what was typed)
+            var next = fitOn && (!film.Timing.FitToMusic || film.TimedTo is { Arranged: true }) ? MusicFit.FactorWith(film, durations) : null;
+            fitFactor = next ?? fitFactor;
             for (var i = 0; i < clips.Count; i++)
             {
                 if (!durations.TryGetValue(clips[i].Id, out var wanted))

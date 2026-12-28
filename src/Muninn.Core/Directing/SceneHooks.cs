@@ -9,7 +9,7 @@ namespace Muninn.Core.Directing;
 /// taken out, and everything keeps its length. The rules a person sees:
 /// <list type="bullet">
 /// <item>It starts as long after the start of its scene as it was put, or sooner in proportion while the scene is shorter. What starts over the opening slide, or in the first
-/// second, belongs to the start of the film.</item>
+/// second, belongs to the start of the film. When scenes are taken out, what was over them is where they were.</item>
 /// <item>Over a video it stays on its picture: the second of the file counts, whatever is trimmed, however fast it plays and in whichever piece it is now. What was over a
 /// part that is gone is over the nearest one left.</item>
 /// <item>Two voices of a track (or two subtitles) never start to talk at once: one waits for the one before, and gives way when the film ends. Two that were put one over the
@@ -21,16 +21,21 @@ namespace Muninn.Core.Directing;
 internal static class SceneHooks
 {
     private const string FilmStart = "^";
+
+    /// <summary>The end of the film, or with the id of a scene after it, the end of that scene.</summary>
     private const string FilmEnd = "$";
     private const string AllTheFilm = "*";
     private const string OverClip = "clip/";
     private const string OverCue = "cue/";
 
+    /// <summary>What was over scenes that were taken out comes together in this many seconds.</summary>
+    private const double Gathered = 0.3;
+
     /// <summary>Two moments are the same.</summary>
     private const double Same = 0.002;
 
     /// <param name="before">The film as it came, with the person's edit and its items where they were left: something without a hook belongs to the scene that was there in the
-    /// film the person saw (<see cref="TimedTo.Scenes"/>), or is there in this one when that scene is gone.</param>
+    /// film the person saw (<see cref="TimedTo.Scenes"/>), or where it was when that scene is gone.</param>
     /// <param name="after">The same film with its new cuts.</param>
     /// <param name="fresh">The songs of this film change for the first time: every hook is made now.</param>
     public static Film Follow(Film before, Film after, bool fresh)
@@ -96,6 +101,14 @@ internal static class SceneHooks
             Titles = titles,
             Subtitles = after.Subtitles is { Cues.Count: > 0 } subtitles ? subtitles with { Cues = MoveCues(subtitles.Cues, scenes, voices, fresh) } : after.Subtitles,
         };
+    }
+
+    /// <summary>Whether the scenes are where the last re-fit left them (<see cref="TimedTo.Scenes"/>).</summary>
+    public static bool Match(Film film)
+    {
+        static bool Near(double? a, double? b) => a is { } x && b is { } y ? Math.Abs(x - y) < 0.01 : a is null && b is null;
+        return film.TimedTo?.Scenes is { } known && Layout(film) is var now && known.Count == now.Count
+            && known.Zip(now).All(s => s.First.Id == s.Second.Id && Near(s.First.Start, s.Second.Start) && Near(s.First.Seconds, s.Second.Seconds) && Near(s.First.First, s.Second.First) && Near(s.First.Last, s.Second.Last));
     }
 
     /// <summary>Where every scene of a film is.</summary>
@@ -321,11 +334,49 @@ internal static class SceneHooks
 
         private static double End(List<TimedScene> scenes) => scenes[^1].Start + scenes[^1].Seconds;
 
-        /// <summary>The hook of something that was put at a moment of the film the person saw. When its scene is gone it belongs to the one that is there now.</summary>
+        /// <summary>The hook of something that was put at a moment of the film the person saw.</summary>
         public SceneHook HookAt(double t)
         {
             var hook = HookIn(_seen, t);
-            return Home(hook) ?? HookIn(_came, t);
+            return Home(hook) ?? WhereItWas(hook.To, t);
+        }
+
+        /// <summary>
+        /// The scene is gone: what was over it is over the new ones that took its place, or else where the scenes that were taken out were, at the start of the one that comes
+        /// after them (at the end of the one before when none does), in the order it was in.
+        /// </summary>
+        private SceneHook WhereItWas(string gone, double t)
+        {
+            var i = _seen.FindIndex(s => s.Id == gone);
+            var (first, next) = (i, i + 1);
+            while (first > 0 && !_index.ContainsKey(_seen[first - 1].Id))
+            {
+                first--;
+            }
+
+            while (next < _seen.Count && !_index.ContainsKey(_seen[next].Id))
+            {
+                next++;
+            }
+
+            var since = Math.Max(0, t - _seen[first].Start);
+            var place = first > 0 ? _index[_seen[first - 1].Id] + 1 : 0;
+            var fresh = _came.Skip(place).TakeWhile(s => _known?.Contains(s.Id) == false).ToList();
+            if (fresh.Count > 0)
+            {
+                return HookIn(_came, fresh[0].Start + Math.Min(since, Math.Max(0, fresh.Sum(s => s.Seconds) - 0.1)));
+            }
+
+            // (a hair apart, so that they stay in order)
+            var late = Gathered * Math.Min(1, since / Math.Max(0.1, _seen[next - 1].Start + _seen[next - 1].Seconds - _seen[first].Start));
+            if (next == _seen.Count)
+            {
+                // (with everything else taken out too, that is the end of the film)
+                return new SceneHook(FilmEnd + (first > 0 ? _seen[first - 1].Id : string.Empty), Director.Round(late - Gathered), 0, 0);
+            }
+
+            var (scene, at) = (_came[_index[_seen[next].Id]], late);
+            return new SceneHook(scene.Id, Director.Round(at), scene.Seconds, 0) { Source = SecondAt(scene, at) };
         }
 
         /// <summary>One on a cut (or a hair before it) belongs to the scene that starts there.</summary>
@@ -370,6 +421,21 @@ internal static class SceneHooks
                 return hook;
             }
 
+            if (hook.To.StartsWith(FilmEnd, StringComparison.Ordinal))
+            {
+                if (!_index.TryGetValue(hook.To[FilmEnd.Length..], out var last))
+                {
+                    return null;
+                }
+
+                while (_known is not null && last + 1 < _clips.Count && !_known.Contains(_clips[last + 1].Id) && CutHere(last))
+                {
+                    last++;
+                }
+
+                return hook with { To = FilmEnd + _clips[last].Id };
+            }
+
             if (!_index.TryGetValue(hook.To, out var i))
             {
                 return null;
@@ -392,7 +458,7 @@ internal static class SceneHooks
                 return best == i ? hook : hook with { To = _clips[best].Id };
             }
 
-            if (!New(i + 1) || _clips[i + 1].Source != _clips[i].Source || _clips[i].Transition is not { Duration: <= 0.001 })
+            if (!New(i + 1) || !CutHere(i))
             {
                 return hook;
             }
@@ -403,6 +469,9 @@ internal static class SceneHooks
                 ? hook with { To = _clips[i + 1].Id, At = Director.Round(at - _came[i].Seconds), Of = _came[i + 1].Seconds }
                 : hook with { At = at, Of = _came[i].Seconds };
         }
+
+        /// <summary>The next scene goes on with the same photo or video, without a transition: they were one.</summary>
+        private bool CutHere(int i) => _clips[i + 1].Source == _clips[i].Source && _clips[i].Transition is { Duration: <= 0.001 };
 
         private static double Share(SceneHook hook, double seconds) => hook is { Of: > 0, At: > 0 } ? Math.Min(1, seconds / hook.Of) : 1;
 
@@ -424,6 +493,12 @@ internal static class SceneHooks
             if (hook.To == FilmEnd)
             {
                 return Math.Max(0, NewEnd + hook.At);
+            }
+
+            if (hook.To.StartsWith(FilmEnd, StringComparison.Ordinal))
+            {
+                var last = _after[_index[hook.To[FilmEnd.Length..]]];
+                return Math.Max(0, last.Start + last.Seconds + hook.At);
             }
 
             var i = _index[hook.To];

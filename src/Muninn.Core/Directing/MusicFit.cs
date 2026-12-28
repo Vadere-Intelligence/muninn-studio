@@ -267,6 +267,34 @@ public static class MusicFit
         return Math.Max(0, music.Songs.Sum(s => s.Duration) - ((music.Songs.Count - 1) * crossfade));
     }
 
+    /// <summary>
+    /// The factor of a film that is fitted again with some scenes at the lengths typed for them: what the other photos have to be multiplied by to fill the rest of the music.
+    /// Null when they cannot (or only the transitions are scaled): then a typed length only keeps its proportion to the others.
+    /// </summary>
+    internal static double? FactorWith(Film film, IReadOnlyDictionary<string, double?> typed)
+    {
+        var music = MusicSeconds(film.Tracks.Audio.FirstOrDefault(t => t.Kind == AudioTrackKind.Music));
+        if (music <= 0 || FitScopes.Normalize(film.Timing.FitScope) == FitScopes.Transitions)
+        {
+            return null;
+        }
+
+        var clips = film.Tracks.Visual;
+        var visible = ClipTimes.Visible(film);
+        double? Typed(Clip clip) => typed.GetValueOrDefault(clip.Id) is { } seconds && double.IsFinite(seconds) ? seconds : null;
+        var others = clips.Select(c => IsScalable(film, c) && Typed(c) is null).ToList();
+        var known = clips.Where((c, i) => others[i] && c.FitWeight is > 0).Select(c => c.FitWeight!.Value).ToList();
+        if (known.Count == 0)
+        {
+            return null;
+        }
+
+        var weights = clips.Select((c, i) => others[i] ? c.FitWeight is > 0 ? c.FitWeight.Value : known.Average() : Typed(c) ?? visible[i]).ToList();
+        var fixedPart = clips.Select((c, i) => others[i] ? FixedPart(film, c) : 0).ToList();
+        var plan = Solve(weights, others, new double[Math.Max(0, clips.Count - 1)], 0, music - ClipTimes.Lead(film), FitScopes.Photos, fixedPart);
+        return plan.PhotoFactor > 0.001 && Math.Abs(plan.Miss) < Tolerance ? plan.PhotoFactor : null;
+    }
+
     /// <summary>Why the fit cannot be exact, if it cannot.</summary>
     public enum Problem
     {

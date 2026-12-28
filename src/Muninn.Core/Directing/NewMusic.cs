@@ -101,7 +101,7 @@ internal static class NewMusic
         var before = film.TimedTo;
         var cutByTheEngine = before is { Arranged: false, Songs.Count: > 0 } && before.Songs[^1] == TimedSong.Of(song) && !song.Whole && song.Loop is null
             && !film.Timing.FitToMusic && film.Timing.FitStamp is null;
-        var own = cutByTheEngine ? Director.Round(Math.Max(whole, song.Duration)) : OwnLength.Of(song.Own, song.Duration, song.Duration);
+        var own = Director.Round(cutByTheEngine ? Math.Max(whole, song.Duration) : OwnLength.Of(song.Own, song.Duration, song.Duration));
         // (its start may have been moved since: only a loop plays longer than what is left of the file)
         return song.Loop is null && whole > 0.01 ? Math.Min(own, Director.Round(whole)) : own;
     }

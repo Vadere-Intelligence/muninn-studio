@@ -828,7 +828,7 @@ public sealed record OwnLength(double Seconds, double Now)
 /// Where something placed on film time belongs, once the songs of the film have been changed: its place in seconds follows from here on every re-fit. It only counts while the
 /// thing still starts at <paramref name="Start"/>: when it does not, somebody has moved it, and it belongs where it is now.
 /// </summary>
-/// <param name="To">Id of the scene; <c>^</c> the start of the film, <c>$</c> its end, <c>*</c> all of it; <c>clip/id</c> or <c>cue/id</c> the voice or the subtitle it was put over.</param>
+/// <param name="To">Id of the scene; <c>^</c> the start of the film, <c>$</c> its end, <c>$id</c> the end of a scene, <c>*</c> all of it; <c>clip/id</c> or <c>cue/id</c> the voice or the subtitle it was put over.</param>
 /// <param name="At">Seconds after the start of that.</param>
 /// <param name="Of">Seconds the scene lasted then: in a shorter one the moment comes sooner, in proportion. 0 = the moment never moves.</param>
 /// <param name="Start">Where the last re-fit left it.</param>
@@ -862,7 +862,7 @@ public sealed record TimedTo
 
     /// <summary>
     /// The film the person saw while they put things on it, once <see cref="Arranged"/>: something placed since belongs to the scene that was there, also when the scenes are
-    /// other ones by the time the engine hears of it. Read only for that, and written anew with every re-fit.
+    /// other ones by the time the engine hears of it. Read only for that and to see a film that was left halfway, and written anew with every re-fit.
     /// </summary>
     public List<TimedScene>? Scenes { get; init; }
 

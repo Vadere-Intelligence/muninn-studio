@@ -84,8 +84,10 @@ public class NewMusicRandomTests
             var before = Film;
             double? typed = null;
             var music = false;
-            var (name, edited) = _random.Next(24) switch
+            var (name, edited) = _random.Next(26) switch
             {
+                24 when clips.Count > 16 => ("remove a stretch", Scenes(c => c.RemoveRange(Math.Min(at, c.Count - 6), 6))),
+                25 => ("paste", Scenes(c => c.InsertRange(_random.Next(c.Count + 1), clips.Skip(at).Take(2).Select(x => x with { Id = $"c{_next++}" })))),
                 0 when clips.Count > 8 => ("remove", Scenes(c => c.RemoveAt(at))),
                 1 => ("add", Scenes(c => c.Insert(at, ProjectEditor.CreateClip(TestData.Media(1, 0)[0] with { Path = $"/media/n{_next}.jpg" }, $"c{_next++}", "soft", Film.Output, _next)))),
                 2 => ("move", Scenes(c =>
@@ -132,6 +134,7 @@ public class NewMusicRandomTests
 
             Film = Refit(edited, music && _random.Next(2) == 0, name == "fit once");
             Check(before, edited, music);
+            CheckHalfway(edited, music);
             if (typed is { } seconds)
             {
                 CheckTyped(before, clips[at].Id, seconds);
@@ -200,7 +203,24 @@ public class NewMusicRandomTests
             });
         }
 
-        /// <summary>A length set by hand is the one it has; in a fit, in proportion to the others.</summary>
+        /// <summary>Written as the edit left it, it is seen to be halfway; its items can go to their scenes at once, and the re-fit gives the same film after that.</summary>
+        private void CheckHalfway(Project edited, bool music)
+        {
+            Assert.True(Retimer.Settled(Film.Films[0]) && ReferenceEquals(Film, Retimer.Settle(Film)), Story + "a film just fitted is taken for one left halfway");
+            Assert.True(Retimer.Settled(ProjectJson.Deserialize<Project>(ProjectJson.Serialize(Film)).Films[0]), Story + "a film just fitted and saved is taken for one left halfway");
+            if (music || _log[^1] == "fit once")
+            {
+                return;
+            }
+
+            var right = Retimer.Settle(edited);
+            Assert.Equal(Length(edited), Length(right), 3);
+            var end = Length(right);
+            Assert.All(right.Films[0].TextItems, t => Assert.True(t.Start >= 0 && (t.Start + t.Duration <= end + 0.01 || t.Duration > end), Story + $"{t.Id} left halfway at {t.Start}"));
+            Same(Film, Refit(right), "put right before the re-fit: ");
+        }
+
+        /// <summary>A length set by hand is the one it has; in a fit, in proportion to the others when they cannot make room for it.</summary>
         private void CheckTyped(Project before, string id, double wanted)
         {
             var film = Film.Films[0];
@@ -210,6 +230,11 @@ public class NewMusicRandomTests
             if (now.FitStamp is not null && film.Tracks.Visual[i].Kind != ClipKind.Video)
             {
                 if (now.FitScope == FitScopes.Transitions || was.FitScope == FitScopes.Transitions)
+                {
+                    return;
+                }
+
+                if (Math.Abs(visible - wanted) < 1)
                 {
                     return;
                 }
