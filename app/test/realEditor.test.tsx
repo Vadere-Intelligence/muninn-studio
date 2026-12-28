@@ -442,8 +442,12 @@ describe('the real editor: its songs', () => {
   let added: string[] = [];
   let toasts: Root | null = null;
 
+  const remembered = new Map<string, string>();
+  beforeEach(() => remembered.clear());
+
   async function withSongs(songs: Song[]): Promise<void> {
-    localStorage.clear();
+    // what the editor remembers from one film to the next (Node's own `localStorage` depends on its version, and may not be there)
+    vi.stubGlobal('localStorage', { getItem: (k: string) => remembered.get(k) ?? null, setItem: (k: string, v: string) => void remembered.set(k, v), removeItem: (k: string) => void remembered.delete(k) });
     fits = 99;
     filler = [];
     broken = holding = false;
@@ -656,6 +660,75 @@ describe('the real editor: its songs', () => {
     await until(() => expect(notice()).toBeNull());
     await edit();
     await until(() => expect(times(t('editor.toast.newLengths'))).toBe(1));
+  });
+
+  /** The most notices that are on the screen at once from now on, also while one goes and another comes. */
+  const crowd = (): { most: number; stop: () => void } => {
+    const seen = { most: 0, stop: (): void => watcher.disconnect() };
+    const count = (): void => void (seen.most = Math.max(seen.most, document.querySelectorAll('[data-sonner-toast]').length));
+    const watcher = new MutationObserver(count);
+    watcher.observe(document.body, { childList: true, subtree: true });
+    return seen;
+  };
+  const down = (): Promise<void> => key(document.querySelector('[data-testid="film-songs"] [data-handle]')!, 'ArrowDown');
+
+  it('one goes before the next one comes', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    answers['project.update'] = (p) => ({ project: arranged(p.project as Project, 2) });
+    await openSongs();
+    await until(() => expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(0));
+    const seen = crowd();
+    await down();
+    await until(() => expect(times(t('editor.toast.newLengths'))).toBe(1));
+    fits = 2;
+    await add('tres');
+    await until(() => expect(notice()).not.toBeNull());
+    expect(times(t('editor.toast.newLengths'))).toBe(0);
+    // the same songs left out of another change: the notice of the one before goes first
+    await add('cuatro');
+    await until(() => expect(notice()?.textContent).toContain('cuatro'));
+    seen.stop();
+    expect(seen.most).toBe(1);
+  });
+
+  it('nothing is said of the photos when they have a fixed time, nor after «Alargar la película»', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    const timed = (q: Project, timing: object): Project => ({ ...q, films: q.films.map((f) => ({ ...f, timing: { ...f.timing, ...timing } })) });
+    answers['project.update'] = (q) => ({ project: timed(arranged(q.project as Project, 2), q.fitNow ? { fitStamp: 'x' } : {}) });
+    await openSongs();
+    fits = 2;
+    await add('tres');
+    await until(() => expect(notice()).not.toBeNull());
+    fits = 99;
+    await press(named(t('editor.toast.lengthen'), notice()!));
+    await until(() => expect(rows()).toEqual(['uno', 'dos', 'tres']));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 500))));
+    expect(times(t('editor.toast.newLengths'))).toBe(0);
+  });
+
+  it('«Empujar lo que viene después» says why it does nothing once the songs have changed', async () => {
+    remembered.set('muninn.ripple', 'off');
+    await withSongs([song('uno'), song('dos')]);
+    const tab = (name: string): Promise<void> => press([...document.querySelectorAll('button')].find((b) => b.textContent!.trim() === name) ?? null);
+    const push = (): HTMLElement => [...document.querySelectorAll('button')].find((b) => b.textContent!.trim() === t('timeline.ripple'))!;
+    await tab(t('editor.mode.timeline'));
+    await until(() => expect(push()).toBeTruthy());
+    // the choice of the last time, and the new one kept for the next
+    expect(push().getAttribute('aria-pressed')).toBe('false');
+    await press(push());
+    expect(push().getAttribute('aria-pressed')).toBe('true');
+    expect(remembered.get('muninn.ripple')).toBe('on');
+    expect(push().getAttribute('aria-disabled')).toBeNull();
+
+    answers['project.update'] = (p) => ({ project: arranged(p.project as Project, 1) });
+    await tab(t('editor.mode.board'));
+    await openSongs();
+    await down();
+    await tab(t('editor.mode.timeline'));
+    await until(() => expect(push()?.getAttribute('aria-disabled')).toBe('true'));
+    await press(push());
+    expect(push().getAttribute('aria-pressed')).toBe('false');
+    expect(remembered.get('muninn.ripple')).toBe('on');
   });
 
   it('says that the voices do not fit one after another', async () => {

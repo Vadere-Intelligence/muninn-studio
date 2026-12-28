@@ -34,6 +34,7 @@
   "timeline.snap": "Pegar al soltar",
   "timeline.rippleTip": "Al alargar o quitar una escena, lo que está después (textos, capas, voz) se desplaza con ella",
   "timeline.ripple": "Empujar lo que viene después",
+  "timeline.rippleOff": "Las canciones de esta película se han cambiado: los textos, las capas y la voz ya van con su escena",
   "timeline.zoomHint": "{mod} + rueda para acercar",
   "timeline.zoomOut": "Alejar",
   "timeline.zoomIn": "Acercar",

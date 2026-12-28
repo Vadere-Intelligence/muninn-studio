@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { musicSongs } from '../src/lib/edit';
 import { arrangeSongs, NEW_MUSIC, withAdded } from '../src/lib/musicEdit';
 import { flushEditor, useSession, type Session } from '../src/lib/session';
+import { moveScenes } from '../src/lib/sections';
 import { moveSong } from '../src/lib/timeline';
 import type { Film, Loaded, Project, Song } from '../src/lib/types';
 import { fakeBridge } from './fakeBridge';
@@ -207,5 +208,114 @@ describe('an undo step kept in the file from before the engine had answered', ()
     const update = calls.find((c) => c.method === 'project.update');
     expect(update?.params).toMatchObject({ newMusic: true });
     expect(lengths(session.project)[0]).toEqual(['/c.mp3', 20]);
+  });
+});
+
+describe('a film whose songs were changed, left right after an edit of its scenes', () => {
+  const scenes = (ids: string[]): Film['tracks']['visual'] => ids.map((id) => ({ id, kind: 'photo', source: `/${id}.jpg`, duration: 4 })) as unknown as Film['tracks']['visual'];
+  const laid = (f: Film): Film => ({ ...f, timedTo: { songs: [], arranged: true, scenes: f.tracks.visual.map((c, i) => ({ id: c.id, start: i * 4, seconds: 4 })) } });
+  const arranged = (id = 'f1', ids = ['a', 'b', 'c', 'd']): Film => laid({ ...film(id, [song('x')]), tracks: { ...film(id, [song('x')]).tracks, visual: scenes(ids) } } as Film);
+  const without = (...ids: string[]) => (p: Project): Project => ({ ...p, films: p.films.map((f, i) => (i === 0 ? { ...f, tracks: { ...f.tracks, visual: f.tracks.visual.filter((c) => !ids.includes(c.id)) } } : f)) });
+  /** The scenes a film has and the ones the engine wrote down. */
+  const both = (p: Project, i = 0): string[] => [p.films[i]!.tracks.visual.map((c) => c.id).join(''), p.films[i]!.timedTo!.scenes!.map((s) => s.id).join('')];
+  beforeEach(() => {
+    const plain = make;
+    fakeBridge({
+      call: (method: string, params: Record<string, unknown>) => {
+        calls.push({ method, params });
+        const reply = (): unknown => (method === 'project.update' ? { project: { ...plain(params.project as Project), films: plain(params.project as Project).films.map(laid) } } : answer(method, params));
+        return holding(method) ? new Promise((resolve, reject) => held.push({ method, params, go: () => resolve(reply()), fail: (m) => reject(new Error(m)) })) : Promise.resolve(reply());
+      },
+      onEvent: () => () => undefined,
+    });
+  });
+
+  it('is written once the engine has put what is over the scenes on them, and not before', async () => {
+    await open(project(arranged()));
+    holding = (m) => m === 'project.update' || m === 'preview.prepare';
+    await run(() => session.edit(without('b', 'c')));
+    const leaving = asking(flushEditor);
+    await rest();
+    expect(saved).toEqual([]);
+    expect(leaving.done).toBeNull();
+    await run(() => held[0]!.go());
+    expect(leaving.done).toBe(true);
+    expect(both(saved.at(-1)!.project)).toEqual(['ad', 'ad']);
+  });
+
+  it('with Ctrl+S, a second edit meanwhile, and an editor that goes away without asking', async () => {
+    await open(project(arranged()));
+    holding = (m) => m === 'project.update';
+    await run(() => session.edit(without('b')));
+    const saving = asking(() => session.saveNow());
+    await run(() => session.edit(without('c')));
+    expect(saved).toEqual([]);
+    // (the first question was called off: its answer comes to nothing)
+    await run(() => held[0]!.fail('cancelled'));
+    expect(saved).toEqual([]);
+    await run(() => held.at(-1)!.go());
+    expect(saving.done).toBe(true);
+    saved.forEach((w) => expect(both(w.project)).toEqual(['ad', 'ad']));
+
+    await run(() => session.edit(without('d')));
+    const before = saved.length;
+    await act(async () => root!.unmount());
+    root = null;
+    await rest();
+    expect(saved).toHaveLength(before);
+    held.forEach((h) => h.go());
+    await rest();
+    expect(both(saved.at(-1)!.project)).toEqual(['a', 'a']);
+  });
+
+  it('keeps the edit when the engine cannot fit it and the editor is gone', async () => {
+    await open(project(arranged()));
+    holding = (m) => m === 'project.update';
+    await run(() => session.edit(without('b')));
+    await act(async () => root!.unmount());
+    root = null;
+    await rest();
+    held.forEach((h) => h.fail('the engine stopped'));
+    await rest();
+    expect(both(saved.at(-1)!.project)[0]).toBe('acd');
+  });
+
+  it('also when the scenes went to a section that is not on screen', async () => {
+    await open(project(arranged(), arranged('f2', ['e', 'g'])));
+    const doc = session.document;
+    holding = (m) => m === 'project.update';
+    const next = moveScenes(doc, 'f1', ['b'], 'f2')!;
+    await run(() => session.editSections(() => ({ document: next, fit: ['f2'] })));
+    const leaving = asking(flushEditor);
+    await rest();
+    expect(leaving.done).toBeNull();
+    held.forEach((h) => h.go());
+    await rest();
+    expect(leaving.done).toBe(true);
+    const last = saved.at(-1)!.project;
+    [0, 1].forEach((i) => expect(both(last, i)[0]).toBe(both(last, i)[1]));
+    expect(both(last)[0]).toBe('acd');
+    expect(last.films[1]!.tracks.visual).toHaveLength(3);
+  });
+
+  it('undo and redo give the film the engine had made, with nothing asked of it again', async () => {
+    await open(project(arranged()));
+    await run(() => session.edit(without('b', 'c')));
+    const asked = calls.filter((c) => c.method === 'project.update').length;
+    await run(() => session.undo());
+    expect(both(session.project)).toEqual(['abcd', 'abcd']);
+    await run(() => session.redo());
+    expect(both(session.project)).toEqual(['ad', 'ad']);
+    expect(calls.filter((c) => c.method === 'project.update')).toHaveLength(asked);
+  });
+
+  it('a step of the file from before the engine had answered is put together when the person goes back or forward to it', async () => {
+    const half = without('b')(project(arranged()));
+    await open(project(arranged()), { history: { version: 1, past: [half], future: [half] } } as unknown as Partial<Loaded>);
+    await run(() => session.undo());
+    expect(both(session.project)).toEqual(['acd', 'acd']);
+    await run(() => session.redo());
+    await run(() => session.redo());
+    expect(both(session.project)).toEqual(['acd', 'acd']);
   });
 });

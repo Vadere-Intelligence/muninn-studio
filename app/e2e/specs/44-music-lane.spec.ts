@@ -223,6 +223,10 @@ test.describe('music lane of the timeline', () => {
     const m = j.m();
     const page = m.page;
     const { file, songs } = writeLongFilm(m, 'salir-enseguida');
+    const project = JSON.parse(readFileSync(file, 'utf8'));
+    // (over the scene c030: 29 scenes of 8 s, each one a second under the next)
+    project.films[0].textItems = [{ id: 't1', text: 'Aquí', anchor: 'time', start: 29 * 7 + 2, duration: 1.5 }];
+    writeFileSync(file, JSON.stringify(project, null, 2));
     await m.openProject(file);
     await m.settle();
     await page.getByRole('button', { name: /^29 canciones$/ }).click();
@@ -246,6 +250,37 @@ test.describe('music lane of the timeline', () => {
     await m.settle();
     expect(m.project().films[0].tracks.visual).toHaveLength(59);
     expect(music(m).files).toHaveLength(29);
+
+    // five scenes taken out and out of the film at once: what is on a later scene is still on it, in the file and when the film opens again
+    const at = (film: any): { scene: string; ids: string[] } => ({ scene: film.timedTo.scenes.findLast((s: any) => s.start <= film.textItems[0].start + 0.05).id, ids: film.timedTo.scenes.map((s: any) => s.id) });
+    const scenes = (film: any): string[] => film.tracks.visual.map((c: any) => c.id);
+    expect(at(m.project().films[0]).scene).toBe('c030');
+    await m.tiles().nth(10).click();
+    await m.tiles().nth(14).click({ modifiers: ['Shift'] });
+    await page.evaluate(() => {
+      const home = document.querySelector<HTMLElement>('button[aria-label="Volver al inicio"]')!;
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
+      home.click();
+    });
+    await expect(page.getByRole('button', { name: /Crear película/ })).toBeVisible({ timeout: 60000 });
+    const left = m.project().films[0];
+    expect(scenes(left)).toHaveLength(54);
+    expect(at(left)).toEqual({ scene: 'c030', ids: scenes(left) });
+    expect(Math.abs(lengths(m).film - lengths(m).music)).toBeLessThan(0.2);
+
+    // a file written halfway all the same (a crash) is put right when it opens, and stays right with the next edit
+    const half = m.project();
+    half.films[0].tracks.visual.splice(5, 8);
+    // (another file: the editor may still be writing the last thing in its own)
+    const crashed = path.join(m.projectsDir, 'a-medias.muninn.json');
+    writeFileSync(crashed, JSON.stringify(half, null, 2));
+    await m.openProject(crashed);
+    await m.tiles().nth(2).click();
+    await page.keyboard.press('Delete');
+    await m.settle();
+    const right = m.project().films[0];
+    expect(scenes(right)).toHaveLength(45);
+    expect(at(right)).toEqual({ scene: 'c030', ids: scenes(right) });
   });
 
   test('with a fixed time for the photos, a song that does not fit is said, with the way to make room for it', async ({}, info) => {

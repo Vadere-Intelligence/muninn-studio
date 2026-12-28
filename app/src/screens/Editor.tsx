@@ -58,7 +58,7 @@ import { friendlyError, isCancelledError } from '@/lib/errors';
 import { isCancelled, rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
-import { photosHaveNewLengths, voicesAtOnce } from '@/lib/musicNotices';
+import { otherNotices, photosFollowSongs, photosHaveNewLengths, voicesAtOnce } from '@/lib/musicNotices';
 import { changeMusic as changeMusicOf, followSong, NEW_MUSIC_FITTED, notPlayed, withAdded, withNotPlayed, type NotPlayed } from '@/lib/musicEdit';
 import { stopSongPreview } from '@/lib/songPreview';
 import { useJobsGlance } from '@/lib/jobs';
@@ -1960,6 +1960,11 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       if (turn !== leftOutNotices.current.turn) {
         return;
       }
+      if (id === undefined && otherNotices() === 'leaving') {
+        // the one of the change before is still going
+        window.setTimeout(() => say(titles, open), 60);
+        return;
+      }
       const gone = (): void => void leftOutNotices.current.shown.delete(shown);
       const close = (): void => {
         gone();
@@ -2014,6 +2019,37 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const newLengths = useRef<'none' | 'due' | 'said'>('none');
   const atOnceSaid = useRef(voicesAtOnce(film));
 
+  const waiting = useRef(0);
+  useEffect(() => () => window.clearTimeout(waiting.current), []);
+  /** Says what is still to be said of the film as it is now, when nothing else is on the screen: what cannot be said yet is tried again after the next change. */
+  const sayOfSongs = useStable((): void => {
+    window.clearTimeout(waiting.current);
+    const notices = leftOutNotices.current;
+    if (newLengths.current === 'due' && !photosFollowSongs(film)) {
+      // a fixed time or a fit has been asked for since; or the change has been undone
+      newLengths.current = film.timedTo?.arranged ? 'said' : 'none';
+    }
+    const atOnce = !atOnceSaid.current && voicesAtOnce(film);
+    if (!atOnce && newLengths.current !== 'due') {
+      return;
+    }
+    const others = otherNotices();
+    if (notices.writing || others !== 'none') {
+      if (!notices.writing && others === 'leaving') {
+        waiting.current = window.setTimeout(sayOfSongs, 60);
+      }
+      return;
+    }
+    if (atOnce) {
+      atOnceSaid.current = true;
+    } else {
+      newLengths.current = 'said';
+    }
+    const gone = (): void => void leftOutNotices.current.shown.delete(id);
+    const id: string | number = toast(t(atOnce ? 'editor.toast.voicesAtOnce' : 'editor.toast.newLengths'), { description: t(atOnce ? 'editor.toast.voicesAtOnceHint' : 'editor.toast.newLengthsHint'), duration: 12000, onDismiss: gone, onAutoClose: gone });
+    notices.shown.add(id);
+  });
+
   // When the person changes the songs: once the film made on them is on screen (not after an undo, which takes the songs away on purpose).
   useEffect(() => {
     const asked = askedSongs.current;
@@ -2027,23 +2063,11 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     } else if (newLengths.current === 'none' && photosHaveNewLengths(was, film)) {
       newLengths.current = 'due';
     }
-    const atOnce = voicesAtOnce(film);
-    atOnceSaid.current &&= atOnce;
+    atOnceSaid.current &&= voicesAtOnce(film);
     if (left && left.missing.length > 0) {
       saySongsLeftOut(left);
-    } else if (!undoToast.current && !leftOutNotices.current.writing && leftOutNotices.current.shown.size === 0) {
-      const say = (text: string, hint: string): void => {
-        const gone = (): void => void leftOutNotices.current.shown.delete(id);
-        const id: string | number = toast(text, { description: hint, duration: 12000, onDismiss: gone, onAutoClose: gone });
-        leftOutNotices.current.shown.add(id);
-      };
-      if (atOnce && !atOnceSaid.current) {
-        atOnceSaid.current = true;
-        say(t('editor.toast.voicesAtOnce'), t('editor.toast.voicesAtOnceHint'));
-      } else if (newLengths.current === 'due' && film.timedTo?.arranged) {
-        newLengths.current = 'said';
-        say(t('editor.toast.newLengths'), t('editor.toast.newLengthsHint'));
-      }
+    } else {
+      sayOfSongs();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);

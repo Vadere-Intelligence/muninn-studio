@@ -1299,6 +1299,8 @@ const Playhead = memo(function Playhead({ clock: store, pps }: { clock: ClockSto
 
 function Toolbar(props: BodyProps & { pps: number; zoomTo: (f: number) => void; fit: () => void; snapOn: boolean; onSnap: (b: boolean) => void; hint: boolean }): React.JSX.Element {
   const { t } = useT();
+  // in a film whose songs were changed the engine keeps everything on its scene (see `ripple` in lib/timeline)
+  const followsScenes = props.film.timedTo?.arranged === true;
   const btn = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground disabled:pointer-events-none disabled:opacity-40';
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 pb-1.5">
@@ -1318,8 +1320,9 @@ function Toolbar(props: BodyProps & { pps: number; zoomTo: (f: number) => void; 
           <Magnet className="size-3.5" /> {t('timeline.snap')}
         </button>
       </Tip>
-      <Tip label={t('timeline.rippleTip')}>
-        <button type="button" aria-pressed={props.ripple} onClick={() => props.onRipple(!props.ripple)} className={cn(btn, props.ripple && 'bg-raised text-accent-text')}>
+      {/* (not `disabled`: the reason is in its tip) */}
+      <Tip label={t(followsScenes ? 'timeline.rippleOff' : 'timeline.rippleTip')}>
+        <button type="button" aria-disabled={followsScenes || undefined} aria-pressed={props.ripple && !followsScenes} onClick={() => !followsScenes && props.onRipple(!props.ripple)} className={cn(btn, followsScenes ? 'cursor-default opacity-40 hover:bg-transparent hover:text-muted-foreground' : props.ripple && 'bg-raised text-accent-text')}>
           <ChevronsRight className="size-3.5" /> {t('timeline.ripple')}
         </button>
       </Tip>

@@ -1,8 +1,8 @@
 // Changing the songs of a film that is already made: every way of doing it (the list, the strip under the preview, the timeline, a file dropped, Muninn's
 // music, «Alargar la película», «Ajustar a la música») goes through here, so all of them put the film together again on the new music.
-import { musicSongs, setSongs, withoutRepeats } from './edit';
+import { musicSongs, setSongs, visibleSeconds, withoutRepeats } from './edit';
 import type { ServerStep, Session } from './session';
-import type { Project, Song } from './types';
+import type { Film, Project, Song } from './types';
 
 type UpdateStep = Extract<ServerStep, { kind: 'update' }>;
 
@@ -16,10 +16,29 @@ export function asksForNewMusic(step: ServerStep): step is UpdateStep {
   return step.kind === 'update' && step.options?.newMusic === true;
 }
 
-/** The section with a song that has no length yet (an undo step written before the engine had answered), with what it still needs. */
-export function unmadeMusic(doc: Project): { step: ServerStep; section: string } | undefined {
+/**
+ * Whether what is asked of the engine must be done before the film is written: new songs, or any change of a film whose songs were changed. There the engine keeps
+ * what is over the scenes on them, and until it has answered everything is where the scenes of before had it.
+ */
+export function mustBeMade(step: ServerStep, film: Film | undefined): boolean {
+  return asksForNewMusic(step) || (step.kind !== 'none' && film?.timedTo?.arranged === true);
+}
+
+/** A film on new songs whose scenes are not the ones the engine left: it was written halfway through an edit. */
+function halfway(film: Film): boolean {
+  const known = film.timedTo?.arranged ? film.timedTo.scenes : null;
+  const clips = film.tracks.visual;
+  return !!known && clips.length > 0 && (known.length !== clips.length || known.some((s, i) => s.id !== clips[i]!.id || Math.abs(s.seconds - visibleSeconds(film, i)) > 0.02));
+}
+
+/** The section that was left halfway (an undo step written before the engine had answered: a song without a length, scenes it did not hear of), with what it still needs. */
+export function unmadeFilm(doc: Project): { step: ServerStep; section: string } | undefined {
   const film = doc.films.find((f) => musicSongs(f).some((s) => !(s.duration > 0)));
-  return film && { step: NEW_MUSIC, section: film.id };
+  if (film) {
+    return { step: NEW_MUSIC, section: film.id };
+  }
+  const left = doc.films.find(halfway);
+  return left && { step: { kind: 'update' }, section: left.id };
 }
 
 function sameSong(a: Song, b: Song): boolean {

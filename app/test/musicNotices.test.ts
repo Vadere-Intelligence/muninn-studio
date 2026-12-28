@@ -3,7 +3,7 @@ import { photosHaveNewLengths, voicesAtOnce } from '../src/lib/musicNotices';
 import type { Film } from '../src/lib/types';
 
 const film = (arranged: boolean, seconds: number, more: object = {}, clip: object = {}): Film =>
-  ({ id: 'f', tracks: { visual: [{ id: 'a', kind: 'photo', duration: seconds, ...clip }], audio: [] }, timing: {}, timedTo: { songs: [], arranged }, ...more }) as unknown as Film;
+  ({ id: 'f', tracks: { visual: [{ id: 'a', kind: 'photo', duration: seconds, ...clip }], audio: [] }, timing: { photoSeconds: 'auto' }, timedTo: { songs: [], arranged }, ...more }) as unknown as Film;
 
 describe('photos with other lengths', () => {
   it('only with the first change of songs, and when it is seen', () => {
@@ -14,7 +14,8 @@ describe('photos with other lengths', () => {
   });
 
   it('not in a fit, nor for a photo with the padlock, a video, a new scene or another section', () => {
-    expect(photosHaveNewLengths(film(false, 4), film(true, 6, { timing: { fitStamp: 'x' } }))).toBe(false);
+    expect(photosHaveNewLengths(film(false, 4), film(true, 6, { timing: { photoSeconds: 'auto', fitStamp: 'x' } }))).toBe(false);
+    expect(photosHaveNewLengths(film(false, 4), film(true, 6, { timing: { photoSeconds: 5 } }))).toBe(false);
     expect(photosHaveNewLengths(film(false, 4), film(true, 6, {}, { durationLocked: true }))).toBe(false);
     expect(photosHaveNewLengths(film(false, 4), film(true, 6, {}, { kind: 'video' }))).toBe(false);
     expect(photosHaveNewLengths(film(false, 4), film(true, 6, {}, { id: 'b' }))).toBe(false);
