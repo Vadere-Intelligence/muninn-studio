@@ -4,6 +4,8 @@
 import { canonical, recordRetouches } from '@/lib/retouchHistory';
 import { hasOptions, type ServerStep } from '@/lib/session';
 import type { Project } from '@/lib/types';
+import { AUDIO_READS, AUDIO_RULES } from './audioRules';
+import { MUSIC_READS, MUSIC_RULES } from './musicRules';
 import type { Arrange, Read, Rule } from './rule';
 import { SCENE_READS, SCENE_RULES } from './sceneRules';
 import { SECTION_RULES } from './sectionRules';
@@ -25,12 +27,16 @@ export function applied(view: Project, rule: Rule, args: Record<string, unknown>
 }
 
 export const RULES: Readonly<Record<string, Rule>> = {
+  ...MUSIC_RULES,
+  ...AUDIO_RULES,
   ...SCENE_RULES,
   ...SETTINGS_RULES,
 };
 
 /** What the agent can ask the rules without changing anything: the lists that only the app has, and what a film says once read with its functions. */
 export const READS: Readonly<Record<string, Read>> = {
+  ...MUSIC_READS,
+  ...AUDIO_READS,
   ...SCENE_READS,
   ...SETTINGS_READS,
 };
