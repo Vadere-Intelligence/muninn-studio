@@ -5,12 +5,15 @@ import { canonical, recordRetouches } from '@/lib/retouchHistory';
 import { hasOptions, type ServerStep } from '@/lib/session';
 import type { Project } from '@/lib/types';
 import { AUDIO_READS, AUDIO_RULES } from './audioRules';
+import { LAYER_READS, LAYER_RULES } from './layerRules';
 import { LOOK_READS, LOOK_RULES } from './lookRules';
+import { MAP_READS, MAP_RULES } from './mapRules';
 import { MUSIC_READS, MUSIC_RULES } from './musicRules';
 import type { Arrange, Read, Rule } from './rule';
 import { SCENE_READS, SCENE_RULES } from './sceneRules';
 import { SECTION_RULES } from './sectionRules';
 import { SETTINGS_ARRANGES, SETTINGS_READS, SETTINGS_RULES } from './settingsRules';
+import { TEXT_READS, TEXT_RULES } from './textRules';
 import { VIDEO_READS, VIDEO_RULES } from './videoRules';
 
 export { RuleError, type Rule, type RuleResult } from './rule';
@@ -35,6 +38,9 @@ export const RULES: Readonly<Record<string, Rule>> = {
   ...SETTINGS_RULES,
   ...LOOK_RULES,
   ...VIDEO_RULES,
+  ...TEXT_RULES,
+  ...MAP_RULES,
+  ...LAYER_RULES,
 };
 
 /** What the agent can ask the rules without changing anything: the lists that only the app has, and what a film says once read with its functions. */
@@ -45,6 +51,9 @@ export const READS: Readonly<Record<string, Read>> = {
   ...SETTINGS_READS,
   ...LOOK_READS,
   ...VIDEO_READS,
+  ...TEXT_READS,
+  ...MAP_READS,
+  ...LAYER_READS,
 };
 
 /** The rules of the whole film: its sections, and what goes from one to another. */
