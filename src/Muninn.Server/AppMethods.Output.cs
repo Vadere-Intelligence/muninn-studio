@@ -199,6 +199,7 @@ public sealed partial class AppMethods
         await PictureGivesWayAsync(ctx.Cancellation).ConfigureAwait(false);
         using var slot = TakeRenderSlot(ctx.Cancellation);
         // Scenes that hide faces are searched again when the search no longer covers them, as for the MP4 (cached stretches cost nothing).
+        project = await PutRight(project, slot.Token).ConfigureAwait(false);
         project = await Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync(project, _cacheDir, slot.Token).ConfigureAwait(false);
         var results = await RenderPipeline.RenderAsync(project with { Output = target }, options, Log, slot.Token).ConfigureAwait(false);
         return results[0].VideoPath ?? throw new RpcException(-32000, "The render produced no file.");
@@ -208,6 +209,7 @@ public sealed partial class AppMethods
     private async Task<object?> ExportFrame(RpcContext ctx)
     {
         var p = ctx.Get<FrameParams>();
+        p = p with { Project = await PutRight(p.Project, ctx.Cancellation).ConfigureAwait(false) };
         var film = FirstFilm(p.Project);
         var plan = PreviewBuilder.SourcePlan(film, p.Project.Output);
         var fps = plan.Fps.Value;

@@ -46,7 +46,6 @@ import {
 } from '@/lib/timeline';
 import { useStable } from '@/lib/stable';
 import type { AudioClip, AudioTrackKind, Clip, Film, Song } from '@/lib/types';
-import { setSongs } from '@/lib/edit';
 import { ContextMenu as C } from 'radix-ui';
 import { cn } from '@/lib/utils';
 import { useWorkingKind } from '@/lib/working';
@@ -76,6 +75,8 @@ export interface TimelineProps {
   onAudio: (tab: 'voice' | 'sounds' | 'mix', clipId: string | null) => void;
   /** Selects the song at this place of the music track (and shows its mix). */
   onSong: (index: number) => void;
+  /** Changes the songs of the film, which is put together again on the new list. */
+  onSongs: (change: (songs: Song[]) => Song[]) => void;
   /** Takes the song at this place out of the music track (with an undo). */
   onRemoveSong: (index: number) => void;
   onSplit: () => void;
@@ -559,6 +560,8 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   const crossfade = music?.crossfade ?? 0;
   // Each song is drawn up to the middle of its crossfade (as scenes are with their transition), with the fade marked on the seam.
   const songSpans = useMemo(() => songLayout(songs, crossfade).map((l) => ({ ...l, s: songs[l.index]!, i: l.index })), [songs, crossfade]);
+  /** The person's songs: the repeats that fill a fixed photo time come after them and are only shown. */
+  const ownSpans = useMemo(() => songSpans.filter((s) => !s.s.repeat), [songSpans]);
   const selectedSong = selection?.type === 'song' ? selection.index : null;
   const [songDrag, setSongDrag] = useState<{ index: number; dx: number } | null>(null);
   const [songDrop, setSongDrop] = useState<{ before: string | null; t: number } | null>(null);
@@ -913,21 +916,20 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   /** Moves a song to another place of the playlist; it stays selected. */
   const moveSongTo = useCallback(
     (from: number, to: number) => {
-      const next = moveSong(songs, from, to);
-      if (next !== songs) {
-        edit((p) => setSongs(p, next));
+      if (moveSong(songs, from, to) !== songs) {
+        props.onSongs((now) => moveSong(now, from, to));
         props.onSong(to);
       }
     },
-    [songs, edit, props],
+    [songs, props],
   );
 
   // Songs play one after the other: dragging one reorders the playlist (the block follows the pointer, a line shows where it lands). A click selects it.
   const songDown = useCallback(
     (e: React.PointerEvent, index: number) => {
-      const order = songSpans.map((s) => String(s.i));
-      const shown = songSpans.map((s) => ({ id: String(s.i), start: s.shownStart, end: s.shownEnd }));
-      const landing = (before: string | null): number => (before ? songSpans[Number(before)]!.shownStart : (songSpans[songSpans.length - 1]?.shownEnd ?? 0));
+      const order = ownSpans.map((s) => String(s.i));
+      const shown = ownSpans.map((s) => ({ id: String(s.i), start: s.shownStart, end: s.shownEnd }));
+      const landing = (before: string | null): number => (before ? songSpans[Number(before)]!.shownStart : (ownSpans[ownSpans.length - 1]?.shownEnd ?? 0));
       drag(
         e,
         (dx, ev) => {
@@ -945,7 +947,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
           const before = insertionBefore(shown, [String(index)], timeAtEvent(ev.clientX));
           const next = moveBlock(order, [String(index)], before);
           if (next.join() !== order.join()) {
-            moveSongTo(index, next.indexOf(String(index)));
+            moveSongTo(index, ownSpans[next.indexOf(String(index))]!.i);
           } else {
             props.onSong(index);
           }
@@ -956,7 +958,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
         },
       );
     },
-    [songSpans, timeAtEvent, props, moveSongTo],
+    [songSpans, ownSpans, timeAtEvent, props, moveSongTo],
   );
 
   // ---- wave items ----
@@ -1095,6 +1097,20 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
                 .filter((s) => s.end >= t0 && s.start <= t1)
                 .map(({ s, i, shownStart, shownEnd }) => {
                   const title = shownTitle(titles, s.libraryId, songLabel(s));
+                  if (s.repeat) {
+                    // pressing it is pressing the empty strip: the playhead goes there
+                    return (
+                      <div
+                        key={`${i}|${s.file}`}
+                        data-song-repeat={i}
+                        className={cn('pointer-events-none absolute inset-y-[2px] z-[1] select-none overflow-hidden rounded-md border border-dashed border-border px-1.5 text-[10.5px] leading-4 text-muted-foreground', music?.muted && 'opacity-50')}
+                        style={{ left: shownStart * pps, width: Math.max(8, (shownEnd - shownStart) * pps) }}
+                      >
+                        <span className="relative truncate">{t('timeline.songRepeat', { title })}</span>
+                      </div>
+                    );
+                  }
+                  const place = ownSpans.findIndex((o) => o.i === i);
                   const selected = selectedSong === i;
                   const dragged = songDrag?.index === i;
                   return (
@@ -1138,10 +1154,10 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
                       </C.Trigger>
                       <C.Portal>
                         <C.Content className="z-50 min-w-[200px] rounded-xl border border-border bg-surface p-1.5 shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none">
-                          <C.Item disabled={i === 0} onSelect={() => moveSongTo(i, i - 1)} className={MENU_ITEM}>
+                          <C.Item disabled={place === 0} onSelect={() => moveSongTo(i, ownSpans[place - 1]!.i)} className={MENU_ITEM}>
                             {t('timeline.songMenu.before')}
                           </C.Item>
-                          <C.Item disabled={i === songs.length - 1} onSelect={() => moveSongTo(i, i + 1)} className={MENU_ITEM}>
+                          <C.Item disabled={place === ownSpans.length - 1} onSelect={() => moveSongTo(i, ownSpans[place + 1]!.i)} className={MENU_ITEM}>
                             {t('timeline.songMenu.after')}
                           </C.Item>
                           <C.Item onSelect={() => props.onRemoveSong(i)} className={cn(MENU_ITEM, 'text-destructive')}>
@@ -1233,13 +1249,14 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timel
       onSplit: () => latest.current.onSplit(),
       onDuplicate: () => latest.current.onDuplicate(),
       onSong: (index: number) => latest.current.onSong(index),
+      onSongs: (change: (songs: Song[]) => Song[]) => latest.current.onSongs(change),
       onRemoveSong: (index: number) => latest.current.onRemoveSong(index),
       onAddText: () => latest.current.onAddText?.(),
     }),
     [],
   );
-  const { session, onRipple: _a, select: _b, onSeek: _c, onReveal: _d, onAudio: _e, onSplit: _f, onDuplicate: _g, onSong: _h, onRemoveSong: _i, onAddText: _j, ...data } = props;
-  void [_a, _b, _c, _d, _e, _f, _g, _h, _i, _j];
+  const { session, onRipple: _a, select: _b, onSeek: _c, onReveal: _d, onAudio: _e, onSplit: _f, onDuplicate: _g, onSong: _h, onRemoveSong: _i, onAddText: _j, onSongs: _k, ...data } = props;
+  void [_a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k];
   return <Body ref={ref} {...data} {...stable} edit={session.edit} />;
 });
 
@@ -1282,6 +1299,8 @@ const Playhead = memo(function Playhead({ clock: store, pps }: { clock: ClockSto
 
 function Toolbar(props: BodyProps & { pps: number; zoomTo: (f: number) => void; fit: () => void; snapOn: boolean; onSnap: (b: boolean) => void; hint: boolean }): React.JSX.Element {
   const { t } = useT();
+  // in a film whose songs were changed the engine keeps everything on its scene (see `ripple` in lib/timeline)
+  const followsScenes = props.film.timedTo?.arranged === true;
   const btn = 'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-raised hover:text-foreground disabled:pointer-events-none disabled:opacity-40';
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 pb-1.5">
@@ -1301,8 +1320,9 @@ function Toolbar(props: BodyProps & { pps: number; zoomTo: (f: number) => void; 
           <Magnet className="size-3.5" /> {t('timeline.snap')}
         </button>
       </Tip>
-      <Tip label={t('timeline.rippleTip')}>
-        <button type="button" aria-pressed={props.ripple} onClick={() => props.onRipple(!props.ripple)} className={cn(btn, props.ripple && 'bg-raised text-accent-text')}>
+      {/* (not `disabled`: the reason is in its tip) */}
+      <Tip label={t(followsScenes ? 'timeline.rippleOff' : 'timeline.rippleTip')}>
+        <button type="button" aria-disabled={followsScenes || undefined} aria-pressed={props.ripple && !followsScenes} onClick={() => !followsScenes && props.onRipple(!props.ripple)} className={cn(btn, followsScenes ? 'cursor-default opacity-40 hover:bg-transparent hover:text-muted-foreground' : props.ripple && 'bg-raised text-accent-text')}>
           <ChevronsRight className="size-3.5" /> {t('timeline.ripple')}
         </button>
       </Tip>

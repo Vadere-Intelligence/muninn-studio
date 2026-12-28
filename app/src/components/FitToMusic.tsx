@@ -10,10 +10,11 @@ import { clock } from '@/lib/format';
 import { useEditBusy } from '@/lib/editBusy';
 import { fadeMusicEnd, fitReport, photosToLeaveOut, repeatMusic, songsSeconds, trimMusicTo, wholeSongs, withFit, clearFit, FIT_TOLERANCE } from '@/lib/fitMusic';
 import { rpc } from '@/lib/rpc';
-import { removeClips, setSongs, setTiming } from '@/lib/edit';
+import { musicSongs, removeClips, setSongs, setTiming, withoutRepeats } from '@/lib/edit';
+import { changeMusic, NEW_MUSIC_FITTED } from '@/lib/musicEdit';
 import { useT } from '@/lib/i18n';
 import type { Session } from '@/lib/session';
-import type { FitScope, SongInfo } from '@/lib/types';
+import type { FitScope, Project, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /** Real length of each song file (what the film can play of it), asked of the server when the playlist changes. */
@@ -39,6 +40,12 @@ function useSongLengths(files: string[]): ReadonlyMap<string, number> {
 function shortLength(seconds: number): string {
   const s = Math.round(seconds);
   return s < 60 ? `${s} s` : clock(s);
+}
+
+/** The film without the repeats that filled its fixed photo time: it is fitted to its songs. */
+function onItsSongs(project: Project): Project {
+  const songs = project.films[0] ? musicSongs(project.films[0]) : [];
+  return withoutRepeats(songs) === songs ? project : setSongs(project, withoutRepeats(songs));
 }
 
 /**
@@ -70,13 +77,13 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
   const fitNow = (): void => {
     work.start();
     const next = withFit(timing, {});
-    session.edit((p) => setTiming(p, next), { kind: 'retime', timing: next, fitNow: true });
+    session.edit((p) => setTiming(onItsSongs(p), next), { kind: 'retime', timing: next, fitNow: true });
   };
   /** The songs played to their end and the film fitted to them, in one step (one undo). */
   const fitWhole = (): void => {
     if (whole) {
       work.start();
-      session.edit((p) => setSongs(p, whole), { kind: 'update', options: { fitNow: true } });
+      changeMusic(session, () => whole, NEW_MUSIC_FITTED);
     }
   };
   const setScope = (scope: FitScope): void => {
@@ -85,12 +92,12 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
   };
   const setMode = (on: boolean): void => {
     const next = withFit(timing, { on });
-    session.edit((p) => (on ? setTiming(p, next) : setTiming(clearFit(p), next)), on ? { kind: 'retime', timing: next, fitNow: true } : { kind: 'none' });
+    session.edit((p) => (on ? setTiming(onItsSongs(p), next) : setTiming(clearFit(p), next)), on ? { kind: 'retime', timing: next, fitNow: true } : { kind: 'none' });
   };
   /** A way out that changes the music: the film is fitted to the new music in the same step (one undo). */
   const withNewSongs = (songs: ReturnType<typeof repeatMusic>, fit = true): void => {
     if (songs) {
-      session.edit((p) => setSongs(p, songs), fit ? { kind: 'update', options: { fitNow: true } } : { kind: 'update' });
+      changeMusic(session, () => songs, fit ? NEW_MUSIC_FITTED : { kind: 'update' });
     }
   };
   const leaveOut = (): void => {

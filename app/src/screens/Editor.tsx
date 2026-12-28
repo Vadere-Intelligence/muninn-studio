@@ -19,6 +19,7 @@ import { MissingBanner } from '@/components/MissingBanner';
 import { MissingDialog } from '@/components/MissingDialog';
 import { Inspector } from '@/components/Inspector';
 import { FitToMusic } from '@/components/FitToMusic';
+import { LeftOutNotice } from '@/components/LeftOutSongs';
 import { MusicLabel, MusicLane } from '@/components/MusicLane';
 import { Scrubber } from '@/components/Scrubber';
 import { ShortcutsSheet } from '@/components/ShortcutsSheet';
@@ -44,7 +45,7 @@ import { CameraEditContext, type CameraEdit, type CameraTarget } from '@/lib/cam
 import { canExport, folderSources, isEmptyFilm, takesFolders } from '@/lib/blank';
 import { droppedPaths, sortDrop } from '@/lib/drop';
 import { listFolder } from '@/lib/media';
-import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, setSongs, splitClip, visibleSeconds } from '@/lib/edit';
+import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, splitClip, visibleSeconds, withoutRepeats } from '@/lib/edit';
 import { moveSong, neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
 import { companionId } from '@/lib/pair';
@@ -57,6 +58,9 @@ import { friendlyError, isCancelledError } from '@/lib/errors';
 import { isCancelled, rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
+import { otherNotices, photosFollowSongs, photosHaveNewLengths, voicesAtOnce } from '@/lib/musicNotices';
+import { changeMusic as changeMusicOf, followSong, NEW_MUSIC_FITTED, notPlayed, withAdded, withNotPlayed, type NotPlayed } from '@/lib/musicEdit';
+import { stopSongPreview } from '@/lib/songPreview';
 import { useJobsGlance } from '@/lib/jobs';
 import { filmChapters } from '@/lib/chapters';
 import { chapterAt, createClock, sceneAt, useClockValue } from '@/lib/playhead';
@@ -323,6 +327,12 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   const [playhead] = useState(createClock);
   const setTime = playhead.set;
   const [playing, setPlaying] = useState(false);
+  // the film and a song being listened to are never heard together
+  useEffect(() => {
+    if (playing) {
+      stopSongPreview();
+    }
+  }, [playing]);
   const [hasPlayed, setHasPlayed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection>(null);
@@ -1159,6 +1169,35 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const songs = useMemo(() => film.tracks.audio.find((a) => a.kind === 'music')?.songs ?? [], [film.tracks.audio]);
 
+  /**
+   * The notices of songs left out speak of one list: they go with the film, with any undo and with every other change of songs. Their button would bring back what
+   * the person has taken away since. `turn` tells the one that was still being written (`writing`). What else a change of songs says is here too: one notice at a time.
+   */
+  const leftOutNotices = useRef({ turn: 0, writing: false, shown: new Set<string | number>() });
+  const dropLeftOut = useCallback(() => {
+    const notices = leftOutNotices.current;
+    notices.turn++;
+    notices.writing = false;
+    notices.shown.forEach((id) => toast.dismiss(id));
+    notices.shown.clear();
+  }, []);
+  const songList = withoutRepeats(songs).map((s) => `${s.file}|${s.in ?? 0}`).join('\n');
+  useEffect(() => dropLeftOut, [songList, session.canRedo, dropLeftOut]);
+
+  /** Songs asked for with the last change of the music, until the film made on them is on screen (see `askedSongs` below). */
+  const askedSongs = useRef<Song[] | null>(null);
+  /** Changes the songs of the film: in one step (one undo) the film is put together again on the new list. */
+  const changeMusic = useCallback(
+    (change: (songs: Song[]) => Song[]) => {
+      const asked = changeMusicOf(session, change);
+      if (asked) {
+        askedSongs.current = asked;
+        dropLeftOut();
+      }
+    },
+    [session, dropLeftOut],
+  );
+
   /** A song of the music track selected on the timeline: it shows the mix (where each song's volume and start are) and Supr, Alt+arrows and its menu act on it. */
   const selectSong = useCallback((index: number) => {
     setSelection({ type: 'song', index });
@@ -1175,30 +1214,45 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
   }, [selection, audioOpen, songs.length]);
 
+  // The selection is the song, not its place: it goes with it when the list changes (another song dragged, an undo). When both change at once, whoever moved
+  // the song has selected its new place already.
+  const songsWere = useRef({ songs, selection });
+  useLayoutEffect(() => {
+    const was = songsWere.current;
+    songsWere.current = { songs, selection };
+    if (was.songs === songs || was.selection !== selection || selection?.type !== 'song') {
+      return;
+    }
+    const at = followSong(was.songs, songs, selection.index);
+    if (at !== selection.index) {
+      setSelection(at === null ? null : { type: 'song', index: at });
+    }
+  }, [songs, selection]);
+
   const removeSong = useCallback(
     (index: number) => {
       const song = songs[index];
       if (!song) {
         return;
       }
-      if (songs.length <= 1) {
+      if (withoutRepeats(songs).length <= 1) {
         toast(t('editor.toast.needSong'));
         return;
       }
-      session.edit((p) => setSongs(p, songs.filter((_, k) => k !== index)));
+      changeMusic((now) => now.filter((_, k) => k !== index));
       setSelection(null);
       undoableToast(t('editor.toast.songRemoved', { name: song.title?.trim() || songTitle(song.file) }));
     },
-    [songs, session, undoableToast, t],
+    [songs, changeMusic, undoableToast, t],
   );
 
   const move = useCallback(
     (dir: -1 | 1) => {
       if (selection?.type === 'song') {
         const to = selection.index + dir;
-        const next = moveSong(songs, selection.index, to);
-        if (next !== songs) {
-          session.edit((p) => setSongs(p, next));
+        const from = selection.index;
+        if (moveSong(songs, from, to) !== songs && !songs[to]?.repeat) {
+          changeMusic((now) => moveSong(now, from, to));
           setSelection({ type: 'song', index: to });
         }
         return;
@@ -1374,13 +1428,12 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     try {
       const { songs } = await rpc<{ songs: SongInfo[] }>('media.songs', { files }).promise;
-      const current = project.films[0]?.tracks.audio.find((t) => t.kind === 'music')?.songs ?? [];
       const added: Song[] = songs.map((s) => ({ file: s.file, in: 0, duration: 0, title: s.title, artist: s.artist }));
-      session.edit((p) => setSongs(p, [...current, ...added]));
+      changeMusic((now) => withAdded(now, added));
     } catch (e) {
       toast.error(t('editor.toast.addMusicFailed'), { description: friendlyError(e) });
     }
-  }, [project, session]);
+  }, [changeMusic]);
   const addSongs = useCallback(async () => addSongFiles(await window.muninn.pickSongs()), [addSongFiles]);
 
   /** The right-click menu of a scene (it has been selected by then). */
@@ -1889,36 +1942,135 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     player.play();
   }, [view, plan, version]);
 
-  // Songs that were asked for but did not fit in the film: say so once, when the editor is in view (after the premiere, never over a dialog),
-  // with the way out: every song back and the film made as long as them.
+  /** Says which songs did not fit in the film, with the way out: every song back and the film made as long as them. */
+  const saySongsLeftOut = useStable((left: NotPlayed, libraryIds?: Record<string, string>) => {
+    const missing = left.missing.map((s) => s.file);
+    leftOutNotices.current.writing = true;
+    const { turn } = leftOutNotices.current;
+    const lengthen = async (): Promise<void> => {
+      // (the songs of a new film are only files yet: here they get their length, and the credit of the ones of Muninn)
+      const back = libraryIds ? await fullPlaylist(session.current(), missing, libraryIds).catch(() => null) : null;
+      if (turn !== leftOutNotices.current.turn) {
+        return;
+      }
+      changeMusicOf(session, (now) => withNotPlayed(now, back ? { ...left, missing: back } : left), NEW_MUSIC_FITTED);
+    };
+    const text = t('editor.toast.songsLeftOut', { count: missing.length, duration: clock(duration) });
+    const say = (titles: string[], open = false, id?: string | number): void => {
+      if (turn !== leftOutNotices.current.turn) {
+        return;
+      }
+      if (id === undefined && otherNotices() === 'leaving') {
+        // the one of the change before is still going
+        window.setTimeout(() => say(titles, open), 60);
+        return;
+      }
+      const gone = (): void => void leftOutNotices.current.shown.delete(shown);
+      const close = (): void => {
+        gone();
+        toast.dismiss(shown);
+      };
+      const notice = (
+        <LeftOutNotice
+          text={text}
+          titles={titles}
+          open={open}
+          onToggle={() => say(titles, !open, shown)}
+          onLengthen={() => {
+            close();
+            void lengthen();
+          }}
+          onClose={close}
+        />
+      );
+      // with the list unfolded it stays until it is closed
+      const shown: string | number = toast(notice, { ...(id === undefined ? {} : { id }), onDismiss: gone, onAutoClose: gone, duration: open ? Infinity : 30000, className: '[&_[data-content]]:w-full [&_[data-title]]:w-full' });
+      leftOutNotices.current.shown.add(shown);
+      leftOutNotices.current.writing = false;
+    };
+    // The song's own title (its tag), as the music lane shows it; the file name only when it has none.
+    rpc<{ songs: SongInfo[] }>('media.songs', { files: missing })
+      .promise.then((r) => say(missing.map((m) => r.songs.find((x) => x.file === m)?.title?.trim() || songTitle(m))))
+      .catch(() => say(missing.map((m) => songTitle(m))));
+  });
+
+  // When the film is made: said once, when the editor is in view (after the premiere, never over a dialog).
   const noticeShown = useRef(false);
   useEffect(() => {
     if (!isNewFilm || view !== 'normal' || openExport || noticeShown.current) {
       return;
     }
     noticeShown.current = true;
-    const used = new Set(film.tracks.audio.filter((a) => a.kind === 'music').flatMap((a) => a.songs.map((x) => x.file)));
     const request = loaded.request;
-    const missing = (request?.songs ?? []).filter((f) => !used.has(f));
-    if (!request || missing.length === 0) {
-      return;
+    const left = notPlayed((request?.songs ?? []).map((file) => ({ file, in: 0, duration: 0 })), film);
+    if (request && left.missing.length > 0) {
+      saySongsLeftOut(left, request.libraryIds ?? {});
     }
-    const lengthen = async (): Promise<void> => {
-      const songs = await fullPlaylist(session.current(), request.songs, request.libraryIds).catch(() => null);
-      if (songs) {
-        session.edit((p) => setSongs(p, songs), { kind: 'update', options: { fitNow: true } });
-      }
-    };
-    const say = (titles: string[]): void => {
-      const names = f.list(titles.map((title) => `«${title}»`));
-      toast(t('editor.toast.songsLeftOut', { count: missing.length, duration: clock(duration), names }), { duration: 30000, action: { label: t('editor.toast.lengthen'), onClick: () => void lengthen() } });
-    };
-    // The song's own title (its tag), as the music lane shows it; the file name only when it has none.
-    rpc<{ songs: SongInfo[] }>('media.songs', { files: missing })
-      .promise.then((r) => say(missing.map((f) => r.songs.find((x) => x.file === f)?.title?.trim() || songTitle(f))))
-      .catch(() => say(missing.map((f) => songTitle(f))));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isNewFilm, view, openExport, film.tracks.audio, loaded.request, duration]);
+
+  // Songs that could not be used, or a change that was cancelled: the film is the one before, so nothing has been left out of it.
+  useEffect(() => {
+    askedSongs.current = null;
+  }, [session.wentBack]);
+
+  /** The film of the last time, and what has been said of it already: each thing is said once, and never next to another notice. */
+  const filmWas = useRef(film);
+  const newLengths = useRef<'none' | 'due' | 'said'>('none');
+  const atOnceSaid = useRef(voicesAtOnce(film));
+
+  const waiting = useRef(0);
+  useEffect(() => () => window.clearTimeout(waiting.current), []);
+  /** Says what is still to be said of the film as it is now, when nothing else is on the screen: what cannot be said yet is tried again after the next change. */
+  const sayOfSongs = useStable((): void => {
+    window.clearTimeout(waiting.current);
+    const notices = leftOutNotices.current;
+    if (newLengths.current === 'due' && !photosFollowSongs(film)) {
+      // a fixed time or a fit has been asked for since; or the change has been undone
+      newLengths.current = film.timedTo?.arranged ? 'said' : 'none';
+    }
+    const atOnce = !atOnceSaid.current && voicesAtOnce(film);
+    if (!atOnce && newLengths.current !== 'due') {
+      return;
+    }
+    const others = otherNotices();
+    if (notices.writing || others !== 'none') {
+      if (!notices.writing && others === 'leaving') {
+        waiting.current = window.setTimeout(sayOfSongs, 60);
+      }
+      return;
+    }
+    if (atOnce) {
+      atOnceSaid.current = true;
+    } else {
+      newLengths.current = 'said';
+    }
+    const gone = (): void => void leftOutNotices.current.shown.delete(id);
+    const id: string | number = toast(t(atOnce ? 'editor.toast.voicesAtOnce' : 'editor.toast.newLengths'), { description: t(atOnce ? 'editor.toast.voicesAtOnceHint' : 'editor.toast.newLengthsHint'), duration: 12000, onDismiss: gone, onAutoClose: gone });
+    notices.shown.add(id);
+  });
+
+  // When the person changes the songs: once the film made on them is on screen (not after an undo, which takes the songs away on purpose).
+  useEffect(() => {
+    const asked = askedSongs.current;
+    askedSongs.current = null;
+    const left = asked && !session.canRedo ? notPlayed(asked, film) : null;
+    const was = filmWas.current;
+    filmWas.current = film;
+    if (was.id !== film.id) {
+      newLengths.current = 'none';
+      atOnceSaid.current = voicesAtOnce(film);
+    } else if (newLengths.current === 'none' && photosHaveNewLengths(was, film)) {
+      newLengths.current = 'due';
+    }
+    atOnceSaid.current &&= voicesAtOnce(film);
+    if (left && left.missing.length > 0) {
+      saySongsLeftOut(left);
+    } else {
+      sayOfSongs();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version]);
 
   // Files of the folder that could not be used: said when the editor is in view too, because during the premiere the notice came and went over the film.
   const skippedShown = useRef(false);
@@ -2028,7 +2180,7 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   // actions that never change, for the parts of the screen that are only drawn again when what they show does
   const seekTo = useStable((t: number) => playerRef.current?.seek(t));
-  const changeSongs = useStable((next: Song[]) => session.edit((p) => setSongs(p, next)));
+  const changeSongs = useStable((next: Song[]) => changeMusic(() => next));
   const pickSongs = useStable(() => void addSongs());
   const selectScene = useStable(select);
   const reorderScenes = useStable((ids: string[]) => session.edit((p) => orderClips(p, ids)));
@@ -2437,6 +2589,7 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                   onReveal={(kind, id) => (kind === 'text' ? revealText(id) : revealOverlay(id))}
                   onAudio={(tab, id) => openAudio(tab, id)}
                   onSong={selectSong}
+                  onSongs={changeMusic}
                   onRemoveSong={removeSong}
                   onSplit={splitHere}
                   onDuplicate={duplicateScenes}
@@ -2465,8 +2618,8 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 <MuteButton muted={muted} onClick={toggleMuted} />
               </div>
               <AtTime clock={playhead}>{(time) => <Scrubber duration={duration} time={time} chapters={chapters} clipStarts={clipStarts} onSeek={seekTo} />}</AtTime>
-              <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} pressed={audioOpen && audioTab === 'sounds'} onOpen={() => openAudio('sounds', null, 'music')} />
-              <MusicLane compact film={film} duration={duration} clock={playhead} onChange={changeSongs} onAdd={pickSongs} />
+              <MusicLabel count={withoutRepeats(songs).length} pressed={audioOpen && audioTab === 'sounds'} onOpen={() => openAudio('sounds', null, 'music')} />
+              <MusicLane compact film={film} duration={duration} clock={playhead} onChange={changeSongs} onRemove={removeSong} onAdd={pickSongs} />
               {hasLayers ? (
                 <>
                   <div className="flex h-6 items-center gap-1.5 text-xs text-muted-foreground">
@@ -2536,7 +2689,7 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         {panelOpen ? (
           <div className="animate-in slide-in-from-right-6 fade-in-0 duration-200">
             {audioOpen ? (
-              <AudioPanel session={session} transport={transport} clock={playhead} tab={audioTab} onTab={setAudioTab} clipId={audioClip} onClip={setAudioClip} onClose={() => setAudioOpen(false)} soundsRequest={soundsRequest} />
+              <AudioPanel session={session} transport={transport} clock={playhead} tab={audioTab} onTab={setAudioTab} clipId={audioClip} onClip={setAudioClip} onClose={() => setAudioOpen(false)} onSongs={changeMusic} onAddSongs={pickSongs} onRemoveSong={removeSong} soundsRequest={soundsRequest} />
             ) : (
               <AtTime clock={playhead} follow={panelNeedsTime} step={playing ? 0.25 : 0}>
                 {(time) => (

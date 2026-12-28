@@ -126,7 +126,7 @@ public static class Program
 
         cmd.SetAction(async (parse, ct) =>
         {
-            var project = Project.Load(parse.GetValue(projectArg)!);
+            var project = Retimer.Settle(Project.Load(parse.GetValue(projectArg)!));
             project = await Muninn.Analysis.Faces.FaceBlurWorkflow.EnsureAsync(project, parse.GetValue(cache)!, ct).ConfigureAwait(false);
             if (parse.GetValue(resolution) is { Length: > 0 } size)
             {

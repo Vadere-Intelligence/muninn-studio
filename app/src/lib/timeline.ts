@@ -322,10 +322,11 @@ function rippleFilm(film: Film, from: number, to: number, delta: number): Film {
  * Keeps what hangs on absolute time in step with a change of the scenes: `end` is where the change happened (seconds from the start of the film) and
  * `delta` how much the film grew (positive) or shrank (negative) there. Texts and overlays anchored to a scene follow it by themselves; those on
  * absolute time, and the voice and sound pieces, after `end` move by `delta`; those inside a removed stretch go to its start.
+ * Not in a film whose songs were changed: there the engine keeps every item on its scene, and has to find it where it was.
  */
 export function ripple(project: Project, end: number, delta: number): Project {
   const film = project.films[0];
-  if (!film || Math.abs(delta) < 1e-6) {
+  if (!film || film.timedTo?.arranged || Math.abs(delta) < 1e-6) {
     return project;
   }
   const from = delta < 0 ? end + delta : end;

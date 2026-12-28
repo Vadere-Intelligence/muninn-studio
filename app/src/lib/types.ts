@@ -21,6 +21,24 @@ export interface Timing {
   fitTransitionFactor?: number | null;
   /** Written by the engine: while it matches the film, the one-off fit stays (see `Timing.FitStamp`). */
   fitStamp?: string | null;
+  /** Written by the engine: what the last fit was made under (see `Timing.FitSettings`). */
+  fitSettings?: string | null;
+}
+
+/** Written by the engine next to a length it had to change: the length the thing has on its own, good while it still lasts `now`. The app only carries it. */
+export interface OwnLength {
+  seconds: number;
+  now: number;
+}
+
+/** Written by the engine: the scene that something placed on film time belongs to, good while it still starts at `start`. The app only carries it. */
+export interface SceneHook {
+  to: string;
+  at: number;
+  of: number;
+  start: number;
+  /** Over a video: the second of its file that was on screen. */
+  source?: number | null;
 }
 
 export interface Rect {
@@ -54,6 +72,7 @@ export interface Transition {
   locked?: boolean;
   /** Fit to the music: base length of the transition (written by the engine). */
   fitWeight?: number | null;
+  own?: OwnLength | null;
 }
 
 export interface VideoEdit {
@@ -191,6 +210,7 @@ export interface Clip {
   sourceHeight: number;
   in?: number;
   duration: number;
+  own?: OwnLength | null;
   fit: 'cover' | 'contain-blur';
   kenBurns?: KenBurns | null;
   look?: Look | null;
@@ -241,6 +261,8 @@ export interface Clip {
 export interface VolumePoint {
   time: number;
   gain: number;
+  /** On the line of a whole track: the clip the point goes with (written by the engine). */
+  hook?: SceneHook | null;
 }
 
 export interface LoopRange {
@@ -262,6 +284,11 @@ export interface Song {
   loop?: LoopRange | null;
   libraryId?: string | null;
   credit?: string | null;
+  /** Its length is the person's (added to a film that was already made, or set by hand): the pictures take its time (`Song.Whole`). */
+  whole?: boolean;
+  /** Written by the engine: a repeat that fills a fixed photo time, not a song the person put (`Song.Repeat`). */
+  repeat?: boolean;
+  own?: OwnLength | null;
 }
 
 export type AudioOrigin = 'import' | 'recording' | 'speech' | 'library';
@@ -275,6 +302,7 @@ export interface AudioClip {
   volume?: number;
   in?: number;
   duration: number;
+  hook?: SceneHook | null;
   fadeIn?: number;
   fadeOut?: number;
   envelope?: VolumePoint[];
@@ -350,6 +378,7 @@ export interface AudioTrack {
   volume: number;
   songs: Song[];
   crossfade?: number;
+  ownCrossfade?: OwnLength | null;
   clips?: AudioClip[];
   muted?: boolean;
   solo?: boolean;
@@ -382,6 +411,7 @@ export interface SubtitleCue {
   end: number;
   text: string;
   words?: SubtitleWord[];
+  hook?: SceneHook | null;
 }
 
 export type SubtitlePreset = 'classic' | 'box' | 'karaoke' | 'cine';
@@ -402,6 +432,7 @@ export interface Intro {
   backdrop?: string | null;
   transition?: Transition | null;
   locked?: boolean;
+  own?: OwnLength | null;
   /** Look of the text: classic, serif, script, cinema, typewriter or bold. */
   style?: string | null;
 }
@@ -424,6 +455,13 @@ export interface Film {
   subtitles?: SubtitleTrack | null;
   chapters: { title: string; time: number }[];
   timing: Timing;
+  /** Written by the engine: the songs the film was last put together on, so it sees when they are other ones. The app only carries it. */
+  timedTo?: {
+    songs: { file: string; in: number; duration: number }[];
+    arranged?: boolean;
+    /** The scenes as the engine left them, once `arranged`: what is put on the film since belongs to the scene that was there. */
+    scenes?: { id: string; start: number; seconds: number; first?: number | null; last?: number | null }[] | null;
+  } | null;
   intro?: Intro | null;
   look?: Look | null;
   excluded: ExcludedMedia[];

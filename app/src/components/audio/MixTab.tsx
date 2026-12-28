@@ -9,10 +9,12 @@ import { Segmented } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { creditLines, DUCK_LEVELS, duckLevel, musicUnderVideoOf, setDucking, setMusicUnderVideo, setTrack, trackOf, updateSong, type DuckLevel } from '@/lib/audio';
+import { withoutRepeats } from '@/lib/edit';
 import { songTitle } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { shownTitle, useOriginalTitles } from '@/lib/libraryTitles';
 import { rpc } from '@/lib/rpc';
+import { NEW_MUSIC } from '@/lib/musicEdit';
 import type { Session } from '@/lib/session';
 
 function Row({ title, hint, checked, onChange }: { title: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }): React.JSX.Element {
@@ -30,7 +32,8 @@ function Row({ title, hint, checked, onChange }: { title: string; hint?: string;
 function SongTools({ session }: { session: Session }): React.JSX.Element | null {
   const { t } = useT();
   const film = session.project.films[0]!;
-  const songs = trackOf(film, 'music')?.songs ?? [];
+  const heard = trackOf(film, 'music')?.songs ?? [];
+  const songs = withoutRepeats(heard);
   const [index, setIndex] = useState(0);
   const [full, setFull] = useState<Record<string, number>>({});
   const titles = useOriginalTitles();
@@ -50,15 +53,15 @@ function SongTools({ session }: { session: Session }): React.JSX.Element | null 
   if (!song) {
     return null;
   }
-  const i = songs.indexOf(song);
+  const i = heard.indexOf(song);
   const length = full[song.file] ?? (song.in ?? 0) + song.duration;
   const start = song.in ?? 0;
-  const edit = (patch: Parameters<typeof updateSong>[2], retime = true): void => session.edit((p) => updateSong(p, i, patch), retime ? { kind: 'update' } : { kind: 'none' });
+  const edit = (patch: Parameters<typeof updateSong>[2], retime = true): void => session.edit((p) => updateSong(p, i, patch), retime ? NEW_MUSIC : { kind: 'none' });
   const loop = song.loop;
   return (
     <div className="space-y-4">
       {songs.length > 1 ? (
-        <Select<string> label={t('audio.mix.song')} className="w-full" value={String(i)} onChange={(v) => setIndex(Number(v))} options={songs.map((s, k) => ({ value: String(k), label: shownTitle(titles, s.libraryId, s.title?.trim() || songTitle(s.file)) }))} />
+        <Select<string> label={t('audio.mix.song')} className="w-full" value={String(songs.indexOf(song))} onChange={(v) => setIndex(Number(v))} options={songs.map((s, k) => ({ value: String(k), label: shownTitle(titles, s.libraryId, s.title?.trim() || songTitle(s.file)) }))} />
       ) : (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <Music2 className="size-4" /> {shownTitle(titles, song.libraryId, song.title?.trim() || songTitle(song.file))}
@@ -78,7 +81,7 @@ function SongTools({ session }: { session: Session }): React.JSX.Element | null 
         onCommit={(v) => edit({ in: v, duration: Math.max(1, Math.min(song.duration, length - v)), loop: loop && loop.start < v ? null : loop })}
         format={secs}
       />
-      <CommitSlider label={t('audio.mix.howLong')} value={song.duration} min={5} max={Math.max(6, length - start)} step={0.5} onCommit={(v) => edit({ duration: v })} format={secs} />
+      <CommitSlider label={t('audio.mix.howLong')} value={song.duration} min={5} max={Math.max(6, length - start)} step={0.5} onCommit={(v) => edit({ duration: v, whole: true })} format={secs} />
       <Row
         title={t('audio.mix.loop')}
         hint={t('audio.mix.loopHint')}

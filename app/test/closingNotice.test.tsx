@@ -150,3 +150,46 @@ describe('the window’s wait for the last save (R3-7, R4-2)', () => {
     expect(gone.release).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('leaving a film whose save takes long can be called off', () => {
+  let root: Root;
+  const picked = vi.fn(async () => '/films/Otra.muninn');
+  const asked: string[] = [];
+  const pass = (ms: number): Promise<void> => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const button = (name: string): HTMLButtonElement | undefined => [...document.querySelectorAll('button')].find((b) => b.textContent!.trim() === name);
+  const saving = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-testid="working-overlay"]');
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    asked.length = 0;
+    fakeBridge({ pickProject: picked, call: (method: string) => (asked.push(method), new Promise(() => undefined)) });
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    await act(async () => root.render(<App />));
+  });
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    document.body.innerHTML = '';
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('«Cancelar» stays, though the save ends later', async () => {
+    const end = slowSave();
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, bubbles: true })));
+    await pass(1000);
+    expect(picked).toHaveBeenCalled();
+    expect(saving()?.textContent).toContain(t('misc.app.savingFilm'));
+    await act(async () => button(t('common.cancel'))!.click());
+    await pass(1000);
+    expect(saving()).toBeNull();
+    await act(async () => end(true));
+    await pass(1000);
+    expect(asked).not.toContain('project.open');
+
+    // asked again, it goes on
+    flush.editor = () => Promise.resolve(true);
+    await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, bubbles: true })));
+    await pass(1000);
+    expect(asked).toContain('project.open');
+  });
+});

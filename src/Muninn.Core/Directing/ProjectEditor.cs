@@ -89,12 +89,15 @@ public static class ProjectEditor
         var intro = film.Intro;
         var introHalf = intro is { Active: true } ? (intro.Transition?.Duration ?? 0) / 2 : 0;
 
-        // Fit to the music is on: a time typed by hand becomes the scene's weight (what it would last at factor 1), so the fit keeps the proportion;
+        // The film is fitted to its music (the mode, or once): a time typed by hand becomes the scene's weight (what it would last at factor 1), so the fit keeps the proportion;
         // unlocking drops the weight and the scene takes the usual one again.
-        var fitOn = film.Timing.FitToMusic;
+        var fitOn = film.Timing.FitToMusic || film.Timing.FitStamp is not null;
         var fitFactor = film.Timing.FitFactor is > 0 ? film.Timing.FitFactor.Value : 1.0;
         if (durations is not null)
         {
+            // (once a fit is made of what the project says, the factor the others will have is known: the scene lasts what was typed)
+            var next = fitOn && (!film.Timing.FitToMusic || film.TimedTo is { Arranged: true }) ? MusicFit.FactorWith(film, durations) : null;
+            fitFactor = next ?? fitFactor;
             for (var i = 0; i < clips.Count; i++)
             {
                 if (!durations.TryGetValue(clips[i].Id, out var wanted))
@@ -104,7 +107,7 @@ public static class ProjectEditor
 
                 if (wanted is null)
                 {
-                    clips[i] = clips[i] with { DurationLocked = false, FitWeight = fitOn ? null : clips[i].FitWeight };
+                    clips[i] = clips[i] with { DurationLocked = false, Own = null, FitWeight = fitOn ? null : clips[i].FitWeight };
                     continue;
                 }
 
@@ -122,7 +125,7 @@ public static class ProjectEditor
                 // a scene that plays the clip of a motion photo is never shorter than the clip
                 var visible = Math.Max(Math.Max(0.5, wanted.Value), MotionScenes.MinVisible(film, clips[i]));
                 var weight = fitOn && MusicFit.IsScalable(film, clips[i]) ? Director.Round(Math.Max(0.1, visible - MusicFit.FixedPart(film, clips[i])) / fitFactor) : clips[i].FitWeight;
-                clips[i] = clips[i] with { Duration = Director.Round(visible + before + after), DurationLocked = true, FitWeight = weight };
+                clips[i] = clips[i] with { Duration = Director.Round(visible + before + after), DurationLocked = true, Own = null, FitWeight = weight };
             }
         }
 

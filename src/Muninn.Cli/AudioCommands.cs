@@ -150,7 +150,7 @@ public static class AudioCommands
         cmd.SetAction(async (parse, ct) =>
         {
             Muninn.Core.Media.SoundStems.CacheRoot = Path.GetFullPath(parse.GetValue(cache)!);
-            var loaded = Project.Load(parse.GetValue(project)!);
+            var loaded = Muninn.Core.Directing.Retimer.Settle(Project.Load(parse.GetValue(project)!));
             var film = loaded.Films[0];
             var target = Path.GetFullPath(parse.GetValue(output)!);
             var format = Path.GetExtension(target).TrimStart('.').ToLowerInvariant();

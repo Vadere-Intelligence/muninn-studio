@@ -1,6 +1,6 @@
 // «Ajustar a la música»: the film is exactly as long as its music. The engine does the fitting (`Retimer`, `MusicFit`); this file reads what
 // the fit looks like (the same numbers as `MusicFit.Report`) and builds the one-step edits that offer a way out when the limits stop an exact fit.
-import { hasIntroText, musicLength, visibleSeconds } from './edit';
+import { hasIntroText, musicLength, visibleSeconds, withoutRepeats } from './edit';
 import { clipSeconds, MIN_STILL_SECONDS, motionModeOf } from './motion';
 import type { Clip, Film, FitScope, Project, Song, Timing } from './types';
 
@@ -181,7 +181,7 @@ export function neededSeconds(film: Film): number {
  * the last repeat is cut to fit. Null when there is nothing to repeat or the music already reaches.
  */
 export function repeatMusic(film: Film): Song[] | null {
-  const songs = songsOf(film);
+  const songs = withoutRepeats(songsOf(film));
   const crossfade = crossfadeOf(film);
   const needed = neededSeconds(film);
   if (songs.length === 0) {
@@ -212,7 +212,7 @@ export function repeatMusic(film: Film): Song[] | null {
  * Used when the music is longer than the photos can fill, and when the person lets the music end first.
  */
 export function trimMusicTo(film: Film, seconds: number): Song[] | null {
-  const songs = songsOf(film);
+  const songs = withoutRepeats(songsOf(film));
   const crossfade = crossfadeOf(film);
   if (songs.length === 0 || playlistSeconds(songs, crossfade) <= seconds + FIT_TOLERANCE) {
     return null;
@@ -243,7 +243,7 @@ export function trimMusicTo(film: Film, seconds: number): Song[] | null {
  * is not known yet. This is the music the person chose, before the automatic edit shortened it to the pictures.
  */
 export function wholeSongs(film: Film, lengths: ReadonlyMap<string, number>): Song[] | null {
-  const songs = songsOf(film);
+  const songs = withoutRepeats(songsOf(film));
   if (songs.length === 0 || songs.some((s) => !(lengths.get(s.file)! > 0))) {
     return null;
   }

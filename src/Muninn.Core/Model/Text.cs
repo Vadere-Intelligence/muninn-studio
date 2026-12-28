@@ -79,6 +79,9 @@ public sealed record TextItem
     public double Start { get; init; }
     public double Duration { get; init; } = 4;
 
+    /// <summary>Where one placed on film time (<see cref="TextAnchor.Time"/>) belongs, in a film whose songs were changed.</summary>
+    public SceneHook? Hook { get; init; }
+
     // ---- look ----
     /// <summary>Family name of one of the bundled fonts (see renderer/fonts).</summary>
     public string Font { get; init; } = "Plus Jakarta Sans";

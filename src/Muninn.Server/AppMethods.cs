@@ -316,7 +316,7 @@ public sealed partial class AppMethods
             progress => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = progress.Stage, done = progress.Done, total = progress.Total, current = progress.Current }),
             line => ctx.Notify("log", new { requestId = ctx.Id, line }),
             ctx.Cancellation).ConfigureAwait(false);
-        var project = result.Project;
+        var project = Retimer.Adopt(result.Project);
         foreach (var s in result.Skipped)
         {
             ServerLog.Write($"project.new skipped [{s.Reason}] {s.File}", s.Detail);
@@ -345,7 +345,7 @@ public sealed partial class AppMethods
         };
     }
 
-    private Task<object?> OpenProject(RpcContext ctx)
+    private async Task<object?> OpenProject(RpcContext ctx)
     {
         var p = ctx.Get<PathParams>();
         if (!File.Exists(p.Path))
@@ -374,7 +374,9 @@ public sealed partial class AppMethods
             throw ErrorCatalog.Error(ErrorCatalog.ProjectCode(ex), p.Path, ex.Message);
         }
 
-        var project = loaded.Project;
+        // A film left halfway through an edit (closed at once, a crash) is put together now: until then its songs may have no length, and what is over its scenes is not on them.
+        var project = await PutRight(Retimer.Adopt(loaded.Project), ctx.Cancellation).ConfigureAwait(false);
+
         if (loaded.RecoveredFrom is not null)
         {
             ServerLog.Write($"project.open recovered {p.Path} from {loaded.RecoveredFrom}");
@@ -399,7 +401,7 @@ public sealed partial class AppMethods
             package = package is null ? null : new { keptInside = package.KeptInside, includedMedia = package.IncludedMedia, mediaFolders = package.MediaFolders },
         };
         AcquireProjectLock(p.Path);
-        return Task.FromResult<object?>(reply);
+        return reply;
     }
 
     /// <summary>
@@ -539,7 +541,8 @@ public sealed partial class AppMethods
     private async Task<object?> Retime(RpcContext ctx)
     {
         var p = ctx.Get<RetimeParams>();
-        var project = await AutoMontage.RetimeAsync(p.Project, p.Timing, p.TargetDuration, p.UseAi, _aiCache, null, ctx.Cancellation, p.FitNow).ConfigureAwait(false);
+        var start = await FillSongLengths(Retimer.Adopt(p.Project), ctx.Cancellation).ConfigureAwait(false);
+        var project = await AutoMontage.RetimeAsync(start, p.Timing, p.TargetDuration, p.UseAi, _aiCache, null, ctx.Cancellation, p.FitNow).ConfigureAwait(false);
         return Reply(AutoText.Refresh(project), p.IncludePlan);
     }
 
@@ -925,7 +928,7 @@ public sealed partial class AppMethods
                 return await FaceBlurWorkflow.EnsureAsync(shaped, _cacheDir, cts.Token).ConfigureAwait(false);
             }
 
-            var project = await ProjectSections.ChangeEachAsync(p.Project, Prepare).ConfigureAwait(false);
+            var project = await ProjectSections.ChangeEachAsync(await PutRight(p.Project, cts.Token).ConfigureAwait(false), Prepare).ConfigureAwait(false);
 
             // 8K and HDR10: HEVC only, and the machine must have the memory and the encoder for them (checked now, not half an hour in)
             var hardware = p.Hw is null ? null : HardwareEncoders.Resolve(p.Hw, p.Codec);

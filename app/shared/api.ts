@@ -22,6 +22,7 @@ export const RPC_METHODS = [
   'share.plan',
   'media.songs',
   'media.waveform',
+  'media.songPreview',
   'media.info',
   'media.clean',
   'transition.list',

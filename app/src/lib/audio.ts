@@ -136,8 +136,14 @@ export function duckLevel(film: Film): DuckLevel {
   return found ?? 'normal';
 }
 
+/** Changes a song. How it sounds (volume, fades) goes for the repeats that fill a fixed photo time too: they are the same song. */
 export function updateSong(project: Project, index: number, patch: Partial<Song>): Project {
-  return withTrack(project, 'music', (t) => ({ ...t, songs: t.songs.map((s, i) => (i === index ? { ...s, ...patch } : s)) }));
+  const sound = !Object.keys(patch).some((k) => !['volume', 'fadeIn', 'fadeOut'].includes(k));
+  return withTrack(project, 'music', (t) => {
+    const song = t.songs[index];
+    const same = (s: Song): boolean => sound && !!s.repeat && s.file === song?.file && (s.in ?? 0) === (song.in ?? 0);
+    return { ...t, songs: t.songs.map((s, i) => (i === index || same(s) ? { ...s, ...patch } : s)) };
+  });
 }
 
 // ---- envelopes ----

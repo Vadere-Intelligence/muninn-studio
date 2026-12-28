@@ -230,6 +230,12 @@ describe('ripple', () => {
     expect(next.tracks.audio[0]!.clips!.map((c) => c.start)).toEqual([3, 22]);
   });
 
+  it('leaves everything where it was once the songs were changed: the engine keeps it on its scene', () => {
+    const p = project();
+    p.films[0]!.timedTo = { songs: [], arranged: true };
+    expect(ripple(p, 6, 2)).toBe(p);
+  });
+
   it('leaves clip-anchored items alone', () => {
     const t = ripple(project(), 6, 2).films[0]!.textItems!;
     expect(t.find((x) => x.id === 't3')!.start).toBe(5);

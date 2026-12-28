@@ -3,6 +3,7 @@ import * as React from 'react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { SoundsRequest } from '@/components/audio/AudioPanel';
+import { FilmSongs } from '@/components/audio/FilmSongs';
 import { type Transport } from '@/components/audio/shared';
 import { SuggestedSongs } from '@/components/SuggestedSongs';
 import { useAudioTools } from '@/components/audio/useVoices';
@@ -14,14 +15,15 @@ import { Segmented } from '@/components/ui/segmented';
 import { Spinner } from '@/components/ui/spinner';
 import { Tip } from '@/components/ui/tooltip';
 import { addClip, nextClipId, trackOf } from '@/lib/audio';
-import { setSongs } from '@/lib/edit';
 import { clock } from '@/lib/format';
+import { withAdded } from '@/lib/musicEdit';
 import { useMusicSuggest, type MatchSong } from '@/lib/musicMatch';
 import { toastError } from '@/lib/errors';
 import { tDynamic, useT } from '@/lib/i18n';
 import { originalTitles, shownTitle } from '@/lib/libraryTitles';
-import { fileUrl, rpc } from '@/lib/rpc';
+import { rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
+import { libraryPreviewPath, useSongPreview } from '@/lib/songPreview';
 import { useStable } from '@/lib/stable';
 import type { AudioClip, Song } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -80,7 +82,7 @@ const SoundRow = memo(function SoundRow({ item, playing, starting, onPreview, on
   );
 });
 
-export function SoundsTab({ session, transport, onSelect, request = null }: { session: Session; transport: Transport; onSelect: (id: string) => void; request?: SoundsRequest | null }): React.JSX.Element {
+export function SoundsTab({ session, transport, onSelect, onSongs, onAddSongs, onRemoveSong, request = null }: { session: Session; transport: Transport; onSelect: (id: string) => void; onSongs: (change: (songs: Song[]) => Song[]) => void; onAddSongs: () => void; onRemoveSong: (index: number) => void; request?: SoundsRequest | null }): React.JSX.Element {
   const { t } = useT();
   const tools = useAudioTools();
   // the tab is «Música»: songs first, sound effects one click away
@@ -98,10 +100,8 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
   const [answer, setAnswer] = useState<{ kind: 'sound' | 'music'; reply: ListReply } | null>(null);
   const data = answer?.kind === kind ? answer.reply : null;
   const typed = useRef(query);
-  const [playing, setPlaying] = useState<string | null>(null);
-  const [starting, setStarting] = useState<string | null>(null);
+  const { playing, starting, toggle } = useSongPreview({ onStart: () => transport.pause(), onError: (e) => toastError(t('audio.sounds.previewFailed'), e) });
   const startingSlow = useSlow(starting !== null);
-  const audio = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -118,37 +118,6 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
       clearTimeout(timer);
     };
   }, [query, kind, category, tools?.library.installed]);
-
-  useEffect(
-    () => () => {
-      audio.current?.pause();
-    },
-    [],
-  );
-
-  const preview = async (item: Item): Promise<void> => {
-    if (playing === item.id) {
-      audio.current?.pause();
-      setPlaying(null);
-      return;
-    }
-    audio.current?.pause();
-    setStarting(item.id);
-    try {
-      transport.pause();
-      const { path } = await rpc<{ path: string }>('library.preview', { id: item.id }).promise;
-      const el = (audio.current ??= new Audio());
-      el.src = fileUrl(path);
-      el.onended = () => setPlaying(null);
-      await el.play();
-      setPlaying(item.id);
-    } catch (e) {
-      setPlaying(null);
-      toastError(t('audio.sounds.previewFailed'), e);
-    } finally {
-      setStarting(null);
-    }
-  };
 
   // Music that fits the photos of this film: asked again when the photos or chapters change, never added without a click.
   const film = session.project.films[0]!;
@@ -174,10 +143,9 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
     try {
       const used = await callWorking(t('editor.toast.adding'), () => rpc<{ file: string; song: Song | null; clip: AudioClip | null }>('library.use', { id: item.id }));
       if (used.song) {
-        const current = trackOf(session.project.films[0]!, 'music')?.songs ?? [];
         // the server names library songs in Spanish: the film keeps the original title
         const song: Song = { ...used.song, title: shownTitle(await originalTitles(), item.id, used.song.title ?? '') || used.song.title };
-        session.edit((p) => setSongs(p, [...current, song]));
+        onSongs((now) => withAdded(now, [song]));
         toast.success(t('audio.sounds.songAdded'));
       } else if (used.clip) {
         const film = session.project.films[0]!;
@@ -193,19 +161,24 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
     }
   };
 
-  const onPreview = useStable((item: Item) => void preview(item));
+  const onPreview = useStable((item: Item) => void toggle(item.id, () => libraryPreviewPath(item.id)));
   const onAdd = useStable((item: Item) => void add(item).catch(() => undefined));
 
   // Interface clicks (open, back, close) have no place in a family film.
   const items = (data?.items ?? []).filter((i) => i.category !== HIDDEN_CATEGORY);
   const categories = (data?.categories ?? []).filter((c) => c.id !== HIDDEN_CATEGORY);
 
+  const filmSongs = <FilmSongs session={session} onSongs={onSongs} onAdd={onAddSongs} onRemove={onRemoveSong} onBeforePlay={() => transport.pause()} />;
+
   if (tools && !tools.library.installed) {
     return (
-      <div className="space-y-2 rounded-xl bg-raised p-4 text-sm">
-        <p className="font-medium">{t('audio.sounds.notInstalled')}</p>
-        <p className="text-xs text-muted-foreground">{t('audio.sounds.notInstalledHint')}</p>
-        <LibraryDownload />
+      <div className="space-y-4">
+        {filmSongs}
+        <div className="space-y-2 rounded-xl bg-raised p-4 text-sm">
+          <p className="font-medium">{t('audio.sounds.notInstalled')}</p>
+          <p className="text-xs text-muted-foreground">{t('audio.sounds.notInstalledHint')}</p>
+          <LibraryDownload />
+        </div>
       </div>
     );
   }
@@ -224,6 +197,12 @@ export function SoundsTab({ session, transport, onSelect, request = null }: { se
           { value: 'sound', label: t('audio.sounds.kindSounds') },
         ]}
       />
+      {kind === 'music' ? (
+        <>
+          {filmSongs}
+          <h3 className="border-t border-border pt-4 text-sm font-semibold">{t('audio.sounds.addTitle')}</h3>
+        </>
+      ) : null}
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
         <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={kind === 'music' ? t('audio.sounds.searchMusicPlaceholder') : t('audio.sounds.searchPlaceholder')} aria-label={t('common.search')} className="w-full pl-9" />

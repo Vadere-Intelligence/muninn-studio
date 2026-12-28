@@ -2,14 +2,15 @@
 import * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { toast } from 'sonner';
+import { toast, Toaster } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '../src/components/ui/tooltip';
 import { t } from '../src/lib/i18n';
 import { JobsProvider } from '../src/lib/jobs';
 import type { Session } from '../src/lib/session';
+import { shownWorking } from '../src/lib/working';
 import type { Look } from 'muninn-renderer';
-import type { Clip, Loaded, Project } from '../src/lib/types';
+import type { Clip, Loaded, Project, Song } from '../src/lib/types';
 
 // The real editor (`Editor.tsx`), mounted: the server and the WebGL player are the only stand-ins. The player remembers where it was sent; like the
 // real one, the film's reports its place with ticks and the detail's goes nowhere near the film's time (the editor does not listen to it).
@@ -419,5 +420,380 @@ describe('the real editor: a photo bigger than the biggest frame, zoomed in', ()
 
   it('unless the tests ask for the parts', async () => {
     expect(await hundred(true, true)).toBe('100 %');
+  });
+});
+
+describe('the real editor: its songs', () => {
+  const song = (name: string, duration = 20): Song => ({ file: `/m/${name}.mp3`, in: 0, duration, title: name });
+  /** What the engine leaves in the film: at a fixed photo time, only what the pictures reach. */
+  let fits = 99;
+  /** The repeats it adds to fill that time. */
+  let filler: Song[] = [];
+  let broken = false;
+  let holding = false;
+  let release: (() => void)[] = [];
+  const made = (p: Project, fitNow: unknown): Project => ({ ...p, films: p.films.map((f) => ({ ...f, tracks: { ...f.tracks, audio: f.tracks.audio.map((a) => ({ ...a, songs: (fitNow ? a.songs : [...a.songs.slice(0, fits), ...filler]).map((s) => ({ ...s, duration: s.duration || 20 })) })) } })) });
+  const updates = () => asked.filter((a) => a.method === 'project.update');
+  const list = (p: Project): string[] => p.films[0]!.tracks.audio[0]!.songs.map((s) => s.title!);
+  const rows = (): string[] => [...document.querySelectorAll('[data-testid="film-songs"] li span.font-medium')].map((e) => e.textContent!);
+  const named = (name: string, within: ParentNode = document): HTMLElement | null => [...within.querySelectorAll<HTMLElement>('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent!.trim()) === name) ?? null;
+  const notice = (): HTMLElement | null => byTestId('songs-left-out');
+  const key = (el: Element | Window, k: string): Promise<void> => act(async () => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })));
+  let added: string[] = [];
+  let toasts: Root | null = null;
+
+  const remembered = new Map<string, string>();
+  beforeEach(() => remembered.clear());
+
+  async function withSongs(songs: Song[]): Promise<void> {
+    // what the editor remembers from one film to the next (Node's own `localStorage` depends on its version, and may not be there)
+    vi.stubGlobal('localStorage', { getItem: (k: string) => remembered.get(k) ?? null, setItem: (k: string, v: string) => void remembered.set(k, v), removeItem: (k: string) => void remembered.delete(k) });
+    fits = 99;
+    filler = [];
+    broken = holding = false;
+    release = [];
+    vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} });
+    answers = {
+      'project.update': (p) => {
+        if (broken) {
+          throw new Error('damaged file');
+        }
+        const reply = { project: made(p.project as Project, p.fitNow) };
+        return holding ? new Promise((resolve) => release.push(() => resolve(reply))) : reply;
+      },
+      'preview.prepare': () => ({ plan: filmPlan(), audio: null, thumbnails: {} }),
+      // the voices and Muninn's library are not what is tested here
+      'audio.tools': () => new Promise(() => undefined),
+      'library.list': () => new Promise(() => undefined),
+      'media.waveform': () => ({ peaks: [], duration: 20 }),
+      'media.songs': (p) => ({ songs: (p.files as string[]).map((file) => ({ file, title: file.replace(/^.*\/|\..*$/g, ''), duration: 20 })) }),
+    };
+    (window.muninn as unknown as { pickSongs: () => Promise<string[]> }).pickSongs = async () => added.map((n) => `/m/${n}.mp3`);
+    const p = project();
+    p.films[0]!.tracks.audio = [{ id: 'music', kind: 'music', volume: 1, songs }] as unknown as Project['films'][number]['tracks']['audio'];
+    await open(loaded({ project: p }));
+    toast.dismiss();
+    toasts = createRoot(document.body.appendChild(document.createElement('div')));
+    await act(async () => toasts!.render(<Toaster />));
+  }
+  afterEach(async () => {
+    await act(async () => toasts?.unmount());
+  });
+  const openSongs = async (): Promise<void> => {
+    await press([...document.querySelectorAll('button')].find((b) => /^\d+ canci/.test(b.textContent!.trim())) ?? null);
+    await until(() => expect(rows().length).toBeGreaterThan(0));
+  };
+  const add = async (...names: string[]): Promise<void> => {
+    added = names;
+    await press(named(t('audio.sounds.addMine')));
+    await until(() => expect(updates().length).toBeGreaterThan(0));
+  };
+  const lots = Array.from({ length: 27 }, (_, i) => `extra ${i + 1}`);
+
+  it('says how many did not fit, the first ones, and the rest when asked; and it can be closed', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    await openSongs();
+    fits = 2;
+    await add(...lots);
+    await until(() => expect(notice()).not.toBeNull());
+    expect(notice()!.textContent).toContain('27 canciones no han entrado');
+    expect(notice()!.textContent).toContain('extra 1 · extra 2 · extra 3…');
+    expect(notice()!.textContent).not.toContain('extra 4');
+    await press(named('Ver las 27', notice()!));
+    await until(() => expect(notice()!.querySelectorAll('li')).toHaveLength(27));
+    await press(named(t('common.close'), notice()!));
+    await until(() => expect(notice()).toBeNull());
+  });
+
+  it('that notice goes away with the film it speaks of', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    await openSongs();
+    fits = 2;
+    await add(...lots);
+    await until(() => expect(notice()).not.toBeNull());
+    await press(named('Ver las 27', notice()!));
+    await act(async () => root.render(null));
+    await until(() => expect(notice()).toBeNull());
+  });
+
+  it('«Alargar la película» brings back what was left out after the songs, and not the repeats that filled the film', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    await openSongs();
+    fits = 2;
+    await add('cuatro', 'cinco');
+    await until(() => expect(notice()).not.toBeNull());
+    // a photo less, or one more: the engine fills the fixed time again
+    filler = [{ ...song('uno', 7), repeat: true }];
+    const before = updates().length;
+    await press(document.querySelectorAll('[aria-label^="Escena "][aria-pressed]')[1]!);
+    await key(window, 'Delete');
+    await until(() => expect(updates().length).toBeGreaterThan(before));
+    await openSongs();
+    await until(() => expect(rows()).toEqual(['uno', 'dos', 'uno']));
+    await press(named(t('editor.toast.lengthen'), notice()!));
+    await until(() => expect(rows()).toEqual(['uno', 'dos', 'cuatro', 'cinco']));
+    expect(updates().at(-1)!.params).toMatchObject({ newMusic: true, fitNow: true });
+    expect(list(updates().at(-1)!.params.project as Project)).toEqual(['uno', 'dos', 'cuatro', 'cinco']);
+  });
+
+  it('the notice goes with an undo, also when the songs are the same before and after', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    await openSongs();
+    fits = 2;
+    await add('tres');
+    await until(() => expect(notice()).not.toBeNull());
+    expect(rows()).toEqual(['uno', 'dos']);
+    await key(window, 'z');
+    expect(notice()).not.toBeNull();
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })));
+    await until(() => expect(notice()).toBeNull());
+  });
+
+  it('and with any other change of songs; the notice of the new one is the only one', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    await openSongs();
+    fits = 2;
+    await add('tres');
+    await until(() => expect(notice()!.textContent).toContain('tres'));
+    await add('cuatro');
+    await until(() => expect(notice()?.textContent).toContain('cuatro'));
+    await until(() => expect(document.querySelectorAll('[data-testid="songs-left-out"]')).toHaveLength(1));
+    expect(notice()!.textContent).toContain('cuatro');
+    await key(document.querySelector('[data-testid="film-songs"] [data-handle]')!, 'ArrowDown');
+    await until(() => expect(rows()).toEqual(['dos', 'uno']));
+    await until(() => expect(notice()).toBeNull());
+  });
+
+  it('one still being read when the change is undone never comes', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    await openSongs();
+    fits = 2;
+    let read: (() => void) | null = null;
+    const songsOf = answers['media.songs']!;
+    await add('tres');
+    await until(() => expect(notice()).not.toBeNull());
+    answers['media.songs'] = (p) => ((p.files as string[]).join() === '/m/cuatro.mp3' && updates().length > 1 ? new Promise((resolve) => (read = () => resolve(songsOf(p)))) : songsOf(p));
+    await add('cuatro');
+    await until(() => expect(read).not.toBeNull());
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })));
+    await until(() => expect(notice()).toBeNull());
+    await act(async () => read!());
+    await act(async () => void (await new Promise((r) => setTimeout(r, 300))));
+    expect(notice()).toBeNull();
+  });
+
+  it('a repeat is shown on the timeline, but it is not one of the songs there', async () => {
+    await withSongs([song('uno', 2), song('dos', 2), { ...song('uno', 2), repeat: true }]);
+    expect(named('2 canciones')).not.toBeNull();
+    expect(named(t('editor.musicLane.change'))).toBeNull();
+    await press([...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Línea de tiempo') ?? null);
+    await until(() => expect(document.querySelectorAll('[data-song]')).toHaveLength(2));
+    expect(document.querySelector('[data-song-repeat]')!.textContent).toBe('Se repite: uno');
+    // Alt+arrow does not take the last song past the repeat
+    await key(document.querySelectorAll('[data-song]')[1]!, 'Enter');
+    await until(() => expect(document.querySelector('[data-song="1"][aria-pressed=true]')).not.toBeNull());
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true })));
+    expect(document.querySelector('[data-song="1"][aria-pressed=true]')).not.toBeNull();
+    expect(updates()).toHaveLength(0);
+    // the only song left stays, though it is heard twice
+    await key(window, 'Delete');
+    await until(() => expect(updates()).toHaveLength(1));
+    expect(list(updates()[0]!.params.project as Project)).toEqual(['uno']);
+  });
+
+  it('with one song and its repeats, the song cannot be taken out', async () => {
+    await withSongs([song('uno'), { ...song('uno'), repeat: true }]);
+    await openSongs();
+    await press(named('Quitar uno'));
+    expect(updates()).toHaveLength(0);
+    await until(() => expect(document.body.textContent).toContain(t('editor.toast.needSong')));
+  });
+
+  /** The engine's answer once the songs have been changed: photo B lasts longer, and so do the voices than the film when there are any. */
+  const arranged = (p: Project, scale: number): Project => ({
+    ...p,
+    films: p.films.map((f) => ({
+      ...f,
+      timedTo: { songs: [], arranged: true },
+      tracks: { visual: f.tracks.visual.map((c) => (c.id === 'b' ? { ...c, duration: 4 * scale } : c)), audio: f.tracks.audio.map((a) => ({ ...a, songs: a.songs.slice(0, fits).map((s) => ({ ...s, duration: s.duration || 20 })) })) },
+    })),
+  });
+  const times = (text: string): number => document.body.textContent!.split(text).length - 1;
+
+  it('says once that the photos last something else, and how to keep the length of one', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    let scale = 2;
+    answers['project.update'] = (p) => ({ project: arranged(p.project as Project, scale) });
+    await openSongs();
+    await key(document.querySelector('[data-testid="film-songs"] [data-handle]')!, 'ArrowDown');
+    await until(() => expect(document.body.textContent).toContain(t('editor.toast.newLengths')));
+    expect(document.body.textContent).toContain(t('editor.toast.newLengthsHint'));
+    scale = 3;
+    await key(document.querySelector('[data-testid="film-songs"] [data-handle]')!, 'ArrowDown');
+    await until(() => expect(updates()).toHaveLength(2));
+    // (it speaks of the change before, so it goes, and does not come again)
+    await until(() => expect(times(t('editor.toast.newLengths'))).toBe(0));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 100))));
+    expect(times(t('editor.toast.newLengths'))).toBe(0);
+  });
+
+  it('not next to the notice of the songs that did not fit, nor with an edit while that one is there: once it is closed', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    answers['project.update'] = (p) => ({ project: arranged(p.project as Project, 2) });
+    await openSongs();
+    fits = 2;
+    await add('tres');
+    await until(() => expect(notice()).not.toBeNull());
+    const edit = async (): Promise<void> => {
+      const before = updates().length;
+      await press(document.querySelectorAll('[aria-label^="Escena "][aria-pressed]')[0]!);
+      await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, bubbles: true })));
+      await until(() => expect(updates().length).toBeGreaterThan(before));
+      await act(async () => void (await new Promise((r) => setTimeout(r, 150))));
+    };
+    expect(times(t('editor.toast.newLengths'))).toBe(0);
+    await edit();
+    expect(notice()).not.toBeNull();
+    expect(times(t('editor.toast.newLengths'))).toBe(0);
+
+    await press([...notice()!.querySelectorAll('button')].at(-1)!);
+    await until(() => expect(notice()).toBeNull());
+    await edit();
+    await until(() => expect(times(t('editor.toast.newLengths'))).toBe(1));
+  });
+
+  /** The most notices that are on the screen at once from now on, also while one goes and another comes. */
+  const crowd = (): { most: number; stop: () => void } => {
+    const seen = { most: 0, stop: (): void => watcher.disconnect() };
+    const count = (): void => void (seen.most = Math.max(seen.most, document.querySelectorAll('[data-sonner-toast]').length));
+    const watcher = new MutationObserver(count);
+    watcher.observe(document.body, { childList: true, subtree: true });
+    return seen;
+  };
+  const down = (): Promise<void> => key(document.querySelector('[data-testid="film-songs"] [data-handle]')!, 'ArrowDown');
+
+  it('one goes before the next one comes', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    answers['project.update'] = (p) => ({ project: arranged(p.project as Project, 2) });
+    await openSongs();
+    await until(() => expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(0));
+    const seen = crowd();
+    await down();
+    await until(() => expect(times(t('editor.toast.newLengths'))).toBe(1));
+    fits = 2;
+    await add('tres');
+    await until(() => expect(notice()).not.toBeNull());
+    expect(times(t('editor.toast.newLengths'))).toBe(0);
+    // the same songs left out of another change: the notice of the one before goes first
+    await add('cuatro');
+    await until(() => expect(notice()?.textContent).toContain('cuatro'));
+    seen.stop();
+    expect(seen.most).toBe(1);
+  });
+
+  it('nothing is said of the photos when they have a fixed time, nor after «Alargar la película»', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    const timed = (q: Project, timing: object): Project => ({ ...q, films: q.films.map((f) => ({ ...f, timing: { ...f.timing, ...timing } })) });
+    answers['project.update'] = (q) => ({ project: timed(arranged(q.project as Project, 2), q.fitNow ? { fitStamp: 'x' } : {}) });
+    await openSongs();
+    fits = 2;
+    await add('tres');
+    await until(() => expect(notice()).not.toBeNull());
+    fits = 99;
+    await press(named(t('editor.toast.lengthen'), notice()!));
+    await until(() => expect(rows()).toEqual(['uno', 'dos', 'tres']));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 500))));
+    expect(times(t('editor.toast.newLengths'))).toBe(0);
+  });
+
+  it('«Empujar lo que viene después» says why it does nothing once the songs have changed', async () => {
+    remembered.set('muninn.ripple', 'off');
+    await withSongs([song('uno'), song('dos')]);
+    const tab = (name: string): Promise<void> => press([...document.querySelectorAll('button')].find((b) => b.textContent!.trim() === name) ?? null);
+    const push = (): HTMLElement => [...document.querySelectorAll('button')].find((b) => b.textContent!.trim() === t('timeline.ripple'))!;
+    await tab(t('editor.mode.timeline'));
+    await until(() => expect(push()).toBeTruthy());
+    // the choice of the last time, and the new one kept for the next
+    expect(push().getAttribute('aria-pressed')).toBe('false');
+    await press(push());
+    expect(push().getAttribute('aria-pressed')).toBe('true');
+    expect(remembered.get('muninn.ripple')).toBe('on');
+    expect(push().getAttribute('aria-disabled')).toBeNull();
+
+    answers['project.update'] = (p) => ({ project: arranged(p.project as Project, 1) });
+    await tab(t('editor.mode.board'));
+    await openSongs();
+    await down();
+    await tab(t('editor.mode.timeline'));
+    await until(() => expect(push()?.getAttribute('aria-disabled')).toBe('true'));
+    await press(push());
+    expect(push().getAttribute('aria-pressed')).toBe('false');
+    expect(remembered.get('muninn.ripple')).toBe('on');
+  });
+
+  it('says that the voices do not fit one after another', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    const voice = (id: string, start: number) => ({ id, file: `/m/${id}.wav`, start, duration: 6, hook: { to: 'b', at: 0, of: 4, start } });
+    answers['project.update'] = (p) => {
+      const next = arranged(p.project as Project, 2);
+      next.films[0]!.tracks.audio.push({ id: 'voice', kind: 'voice', volume: 1, songs: [], clips: [voice('v1', 1), voice('v2', 2)] });
+      return { project: next };
+    };
+    await openSongs();
+    await key(document.querySelector('[data-testid="film-songs"] [data-handle]')!, 'ArrowDown');
+    await until(() => expect(document.body.textContent).toContain(t('editor.toast.voicesAtOnce')));
+    expect(times(t('editor.toast.newLengths'))).toBe(0);
+  });
+
+  it('a song that cannot be used is not told as one that did not fit, not even after the next edit', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    await openSongs();
+    broken = true;
+    await add('rota');
+    await until(() => expect(rows()).toEqual(['uno', 'dos']));
+    broken = false;
+    const before = updates().length;
+    const strip = document.querySelectorAll('[aria-label^="Escena "][aria-pressed]');
+    await press(strip[1]!);
+    await key(window, 'Delete');
+    await until(() => expect(updates().length).toBeGreaterThan(before));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 100))));
+    expect(notice()).toBeNull();
+  });
+
+  it('nor are the ones of a change that was cancelled', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    await openSongs();
+    holding = true;
+    await add('tres');
+    expect(rows()).toEqual(['uno', 'dos', 'tres']);
+    await until(() => expect(shownWorking()?.onCancel).toBeTruthy());
+    await act(async () => shownWorking()!.onCancel!());
+    await until(() => expect(rows()).toEqual(['uno', 'dos']));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 100))));
+    expect(notice()).toBeNull();
+  }, 15_000);
+
+  it('Supr takes out the song that was selected, wherever it has gone since', async () => {
+    await withSongs([song('uno', 2), song('dos', 2), song('tres', 2)]);
+    await press([...document.querySelectorAll('[role=tab]')].find((b) => b.textContent === 'Línea de tiempo') ?? null);
+    await until(() => expect(document.querySelectorAll('[data-song]')).toHaveLength(3));
+    await key(document.querySelector('[data-song]')!, 'Enter');
+    await until(() => expect(document.querySelector('[data-song][aria-pressed=true]')).not.toBeNull());
+    await press([...document.querySelectorAll('[role=tab], [role=radio]')].find((b) => b.textContent === 'Música') ?? null);
+    await until(() => expect(rows()).toEqual(['uno', 'dos', 'tres']));
+    await key(document.querySelector('[data-testid="film-songs"] [data-handle]')!, 'ArrowDown');
+    await until(() => expect(rows()).toEqual(['dos', 'uno', 'tres']));
+    await key(window, 'Delete');
+    await until(() => expect(rows()).toEqual(['dos', 'tres']));
+  });
+
+  it('the ✕ of the strip under the preview says so, with its undo', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    await until(() => expect(named('Quitar dos')).not.toBeNull());
+    holding = true;
+    await press(named('Quitar dos'));
+    await until(() => expect(document.body.textContent).toContain('Canción quitada: dos'));
+    expect(list(updates().at(-1)!.params.project as Project)).toEqual(['uno']);
   });
 });

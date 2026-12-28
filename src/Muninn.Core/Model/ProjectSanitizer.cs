@@ -94,16 +94,20 @@ public static class ProjectSanitizer
         return film with
         {
             Chapters = Items(film.Chapters),
-            Titles = Items(film.Titles),
-            TextItems = Items(film.TextItems),
-            Overlays = Items(film.Overlays),
+            Titles = Items(film.Titles).Select(t => t with { Hook = Sane(t.Hook) }).ToList(),
+            TextItems = Items(film.TextItems).Select(t => t with { Hook = Sane(t.Hook) }).ToList(),
+            Overlays = Items(film.Overlays).Select(o => o with { Hook = Sane(o.Hook) }).ToList(),
             Excluded = Items(film.Excluded).Select(e => e.Reasons is null ? e with { Reasons = new List<string>() } : e).ToList(),
             FadeIn = Range(film.FadeIn, 0, 30, 0.6),
             FadeOut = Range(film.FadeOut, 0, 30, 2.0),
             MusicUnderVideo = Range(film.MusicUnderVideo, 0, 1, 1),
             Highlights = SanitizeHighlights(film.Highlights),
             MotionPhotos = film.MotionPhotos is { } film1 && !MotionModes.IsValid(film1) ? null : film.MotionPhotos,
-            Intro = film.Intro is { } intro ? intro with { Duration = Range(intro.Duration, 0, 60, 4.5) } : null,
+            Intro = film.Intro is { } intro ? intro with { Duration = Range(intro.Duration, 0, 60, 4.5), Own = Sane(intro.Own) } : null,
+            TimedTo = film.TimedTo is { Songs: { } timed } && timed.All(t => t is { File: not null })
+                ? film.TimedTo with { Scenes = film.TimedTo.Scenes is { Count: > 0 } scenes && scenes.All(s => s is { Id: not null, Seconds: > 0 } && double.IsFinite(s.Start + s.Seconds)) ? scenes : null }
+                : null,
+            Subtitles = film.Subtitles is { Cues: { } cues } subtitles ? subtitles with { Cues = Items(cues).Select(c => c with { Hook = Sane(c.Hook) }).ToList() } : film.Subtitles,
             Tracks = tracks with
             {
                 Visual = ClampTransitions(Items(tracks.Visual).Select(SanitizeClip).ToList()),
@@ -111,6 +115,11 @@ public static class ProjectSanitizer
             },
         };
     }
+
+    /// <summary>What the engine remembers of a length or a place; one that cannot be right is dropped, and the thing is where it is and lasts what it lasts.</summary>
+    private static OwnLength? Sane(OwnLength? own) => own is { Seconds: > 0 and <= MaxVideoSeconds } && double.IsFinite(own.Now) ? own : null;
+
+    private static SceneHook? Sane(SceneHook? hook) => hook is { To: not null, Of: >= 0 and <= MaxVideoSeconds } && Math.Abs(hook.At) <= MaxVideoSeconds && double.IsFinite(hook.Start) && double.IsFinite(hook.Source ?? 0) ? hook : null;
 
     private static HighlightSettings SanitizeHighlights(HighlightSettings? settings)
     {
@@ -126,9 +135,14 @@ public static class ProjectSanitizer
 
     private static Clip SanitizeClip(Clip clip)
     {
+        if (clip.Own is not null && Sane(clip.Own) is null)
+        {
+            clip = clip with { Own = null };
+        }
+
         var max = clip.Kind == ClipKind.Video ? MaxVideoSeconds : MaxStillSeconds;
         var duration = Range(clip.Duration, MinSceneSeconds, max, Math.Min(4, max));
-        var transition = clip.Transition is { } t ? t with { Duration = Range(t.Duration, 0, duration, Math.Min(1, duration)) } : null;
+        var transition = clip.Transition is { } t ? t with { Duration = Range(t.Duration, 0, duration, Math.Min(1, duration)), Own = Sane(t.Own) } : null;
         var changed = duration != clip.Duration || !ReferenceEquals(transition, clip.Transition) && transition != clip.Transition;
         var inPoint = Range(clip.In, 0, MaxSourceOffset, 0);
         double? speed = clip.Speed is { } legacy ? Range(legacy, 0.1, 16, 1) : null;
@@ -199,11 +213,13 @@ public static class ProjectSanitizer
         {
             Volume = Range(track.Volume, 0, 8, 1),
             Crossfade = Range(track.Crossfade, 0, 60, 0),
-            Envelope = Items(track.Envelope),
+            OwnCrossfade = Sane(track.OwnCrossfade),
+            Envelope = Items(track.Envelope).Select(p => p.Hook is null ? p : p with { Hook = Sane(p.Hook) }).ToList(),
             Songs = Items(track.Songs).Select(s => s with
             {
                 In = Range(s.In, 0, MaxSourceOffset, 0),
                 Duration = Range(s.Duration, 0, MaxVideoSeconds, Math.Min(s.Duration, MaxVideoSeconds)),
+                Own = Sane(s.Own),
                 Volume = Range(s.Volume, 0, 8, 1),
                 FadeIn = Range(s.FadeIn, 0, 60, 0),
                 FadeOut = Range(s.FadeOut, 0, 60, 0),
@@ -211,6 +227,7 @@ public static class ProjectSanitizer
             Clips = Items(track.Clips).Select(c => c with
             {
                 Start = Range(c.Start, 0, MaxVideoSeconds, 0),
+                Hook = Sane(c.Hook),
                 In = Range(c.In, 0, MaxSourceOffset, 0),
                 Duration = Range(c.Duration, 0, MaxVideoSeconds, 0),
                 Volume = Range(c.Volume, 0, 8, 1),

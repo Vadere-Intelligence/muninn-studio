@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { journey, Muninn } from '../lib/app';
-import { songName } from '../lib/media-tools';
+import { heardSong, watchPlayers } from '../lib/heard';
+import { run, songName } from '../lib/media-tools';
 
 /** Start screen specifics: dropping a folder and songs, the check screen with missing parts, recent projects, theme switch. */
 const j = journey({ name: '10-start' });
@@ -62,6 +63,88 @@ test.describe('start screen', () => {
     await dropFiles(m, [opus], { x: 300, y: 300 });
     await expect(list.getByRole('listitem')).toHaveCount(before + 2, { timeout: 10000 });
     await m.shot('dropped-more-songs', info);
+  });
+
+  test('a song of the list can be heard to know which one it is, also one the interface cannot play by itself', async ({}, info) => {
+    const m = j.m();
+    const page = m.page;
+    const alac = path.join(m.dir, 'dropped-songs', 'del iPhone.m4a');
+    run('ffmpeg', ['-v', 'error', '-y', '-i', m.media.songs[0]!, '-t', '12', '-vn', '-c:a', 'alac', alac]);
+    const box = (await page.getByTestId('music-panel').boundingBox())!;
+    await dropFiles(m, [alac], { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    await expect(page.getByRole('button', { name: 'Escuchar del iPhone' })).toBeEnabled({ timeout: 10000 });
+    await watchPlayers(page);
+    const list = page.getByRole('list', { name: 'Canciones, en orden de reproducción' });
+
+    await list.getByRole('button', { name: /^Escuchar/ }).first().click();
+    await expect.poll(async () => (await heardSong(page))?.time ?? 0, { timeout: 20000 }).toBeGreaterThan(0.3);
+    await m.shot('listening', info);
+    await page.getByRole('button', { name: 'Escuchar del iPhone' }).click();
+    await expect.poll(async () => (await heardSong(page))?.src ?? '', { timeout: 20000 }).toMatch(/-decoded\.flac/);
+    await expect.poll(async () => (await heardSong(page))?.time ?? 0).toBeGreaterThan(0.3);
+    await page.getByRole('button', { name: 'Parar del iPhone' }).click();
+    await expect.poll(() => heardSong(page)).toBeNull();
+  });
+
+  test('with 29 songs, few photos and one that cannot be heard, the list and what is around it can be used', async ({}, info) => {
+    const m = await Muninn.launch({ name: '10-start-29-songs' });
+    try {
+      const page = m.page;
+      await m.passCheck();
+      const dir = path.join(m.dir, 'songs');
+      mkdirSync(dir, { recursive: true });
+      const names = ['Jingle Bell Rock', 'Santa Claus Is Comin’ to Town (Live at C.W. Post College, Greenvale, NY, December 1975)', 'Noche de paz', 'Feliz Navidad'];
+      const songs = Array.from({ length: 29 }, (_, k) => path.join(dir, `${String(k + 1).padStart(2, '0')}.mp3`));
+      songs.forEach((file, k) => run('ffmpeg', ['-v', 'error', '-y', '-i', m.media.songs[0]!, '-t', '20', '-metadata', `title=${names[k % 4]} ${k + 1}`, '-metadata', 'artist=Bruce Springsteen & The E Street Band', '-c', 'copy', file]));
+      await m.setDialogs({ folder: m.media.short, songs });
+      await page.getByRole('button', { name: 'Elegir la carpeta de fotos' }).click();
+      await page.getByRole('radio', { name: 'Mis canciones' }).click();
+      await page.getByText('Arrastra tus canciones aquí').click();
+      const note = page.getByTestId('music-cut-note');
+      await expect(note).toContainText(/\d+ canciones se quedan fuera/, { timeout: 30000 });
+      const list = page.getByRole('list', { name: 'Canciones, en orden de reproducción' });
+      await expect(list.getByRole('listitem')).toHaveCount(29);
+
+      // the first song is gone from the disk: its row says so
+      rmSync(songs[0]!);
+      await list.getByRole('button', { name: 'Escuchar Jingle Bell Rock 1', exact: true }).click();
+      await expect(list.getByRole('alert')).toContainText('No se puede oír esa canción', { timeout: 20000 });
+
+      for (const [width, height] of [[1280, 720], [1100, 640], [1920, 1080]] as const) {
+        await m.size(width, height);
+        const box = async (of: ReturnType<typeof page.locator>): Promise<{ top: number; bottom: number }> => {
+          const b = (await of.boundingBox())!;
+          return { top: b.y, bottom: b.y + b.height };
+        };
+        const at = `${width}x${height}`;
+        const panel = await box(page.getByTestId('music-panel'));
+        const styles = await box(page.getByRole('region', { name: 'Estilo de la película' }));
+        expect((await box(note)).bottom, `${at}: the note stays in its panel`).toBeLessThanOrEqual(panel.bottom);
+        expect(panel.bottom, `${at}: and the panel over the styles`).toBeLessThanOrEqual(styles.top);
+        const rows = await box(list);
+        expect(rows.bottom - rows.top, `${at}: room for two songs`).toBeGreaterThanOrEqual(height < 720 ? 60 : 110);
+        // what a person presses is what is there
+        for (const name of ['fill-music', 'start-blank']) {
+          expect(await page.getByTestId(name).evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          }), `${at}: ${name} can be pressed`).toBe(true);
+        }
+        await m.shot(`29-songs-${at}`, info);
+      }
+
+      await m.size(1280, 720);
+      await note.getByRole('button', { name: /^Ver las \d+$/ }).click();
+      const all = page.getByRole('list', { name: 'Canciones que se quedan fuera' });
+      await expect(all.getByRole('listitem').last()).toHaveText('Jingle Bell Rock 29');
+      await m.shot('29-songs-left-out', info);
+      await page.keyboard.press('Escape');
+      await page.getByTestId('fill-music').click();
+      await expect(page.getByTestId('fill-music')).toBeChecked();
+      await expect(note).toContainText('La película durará lo mismo que la música');
+    } finally {
+      await m.close();
+    }
   });
 
   test('theme switch changes the whole window and is remembered', async ({}, info) => {

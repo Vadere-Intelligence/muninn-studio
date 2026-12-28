@@ -75,6 +75,7 @@ public sealed partial class AppMethods
             };
         }
 
+        project = await FillSongLengths(project, ctx.Cancellation).ConfigureAwait(false);
         project = await NormalizeAndRetime(project, null, null, null, p.UseAi, ctx.Cancellation).ConfigureAwait(false);
         // songs of Muninn's own music keep their credit, as in a film made by the director
         project = AutoMontage.AttachLibraryCredits(project, new Muninn.Core.Audio.AudioLibrary());

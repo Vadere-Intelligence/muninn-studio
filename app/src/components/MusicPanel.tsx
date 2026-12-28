@@ -1,18 +1,21 @@
-import { Check, GripVertical, TriangleAlert, Music2, Pause, Play, Plus, VolumeX, X } from 'lucide-react';
+import { Check, Music2, Pause, Play, Plus, VolumeX } from 'lucide-react';
 import * as React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { useSlow } from '@/lib/slow';
 import { Segmented } from '@/components/ui/segmented';
 import { Spinner } from '@/components/ui/spinner';
 import { Tip } from '@/components/ui/tooltip';
 import { friendlyError } from '@/lib/errors';
-import { fileUrl, rpc } from '@/lib/rpc';
-import { baseName, clock, songTitle } from '@/lib/format';
+import { rpc } from '@/lib/rpc';
+import { clock, songTitle } from '@/lib/format';
 import { tDynamic, useT } from '@/lib/i18n';
+import { SongRows } from '@/components/SongRows';
 import { SuggestedSongs } from '@/components/SuggestedSongs';
 import type { MatchSong, MatchState } from '@/lib/musicMatch';
 import { moodForTheme, proposeSongs, type LibrarySong, type Mood } from '@/lib/startMusic';
+import { libraryPreviewPath, useSongPreview } from '@/lib/songPreview';
+import { moveSong } from '@/lib/timeline';
 import type { SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
@@ -100,7 +103,7 @@ export function MusicPanel({ mode, onModeChange, library, songs, setSongs, info,
     { value: 'none', label: t('music.panel.none') },
   ];
   return (
-    <section aria-label={t('music.panel.aria')} data-drop-zone="songs" data-testid="music-panel" className={cn('flex min-h-0 flex-col gap-3 rounded-xl border bg-surface p-4 transition-colors', dropActive ? 'border-accent bg-accent/10' : 'border-border')}>
+    <section aria-label={t('music.panel.aria')} data-drop-zone="songs" data-testid="music-panel" className={cn('flex min-h-0 flex-col gap-3 rounded-xl border bg-surface p-4 transition-colors [@media(max-height:800px)]:gap-2 [@media(max-height:800px)]:p-3', dropActive ? 'border-accent bg-accent/10' : 'border-border')}>
       <Segmented label={t('music.panel.sourceLabel')} value={mode} onChange={onModeChange} options={options} fill />
       {mode === 'muninn' && library ? (
         <LibraryList library={library} songs={songs} setSongs={setSongs} fromLibrary={fromLibrary} onAddLibrary={onAddLibrary} themeId={themeId} themeName={themeName} musicSeconds={musicSeconds} match={match} onAddMatch={onAddMatch} onPickForMe={onPickForMe} />
@@ -153,45 +156,18 @@ function LibraryList({
   // Songs keep their original title in every language (see `libraryTitles`), so they are listed in its order.
   const shown = useMemo(() => (mood ? library.items.filter((i) => i.category === mood) : library.items).slice().sort((a, b) => a.title.localeCompare(b.title, locale)), [library.items, mood, locale]);
   const proposal = useMemo(() => (suggested ? proposeSongs(library.items, suggested) : []), [library.items, suggested]);
-  const [playing, setPlaying] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const slow = useSlow(busy !== null);
-  const [starting, setStarting] = useState<string | null>(null);
-  const startingSlow = useSlow(starting !== null);
   const [problem, setProblem] = useState<string | null>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
-
-  useEffect(
-    () => () => {
-      audio.current?.pause();
-    },
-    [],
-  );
+  const listen = useSongPreview({ onError: (e) => setProblem(t('music.panel.playFailed', { detail: friendlyError(e) })) });
+  const { playing, starting } = listen;
+  const startingSlow = useSlow(starting !== null);
 
   const fileOf = useCallback((item: LibrarySong): string | null => Object.keys(fromLibrary).find((f) => fromLibrary[f]?.id === item.id && songs.includes(f)) ?? null, [fromLibrary, songs]);
 
-  const preview = async (item: LibrarySong): Promise<void> => {
-    if (playing === item.id) {
-      audio.current?.pause();
-      setPlaying(null);
-      return;
-    }
-    audio.current?.pause();
+  const preview = (item: LibrarySong): Promise<void> => {
     setProblem(null);
-    setStarting(item.id);
-    try {
-      const { path } = await rpc<{ path: string }>('library.preview', { id: item.id }).promise;
-      const el = (audio.current ??= new Audio());
-      el.src = fileUrl(path);
-      el.onended = () => setPlaying(null);
-      await el.play();
-      setPlaying(item.id);
-    } catch (e) {
-      setPlaying(null);
-      setProblem(t('music.panel.playFailed', { detail: friendlyError(e) }));
-    } finally {
-      setStarting(null);
-    }
+    return listen.toggle(item.id, () => libraryPreviewPath(item.id));
   };
 
   const toggle = async (item: LibrarySong): Promise<void> => {
@@ -308,19 +284,6 @@ function LibraryList({
 
 function OwnList({ songs, setSongs, info, fromLibrary, musicSeconds, onPickOwn }: Pick<Props, 'songs' | 'setSongs' | 'info' | 'fromLibrary' | 'musicSeconds' | 'onPickOwn'>): React.JSX.Element {
   const { t } = useT();
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [dragOver, setDragOver] = useState<number | null>(null);
-  const moveSong = (from: number, to: number): void => {
-    setSongs((prev) => {
-      if (from === to || to < 0 || to >= prev.length) {
-        return prev;
-      }
-      const next = [...prev];
-      const [item] = next.splice(from, 1);
-      next.splice(to, 0, item as string);
-      return next;
-    });
-  };
   if (songs.length === 0) {
     return (
       <button
@@ -338,71 +301,26 @@ function OwnList({ songs, setSongs, info, fromLibrary, musicSeconds, onPickOwn }
       </button>
     );
   }
+  const rows = songs.map((s) => {
+    const known = fromLibrary[s];
+    return {
+      key: s,
+      file: s,
+      title: known ? known.title : (info[s]?.title ?? songTitle(s)),
+      subtitle: known ? known.author : (info[s]?.artist ?? undefined),
+      seconds: info[s]?.duration ?? known?.duration,
+      problem: info[s]?.error ?? null,
+    };
+  });
   return (
     <>
-      <ul className="-mr-2 flex min-h-[96px] flex-1 flex-col gap-1.5 overflow-y-auto pr-2" aria-label={t('music.panel.ownList')}>
-        {songs.map((s, i) => {
-          const known = fromLibrary[s];
-          const title = known ? known.title : (info[s]?.title ?? songTitle(s));
-          const subtitle = known ? known.author : (info[s]?.artist ?? '');
-          const length = info[s]?.duration ?? known?.duration;
-          const problem = info[s]?.error ?? null;
-          return (
-            <li
-              key={s}
-              draggable
-              onDragStart={(e) => {
-                e.dataTransfer.setData('application/x-muninn-song', String(i));
-                e.dataTransfer.effectAllowed = 'move';
-                setDragFrom(i);
-              }}
-              onDragOver={(e) => {
-                if (dragFrom !== null) {
-                  e.preventDefault();
-                  setDragOver(i);
-                }
-              }}
-              onDrop={(e) => {
-                if (dragFrom !== null) {
-                  e.preventDefault();
-                  moveSong(dragFrom, i);
-                }
-                setDragFrom(null);
-                setDragOver(null);
-              }}
-              onDragEnd={() => {
-                setDragFrom(null);
-                setDragOver(null);
-              }}
-              className={cn(
-                'group flex h-12 shrink-0 items-center gap-2 rounded-lg bg-raised pl-2 pr-1 transition-[box-shadow,opacity]',
-                dragOver === i && dragFrom !== i && 'shadow-[0_-2px_0_0_var(--accent)]',
-                dragFrom === i && 'opacity-40',
-              )}
-            >
-              <GripVertical className="size-4 shrink-0 cursor-grab text-muted-foreground" aria-hidden="true" />
-              <span className="min-w-0 flex-1" title={baseName(s)}>
-                <span className="block truncate text-sm font-medium">{title}</span>
-                {problem ? (
-                  <span className="flex items-center gap-1 truncate text-xs text-destructive" title={problem}>
-                    <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" /> <span className="truncate">{problem}</span>
-                  </span>
-                ) : length ? (
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {subtitle ? `${subtitle} · ` : ''}
-                    {clock(length)}
-                  </span>
-                ) : null}
-              </span>
-              <Tip label={t('music.panel.remove')}>
-                <Button variant="ghost" size="icon" className="size-8" onClick={() => setSongs((p) => p.filter((x) => x !== s))} aria-label={t('music.panel.removeTitle', { title })}>
-                  <X />
-                </Button>
-              </Tip>
-            </li>
-          );
-        })}
-      </ul>
+      <SongRows
+        rows={rows}
+        label={t('music.panel.ownList')}
+        onMove={(from, to) => setSongs((prev) => moveSong(prev, from, to))}
+        onRemove={(i) => setSongs((prev) => prev.filter((_, k) => k !== i))}
+        className="-mr-2 min-h-[96px] flex-1 pr-2 pt-0.5 [@media(max-height:700px)]:min-h-[56px]"
+      />
       <div className="flex shrink-0 items-center justify-between gap-3">
         <Summary songs={songs} musicSeconds={musicSeconds} hint={songs.length > 1 ? t('music.panel.reorderHint') : undefined} />
         <Button variant="ghost" className="h-8 shrink-0 px-3" onClick={onPickOwn}>

@@ -299,6 +299,7 @@ public sealed partial class AppMethods
             }
 
             Send("render", 0, 0);
+            sources = await DiscBuilder.RefreshProjectsAsync(sources, PutRight, cts.Token).ConfigureAwait(false);
             sources = await CheckFaceBlurAsync(sources, _cacheDir, cts.Token).ConfigureAwait(false);
             var options = new DiscOptions
             {

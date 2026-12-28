@@ -151,7 +151,7 @@ public static class DiscCommand
         var sources = new List<DiscBuilder.FilmSource>();
         foreach (var path in paths)
         {
-            var project = Project.Load(path);
+            var project = Muninn.Core.Directing.Retimer.Settle(Project.Load(path));
             foreach (var film in project.Films)
             {
                 sources.Add(new DiscBuilder.FilmSource(project, film));

@@ -5,7 +5,7 @@ import { t } from './i18n';
 import { rpc, type CallHandle } from './rpc';
 import { sectionLengths } from './sectionInfo';
 import { addSection, newSectionName, viewOf } from './sections';
-import { setSongs } from './edit';
+import { arrangeSongs, NEW_MUSIC_FITTED } from './musicEdit';
 import type { BlankProjectRequest, EditReply, Loaded, NewProjectRequest, PreviewReply, Progress, Project, ProjectReply } from './types';
 
 /** Where a new section comes from: photos and music as a new film, by hand, or a film saved before (with all its sections). */
@@ -29,7 +29,7 @@ export function makeSection(path: string, source: SectionSource, onProgress: (p:
       const { fillMusic, libraryIds, ...server } = source.film;
       const made = (await step(rpc<ProjectReply>('project.new', { ...server, ...shape }, onProgress))) as ProjectReply & { skipped?: Skipped };
       const songs = fillMusic ? await fullPlaylist(made.project, source.film.songs, libraryIds).catch(() => null) : null;
-      const project = songs ? (await step(rpc<EditReply>('project.update', { project: setSongs(made.project, songs), includePlan: false, fitNow: true }))).project : made.project;
+      const project = songs ? (await step(rpc<EditReply>('project.update', { project: arrangeSongs(made.project, () => songs, true), includePlan: false, ...NEW_MUSIC_FITTED.options }))).project : made.project;
       return { project, skipped: made.skipped };
     }
     if ('blank' in source) {

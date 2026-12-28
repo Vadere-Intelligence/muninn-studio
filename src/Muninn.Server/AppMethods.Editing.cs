@@ -15,10 +15,12 @@ public sealed record SongsParams(List<string> Files);
 
 public sealed record WaveformParams(string File, int Buckets = 400);
 
+public sealed record SongPreviewParams(string File);
+
 public sealed record InfoParams(string Path);
 
 /// <param name="Theme">A film theme id to apply first (see <c>theme.list</c>), or <c>none</c> to take the current one off. Null leaves the theme as it is.</param>
-public sealed record UpdateParams(Project Project, Dictionary<string, double?>? Durations = null, long? ShuffleTransitions = null, string? Style = null, bool UseAi = true, string? Theme = null, bool IncludePlan = true, bool FitNow = false);
+public sealed record UpdateParams(Project Project, Dictionary<string, double?>? Durations = null, long? ShuffleTransitions = null, string? Style = null, bool UseAi = true, string? Theme = null, bool IncludePlan = true, bool FitNow = false, bool NewMusic = false);
 
 public sealed record ProjectOnlyParams(Project Project);
 
@@ -38,6 +40,7 @@ public sealed partial class AppMethods
     {
         rpc.Register("media.songs", Songs);
         rpc.Register("media.waveform", Waveform);
+        rpc.Register("media.songPreview", SongPreview);
         rpc.Register("media.info", Info);
         rpc.Register("transition.list", TransitionList);
         rpc.Register("transition.setPrefs", TransitionSetPrefs);
@@ -164,6 +167,54 @@ public sealed partial class AppMethods
         return info;
     }
 
+    /// <summary>What the interface (Chromium) plays as it is, by extension: the container and the codecs. Anything else (ALAC, WMA, a file with the wrong extension) is decoded to FLAC.</summary>
+    private static readonly Dictionary<string, (string Container, string[] Codecs)> PlayableSongs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".mp3"] = ("mp3", ["mp3"]),
+        [".m4a"] = ("mov,mp4,m4a,3gp,3g2,mj2", ["aac"]),
+        [".aac"] = ("aac", ["aac"]),
+        [".flac"] = ("flac", ["flac"]),
+        [".wav"] = ("wav", ["pcm_s16le", "pcm_s24le", "pcm_f32le", "pcm_u8"]),
+        [".ogg"] = ("ogg", ["vorbis", "opus", "flac"]),
+        [".opus"] = ("ogg", ["opus"]),
+    };
+
+    /// <summary>A copy of one of the person's songs in the app's cache, where the interface can play it (it reads nothing outside its cache).</summary>
+    private async Task<object?> SongPreview(RpcContext ctx)
+    {
+        var p = ctx.Get<SongPreviewParams>();
+        RequireFile(p.File);
+        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(FileKey(p.File)))).ToLowerInvariant()[..20];
+        var dir = Path.Combine(_cacheDir, "library-preview");
+        Directory.CreateDirectory(dir);
+        var extension = Path.GetExtension(p.File).ToLowerInvariant();
+        var copy = Path.Combine(dir, "song-" + key + extension);
+        var decoded = Path.Combine(dir, "song-" + key + "-decoded.flac");
+        if (new[] { copy, decoded }.FirstOrDefault(File.Exists) is { } ready)
+        {
+            Muninn.Core.Processing.CacheFile.Touch(ready);
+            return new { path = ready };
+        }
+
+        var (container, codec) = await MediaProbe.ProbeAudioKindAsync(p.File, ctx.Cancellation).ConfigureAwait(false);
+        if (codec is null)
+        {
+            throw ErrorCatalog.Error(ErrorCatalog.UnreadableSong, p.File);
+        }
+
+        if (PlayableSongs.TryGetValue(extension, out var playable) && playable.Container == container && playable.Codecs.Contains(codec))
+        {
+            WriteCacheFile(copy, partial => Muninn.Core.Processing.CacheFile.CopyIn(p.File, partial));
+            return new { path = copy };
+        }
+
+        await WriteCacheFileAsync(decoded, partial => Muninn.Core.Processing.ProcessRunner.RunCheckedAsync(
+            "ffmpeg",
+            new[] { "-v", "error", "-y", "-i", p.File, "-map", "0:a:0", "-vn", "-ac", "2", "-ar", "48000", "-sample_fmt", "s16", "-c:a", "flac", "-compression_level", "0", partial },
+            cancellationToken: ctx.Cancellation)).ConfigureAwait(false);
+        return new { path = decoded };
+    }
+
     private async Task<object?> Waveform(RpcContext ctx)
     {
         var p = ctx.Get<WaveformParams>();
@@ -288,7 +339,8 @@ public sealed partial class AppMethods
     }
 
     /// <summary>Songs the client added with a zero length play in full.</summary>
-    private static async Task<Project> FillSongLengths(Project project, CancellationToken ct)
+    /// <param name="skipMissing">A song whose file is not there keeps no length instead of being an error.</param>
+    private static async Task<Project> FillSongLengths(Project project, CancellationToken ct, bool skipMissing = false)
     {
         var films = new List<Film>();
         foreach (var film in project.Films)
@@ -311,6 +363,12 @@ public sealed partial class AppMethods
                         continue;
                     }
 
+                    if (skipMissing && !File.Exists(song.File))
+                    {
+                        songs.Add(song);
+                        continue;
+                    }
+
                     RequireFile(song.File);
                     var tags = await MediaProbe.ProbeAudioTagsAsync(song.File, ct).ConfigureAwait(false);
                     songs.Add(song with { Duration = Math.Round(Math.Max(1, tags.Duration - song.In), 3), Title = song.Title ?? tags.Title ?? CleanTitle(song.File), Artist = song.Artist ?? tags.Artist });
@@ -325,11 +383,26 @@ public sealed partial class AppMethods
         return project with { Films = films };
     }
 
-    private async Task<Project> NormalizeAndRetime(Project project, Dictionary<string, double?>? durations, long? shuffle, string? style, bool useAi, CancellationToken ct, bool fitNow = false)
+    /// <summary>A film as it goes in or out of the editor: one left halfway through an edit is put together first (<see cref="AutoMontage.PutRightAsync"/>).</summary>
+    private async Task<Project> PutRight(Project project, CancellationToken ct)
     {
         try
         {
-            project = await FillSongLengths(project, ct).ConfigureAwait(false);
+            project = await FillSongLengths(project, ct, skipMissing: true).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ServerLog.Write("a song could not be read", ex.Message);
+        }
+
+        return await AutoMontage.PutRightAsync(project, true, _aiCache, line => ServerLog.Write(line), ct).ConfigureAwait(false);
+    }
+
+    private async Task<Project> NormalizeAndRetime(Project project, Dictionary<string, double?>? durations, long? shuffle, string? style, bool useAi, CancellationToken ct, bool fitNow = false, bool newMusic = false)
+    {
+        try
+        {
+            project = await FillSongLengths(Retimer.Adopt(project), ct).ConfigureAwait(false);
             var film = FirstFilm(project);
             if (film.AutoText.ChapterCaptions || film.Map.Mode == "auto")
             {
@@ -344,7 +417,7 @@ public sealed partial class AppMethods
             throw ex.Message.StartsWith("The film has no clips", StringComparison.Ordinal) ? RpcException.Say(-32602, "server.film.noScenes") : new RpcException(-32602, ex.Message);
         }
 
-        project = await AutoMontage.RetimeAsync(project, null, null, useAi, _aiCache, null, ct, fitNow).ConfigureAwait(false);
+        project = await AutoMontage.RetimeAsync(project, null, null, useAi, _aiCache, null, ct, fitNow, newMusic).ConfigureAwait(false);
         return AutoText.Refresh(project);
     }
 
@@ -365,7 +438,7 @@ public sealed partial class AppMethods
             shuffle ??= ThemeShuffle(theme, start);
         }
 
-        var project = await NormalizeAndRetime(start, p.Durations, shuffle, p.Style, p.UseAi, ctx.Cancellation, p.FitNow).ConfigureAwait(false);
+        var project = await NormalizeAndRetime(start, p.Durations, shuffle, p.Style, p.UseAi, ctx.Cancellation, p.FitNow, p.NewMusic).ConfigureAwait(false);
         return Reply(project, p.IncludePlan);
     }
 

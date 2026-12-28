@@ -44,6 +44,17 @@ public static class CacheFile
     }
 
     /// <summary>
+    /// Copies one of the person's files into the cache. The copy is the cache's own: it does not keep a read-only mark (Windows would never let it be deleted), and it
+    /// counts as used now, not when the original was written.
+    /// </summary>
+    public static void CopyIn(string source, string partial)
+    {
+        File.Copy(source, partial, overwrite: true);
+        File.SetAttributes(partial, FileAttributes.Normal);
+        Touch(partial);
+    }
+
+    /// <summary>
     /// Keeps a cache folder within bounds: when its entries (files, or sub-folders counted with what they hold) pass <paramref name="maxBytes"/> or
     /// <paramref name="maxEntries"/>, the oldest ones (by last write) go until it is back under three quarters of both. Files being written (<c>.part</c>)
     /// and anything that cannot be deleted right now are left. Never throws.

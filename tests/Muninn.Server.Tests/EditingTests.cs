@@ -162,6 +162,132 @@ public sealed class EditingTests : IDisposable
     }
 
     [Fact]
+    public async Task Song_preview_is_a_copy_inside_the_cache_made_once()
+    {
+        var song = Song("Jingle Bell Rock #1.mp3", 2);
+        var path = (await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]!["path"]!.GetValue<string>();
+        Assert.StartsWith(Path.Combine(_dir, "cache"), path);
+        Assert.Equal(".mp3", Path.GetExtension(path));
+        Assert.Equal(File.ReadAllBytes(song), File.ReadAllBytes(path));
+        var made = File.GetLastWriteTimeUtc(path);
+        var again = await Call("media.songPreview", new JsonObject { ["file"] = song });
+        Assert.Equal(path, again["result"]!["path"]!.GetValue<string>());
+        Assert.Equal(made, File.GetLastWriteTimeUtc(path));
+    }
+
+    [Theory]
+    [InlineData("alac.m4a", "alac")]
+    [InlineData("old.wma", "wmav2")]
+    public async Task Song_preview_decodes_what_the_interface_cannot_play(string name, string codec)
+    {
+        var song = Path.Combine(_dir, name);
+        await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=330:d=2", "-c:a", codec, song });
+        var path = (await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]!["path"]!.GetValue<string>();
+        Assert.Equal("flac", (await Muninn.Core.Media.MediaProbe.ProbeAudioKindAsync(path)).Codec);
+        Assert.Equal(2, await Muninn.Core.Media.MediaProbe.ProbeAudioDurationAsync(path), 0);
+        var again = await Call("media.songPreview", new JsonObject { ["file"] = song });
+        Assert.Equal(path, again["result"]!["path"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Song_preview_of_something_without_sound_is_an_error_and_copies_nothing()
+    {
+        var text = Path.Combine(_dir, "notes.mp3");
+        File.WriteAllText(text, "this is not audio");
+        Assert.NotNull((await Call("media.songPreview", new JsonObject { ["file"] = text }))["error"]);
+        var picture = Path.Combine(_dir, "photo.png");
+        await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=64x64", "-frames:v", "1", picture });
+        Assert.NotNull((await Call("media.songPreview", new JsonObject { ["file"] = picture }))["error"]);
+        Assert.NotNull((await Call("media.songPreview", new JsonObject { ["file"] = Path.Combine(_dir, "gone.mp3") }))["error"]);
+        var cached = Path.Combine(_dir, "cache", "library-preview");
+        Assert.True(!Directory.Exists(cached) || Directory.GetFiles(cached).Length == 0);
+    }
+
+    [Fact]
+    public async Task Song_preview_of_a_read_only_song_is_a_copy_the_cache_can_delete_and_counts_as_used()
+    {
+        var song = Song("cd.mp3", 2);
+        File.SetLastWriteTimeUtc(song, new DateTime(2010, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        File.SetAttributes(song, FileAttributes.ReadOnly);
+        try
+        {
+            var path = (await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]!["path"]!.GetValue<string>();
+            Assert.False(File.GetAttributes(path).HasFlag(FileAttributes.ReadOnly));
+            Assert.True(Muninn.Core.Processing.CacheFile.LastUsed(new FileInfo(path)) > DateTime.UtcNow.AddMinutes(-5));
+            File.SetLastAccessTimeUtc(path, new DateTime(2015, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            await Call("media.songPreview", new JsonObject { ["file"] = song });
+            Assert.True(Muninn.Core.Processing.CacheFile.LastUsed(new FileInfo(path)) > DateTime.UtcNow.AddMinutes(-5));
+        }
+        finally
+        {
+            File.SetAttributes(song, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
+    public async Task Song_preview_never_copies_a_list_of_files_named_like_a_song()
+    {
+        Song("real.mp3", 2);
+        var list = Path.Combine(_dir, "list.mp3");
+        File.WriteAllText(list, "ffconcat version 1.0\nfile real.mp3\n");
+        var reply = await Call("media.songPreview", new JsonObject { ["file"] = list });
+        if (reply["result"]?["path"]?.GetValue<string>() is { } path)
+        {
+            Assert.EndsWith("-decoded.flac", path);
+        }
+    }
+
+    [Fact]
+    public async Task Song_preview_follows_a_song_that_changes_on_disk()
+    {
+        var song = Song("take.mp3", 2);
+        var first = (await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]!["path"]!.GetValue<string>();
+        File.Delete(song);
+        Song("take.mp3", 5);
+        var second = (await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]!["path"]!.GetValue<string>();
+        Assert.NotEqual(first, second);
+        Assert.Equal(File.ReadAllBytes(song), File.ReadAllBytes(second));
+    }
+
+    [Fact]
+    public async Task Song_preview_asked_for_several_times_at_once_is_one_whole_file()
+    {
+        var song = Path.Combine(_dir, "many.m4a");
+        await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=330:d=20", "-c:a", "alac", song });
+        lock (_lines)
+        {
+            _lines.Clear();
+        }
+
+        await Task.WhenAll(Enumerable.Range(1, 5).Select(id => _rpc.HandleLineAsync(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = "media.songPreview", ["params"] = new JsonObject { ["file"] = song } }.ToJsonString())));
+        var paths = _lines.Select(l => JsonNode.Parse(l)!["result"]?["path"]?.GetValue<string>()).ToList();
+        Assert.Equal(5, paths.Count);
+        var path = Assert.Single(paths.Distinct())!;
+        Assert.Equal(20, await Muninn.Core.Media.MediaProbe.ProbeAudioDurationAsync(path), 0);
+        Assert.Equal(path, Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!)));
+    }
+
+    [Fact]
+    public async Task Song_preview_that_is_cancelled_leaves_nothing_half_made_and_can_be_asked_for_again()
+    {
+        var song = Path.Combine(_dir, "long.m4a");
+        await Muninn.Core.Processing.ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=d=1800:c=pink:r=48000", "-c:a", "alac", song });
+        var cache = Path.Combine(_dir, "cache", "library-preview");
+        var asked = Call("media.songPreview", new JsonObject { ["file"] = song });
+        for (var i = 0; i < 200 && !(Directory.Exists(cache) && Directory.GetFiles(cache, "*.part*").Length > 0); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        await _rpc.HandleLineAsync("{\"jsonrpc\":\"2.0\",\"method\":\"$/cancel\",\"params\":{\"id\":1}}");
+        var reply = await asked;
+
+        Assert.NotNull(reply["error"]);
+        Assert.Empty(Directory.GetFiles(cache));
+        Assert.NotNull((await Call("media.songPreview", new JsonObject { ["file"] = song }))["result"]);
+    }
+
+    [Fact]
     public async Task Info_tells_the_kind_and_size()
     {
         var photo = Photo("i.jpg", "red");
@@ -264,6 +390,124 @@ public sealed class EditingTests : IDisposable
         var visible = Muninn.Core.Directing.ClipTimes.Visible(film);
         Assert.True(visible[1] > visible[0] * 1.5);
         Assert.Equal(20, reply["result"]!["plan"]!["duration"]!.GetValue<double>(), 1);
+    }
+
+    [Fact]
+    public async Task Update_with_new_music_keeps_an_added_song_that_the_pace_would_leave_out()
+    {
+        // three photos need some 16 s of music and the film has 40: the second song went as soon as it was added
+        var project = Sample(Song("n1.wav", 40), 3);
+        var second = Song("n2.wav", 30);
+        var film = project.Films[0];
+        var music = film.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        var more = music with { Songs = music.Songs.Append(new Song { File = second, Duration = 0, Whole = true }).ToList() };
+        project = project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Audio = film.Tracks.Audio.Select(t => ReferenceEquals(t, music) ? more : t).ToList() } } } };
+
+        var reply = await Call("project.update", new JsonObject { ["project"] = ProjectNode(project), ["newMusic"] = true, ["useAi"] = false });
+
+        var track = FromReply(reply).Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        Assert.True(FromReply(reply).Films[0].TimedTo!.Arranged);
+        Assert.Equal(new[] { "n1.wav", "n2.wav" }, track.Songs.Select(s => Path.GetFileName(s.File)));
+        Assert.Equal(30, track.Songs[1].Duration, 1);
+
+        var later = await Call("project.update", new JsonObject { ["project"] = ProjectNode(FromReply(reply)), ["useAi"] = false });
+        Assert.Equal(2, FromReply(later).Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Songs.Count);
+    }
+
+    [Fact]
+    public async Task A_film_saved_halfway_through_a_change_of_songs_is_put_together_when_it_opens()
+    {
+        // closed right after moving a song: the file has it without a length, over the pictures of the old list
+        var project = Sample(Song("h1.wav", 20), 12);
+        var film = project.Films[0];
+        var music = film.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        var songs = new List<Song> { new() { File = Song("h2.wav", 25), Duration = 0 }, music.Songs[0], new() { File = Song("h3.wav", 22), Duration = 22 } };
+        project = project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Audio = film.Tracks.Audio.Select(t => ReferenceEquals(t, music) ? music with { Songs = songs } : t).ToList() } } } };
+        var path = Path.Combine(Path.GetDirectoryName(songs[0].File)!, "half.muninn.json");
+        project.Save(path);
+
+        var opened = FromReply(await Call("project.open", new JsonObject { ["path"] = path }));
+        Assert.Equal(25, opened.Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Songs[0].Duration, 1);
+        var first = opened.Films[0].Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        Assert.Equal(first.Songs.Sum(s => s.Duration) - (2 * first.Crossfade), Muninn.Core.Timeline.TimelineResolver.TotalDuration(opened.Films[0]), 1);
+        var titled = opened with { Films = new List<Film> { opened.Films[0] with { Name = "x" } } };
+
+        foreach (var method in new[] { "project.update", "project.retime" })
+        {
+            var after = FromReply(await Call(method, new JsonObject { ["project"] = ProjectNode(titled), ["useAi"] = false })).Films[0];
+            var track = after.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+            Assert.Equal(new[] { "h2.wav", "h1.wav", "h3.wav" }, track.Songs.Select(s => Path.GetFileName(s.File)));
+            Assert.Equal(track.Songs.Sum(s => s.Duration) - (2 * track.Crossfade), Muninn.Core.Timeline.TimelineResolver.TotalDuration(after), 1);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_film_on_new_songs_left_halfway_through_an_edit_is_put_right_when_it_opens(bool withItsSongs)
+    {
+        var project = Sample(Song("w1.wav", 60), 14);
+        var film = project.Films[0];
+        var music = film.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        var second = Song("w2.wav", 40);
+        var more = film.Tracks.Audio.Select(t => ReferenceEquals(t, music) ? music with { Songs = music.Songs.Prepend(new Song { File = second, Duration = 0, Whole = true }).ToList() } : t);
+        var made = FromReply(await Call("project.update", new JsonObject { ["project"] = ProjectNode(project with { Films = new List<Film> { film with { Tracks = film.Tracks with { Audio = more.ToList() } } } }), ["newMusic"] = true, ["useAi"] = false })).Films[0];
+        var over = made.Tracks.Visual[9].Id;
+        var starts = Muninn.Core.Timeline.TimelineResolver.ClipStarts(made);
+        made = made with { TextItems = new List<TextItem> { new() { Id = "t", Text = "x", Anchor = TextAnchor.Time, Start = Math.Round(starts[9] + 1.5, 3), Duration = 0.5 } } };
+        made = FromReply(await Call("project.update", new JsonObject { ["project"] = ProjectNode(project with { Films = new List<Film> { made } }), ["useAi"] = false })).Films[0];
+
+        // five scenes are taken out, and the file is written before the engine has answered
+        var half = project with { Films = new List<Film> { made with { Tracks = made.Tracks with { Visual = made.Tracks.Visual.Where((_, i) => i is < 2 or > 6).ToList() } } } };
+        var path = Path.Combine(Path.GetDirectoryName(second)!, $"halfway{withItsSongs}.muninn.json");
+        half.Save(path);
+        if (!withItsSongs)
+        {
+            File.Delete(second);
+        }
+
+        var opened = FromReply(await Call("project.open", new JsonObject { ["path"] = path })).Films[0];
+
+        Assert.Equal(9, opened.Tracks.Visual.Count);
+        Assert.True(Muninn.Core.Directing.Retimer.Settled(opened));
+        var now = Muninn.Core.Timeline.TimelineResolver.ClipStarts(opened);
+        var i = opened.Tracks.Visual.FindIndex(c => c.Id == over);
+        Assert.InRange(opened.TextItems[0].Start, now[i], now[i + 1]);
+        if (withItsSongs)
+        {
+            var updated = FromReply(await Call("project.update", new JsonObject { ["project"] = ProjectNode(half), ["useAi"] = false })).Films[0];
+            Assert.Equal(updated.TextItems[0].Start, opened.TextItems[0].Start, 1);
+            // nor is it exported as it was left
+            var wav = Path.Combine(Path.GetDirectoryName(second)!, "halfway.wav");
+            await Call("audio.export", new JsonObject { ["project"] = ProjectNode(half), ["out"] = wav });
+            Assert.Equal(Muninn.Core.Timeline.TimelineResolver.TotalDuration(opened), (await Muninn.Core.Media.MediaProbe.ProbeAudioTagsAsync(wav, CancellationToken.None)).Duration, 0);
+            Assert.Equal(opened.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Songs.Sum(s => s.Duration) - opened.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Crossfade, Muninn.Core.Timeline.TimelineResolver.TotalDuration(opened), 1);
+        }
+    }
+
+    [Fact]
+    public async Task A_film_with_a_fixed_photo_time_made_longer_for_its_songs_keeps_them_when_a_scene_goes()
+    {
+        var project = Sample(Song("k1.wav", 20), 8);
+        var film = project.Films[0];
+        var music = film.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music);
+        var songs = music.Songs.Concat(new[] { 25, 22, 30 }.Select(s => new Song { File = Song($"k{s}.wav", s), Duration = 0, Whole = true })).ToList();
+        project = project with { Films = new List<Film> { film with { Timing = film.Timing with { PhotoSeconds = TimeSetting.Fixed(3) }, Tracks = film.Tracks with { Audio = film.Tracks.Audio.Select(t => ReferenceEquals(t, music) ? music with { Songs = songs } : t).ToList() } } } };
+
+        var longer = FromReply(await Call("project.update", new JsonObject { ["project"] = ProjectNode(project), ["newMusic"] = true, ["fitNow"] = true, ["useAi"] = false })).Films[0];
+        Assert.Equal(4, longer.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Songs.Count);
+        var seconds = Muninn.Core.Timeline.TimelineResolver.TotalDuration(longer);
+        Assert.True(seconds > 80);
+
+        var shorter = project with { Films = new List<Film> { longer with { Tracks = longer.Tracks with { Visual = longer.Tracks.Visual.Where((_, i) => i != 3).ToList() } } } };
+        var after = FromReply(await Call("project.update", new JsonObject { ["project"] = ProjectNode(shorter), ["useAi"] = false })).Films[0];
+        Assert.Equal(4, after.Tracks.Audio.First(t => t.Kind == AudioTrackKind.Music).Songs.Count);
+        Assert.Equal(seconds, Muninn.Core.Timeline.TimelineResolver.TotalDuration(after), 1);
+
+        // and a length typed there is heard: the scene makes room for itself among the others
+        var typed = FromReply(await Call("project.update", new JsonObject { ["project"] = ProjectNode(project with { Films = new List<Film> { after } }), ["durations"] = new JsonObject { [after.Tracks.Visual[1].Id] = 20.0 }, ["useAi"] = false })).Films[0];
+        Assert.InRange(Muninn.Core.Directing.ClipTimes.Visible(typed)[1], 19.8, 20.2);
+        Assert.Equal(seconds, Muninn.Core.Timeline.TimelineResolver.TotalDuration(typed), 1);
     }
 
     [Fact]

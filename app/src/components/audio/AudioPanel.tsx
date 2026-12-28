@@ -12,7 +12,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { useT } from '@/lib/i18n';
 import type { ClockStore } from '@/lib/playhead';
 import type { Session } from '@/lib/session';
-import type { AudioClip } from '@/lib/types';
+import type { AudioClip, Song } from '@/lib/types';
 
 export type AudioTab = 'voice' | 'sounds' | 'subtitles' | 'mix';
 
@@ -34,6 +34,9 @@ export function AudioPanel({
   clipId,
   onClip,
   onClose,
+  onSongs,
+  onAddSongs,
+  onRemoveSong,
   soundsRequest = null,
 }: {
   session: Session;
@@ -44,6 +47,12 @@ export function AudioPanel({
   clipId: string | null;
   onClip: (id: string | null) => void;
   onClose: () => void;
+  /** Changes the songs of the film, which is put together again on the new list. */
+  onSongs: (change: (songs: Song[]) => Song[]) => void;
+  /** Asks for songs of the person's own and puts them at the end of the music. */
+  onAddSongs: () => void;
+  /** Takes the song at this place out of the music (with an undo). */
+  onRemoveSong: (index: number) => void;
   soundsRequest?: SoundsRequest | null;
 }): React.JSX.Element {
   const { t } = useT();
@@ -91,7 +100,7 @@ export function AudioPanel({
         ) : tab === 'voice' ? (
           <VoiceTab session={session} transport={transport} replace={replace} onDone={() => setReplace(null)} onSelect={(id) => onClip(id)} />
         ) : tab === 'sounds' ? (
-          <SoundsTab session={session} transport={transport} onSelect={(id) => onClip(id)} request={soundsRequest} />
+          <SoundsTab session={session} transport={transport} onSelect={(id) => onClip(id)} onSongs={onSongs} onAddSongs={onAddSongs} onRemoveSong={onRemoveSong} request={soundsRequest} />
         ) : tab === 'subtitles' ? (
           <SubtitlesTab session={session} transport={transport} clock={clock} />
         ) : (

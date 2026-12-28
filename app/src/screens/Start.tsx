@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Brand } from '@/components/Brand';
 import { MemoriesHeader, MemoriesHint, MemoryCard, MemoryRow } from '@/components/MemoryCards';
+import { LeftOutLines } from '@/components/LeftOutSongs';
 import { MusicPanel, useMusicLibrary, type MusicMode } from '@/components/MusicPanel';
 import { playlistLibrarySongs, useMusicSuggest, type MatchSong, type MusicSuggestReply } from '@/lib/musicMatch';
 import { ContinueCard } from '@/components/RecentProjects';
@@ -17,7 +18,7 @@ import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverCloseButton, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tip } from '@/components/ui/tooltip';
 import { baseName, songTitle } from '@/lib/format';
-import { f, t, useT } from '@/lib/i18n';
+import { t, useT } from '@/lib/i18n';
 import { dataLabel } from '@/lib/dataLabels';
 import { useJobsGlance } from '@/lib/jobs';
 import { useSlow } from '@/lib/slow';
@@ -498,14 +499,12 @@ export function Start({ theme, toggleTheme, recent, onCreate, onCreateBlank, onO
               onPickForMe={pickForMe}
               note={
                 cut ? (
-                  <div className="shrink-0 space-y-2 rounded-lg bg-raised/60 px-3 py-2.5 text-xs" data-testid="music-cut-note">
-                    <p>
-                      {filling
-                        ? t('start.music.fillOn', { length: approximateLength(musicSeconds) })
-                        : cut.leftOut.length > 0
-                          ? t('start.music.cutLeftOut', { count: cut.leftOut.length, length: approximateLength(cut.filmSeconds), names: f.list(cut.leftOut.map((x) => `«${x}»`)) })
-                          : t('start.music.cutShort', { length: approximateLength(cut.filmSeconds) })}
-                    </p>
+                  <div className="shrink-0 space-y-2 rounded-lg bg-raised/60 px-3 py-2.5 text-xs [@media(max-height:800px)]:space-y-1.5 [@media(max-height:800px)]:py-2" data-testid="music-cut-note">
+                    {!filling && cut.leftOut.length > 0 ? (
+                      <LeftOutLines text={t('start.music.cutLeftOut', { count: cut.leftOut.length, length: approximateLength(cut.filmSeconds) })} titles={cut.leftOut} />
+                    ) : (
+                      <p>{filling ? t('start.music.fillOn', { length: approximateLength(musicSeconds) }) : t('start.music.cutShort', { length: approximateLength(cut.filmSeconds) })}</p>
+                    )}
                     <label className="flex items-center justify-between gap-3 text-sm font-medium">
                       {t('start.music.fill')}
                       <Switch checked={fillMusic} onCheckedChange={setFillMusic} aria-label={t('start.music.fill')} data-testid="fill-music" />

@@ -199,6 +199,25 @@ public static class MediaProbe
         return await ConfirmAudioDurationAsync(path, json.RootElement, duration, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The container (<c>mp3</c>, <c>mov,mp4,m4a,3gp,3g2,mj2</c>…) and the codec of the first sound stream (<c>mp3</c>, <c>aac</c>, <c>alac</c>…) as ffprobe names them; the codec is null when the file has no sound.</summary>
+    public static async Task<(string Container, string? Codec)> ProbeAudioKindAsync(string path, CancellationToken cancellationToken = default)
+    {
+        using var json = await FfprobeAsync(path, cancellationToken).ConfigureAwait(false);
+        var container = json.RootElement.TryGetProperty("format", out var format) && format.TryGetProperty("format_name", out var kind) ? kind.GetString() ?? string.Empty : string.Empty;
+        if (json.RootElement.TryGetProperty("streams", out var streams))
+        {
+            foreach (var stream in streams.EnumerateArray())
+            {
+                if (stream.TryGetProperty("codec_type", out var type) && type.GetString() == "audio")
+                {
+                    return (container, stream.TryGetProperty("codec_name", out var name) ? name.GetString() : null);
+                }
+            }
+        }
+
+        return (container, null);
+    }
+
     /// <summary>Title and artist of an audio file from its tags (ID3, Vorbis comments, MP4 atoms: keys are matched ignoring case) and its length.</summary>
     public static async Task<AudioTags> ProbeAudioTagsAsync(string path, CancellationToken cancellationToken = default)
     {

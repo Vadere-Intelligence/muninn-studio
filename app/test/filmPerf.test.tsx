@@ -127,7 +127,7 @@ describe('the timeline', () => {
     });
     const clock = createClock();
     const line = (): React.JSX.Element => (
-      <Timeline session={{ edit } as never} film={short} plan={plan} thumbnails={thumbnails} fps={25} duration={32} clock={clock} playing={false} selection={null} clipStarts={clipStarts} ripple onRipple={vi.fn()} select={vi.fn()} onSeek={vi.fn()} onReveal={vi.fn()} onAudio={vi.fn()} onSong={vi.fn()} onRemoveSong={vi.fn()} onSplit={vi.fn()} onDuplicate={vi.fn()} canSplit={false} canDuplicate={false} onAddText={vi.fn()} />
+      <Timeline session={{ edit } as never} film={short} plan={plan} thumbnails={thumbnails} fps={25} duration={32} clock={clock} playing={false} selection={null} clipStarts={clipStarts} ripple onRipple={vi.fn()} select={vi.fn()} onSeek={vi.fn()} onReveal={vi.fn()} onAudio={vi.fn()} onSong={vi.fn()} onSongs={vi.fn()} onRemoveSong={vi.fn()} onSplit={vi.fn()} onDuplicate={vi.fn()} canSplit={false} canDuplicate={false} onAddText={vi.fn()} />
     );
     await show(line());
     const edge = host.querySelectorAll('[data-edge="end"][data-scene-edge]')[1]!;

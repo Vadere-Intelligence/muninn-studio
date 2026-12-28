@@ -6,6 +6,7 @@ import { PlayheadLine } from '@/components/AtTime';
 import { AfterAWhile } from '@/components/ui/loading';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tip } from '@/components/ui/tooltip';
+import { withoutRepeats } from '@/lib/edit';
 import { baseName, clock } from '@/lib/format';
 import { useT } from '@/lib/i18n';
 import { shownTitle, useOriginalTitles } from '@/lib/libraryTitles';
@@ -107,12 +108,14 @@ function Block({ song, label, onRemove, canRemove, width }: { song: Song; label:
 }
 
 /** The soundtrack under the scrub bar: one block per song (drag to reorder), its wave and the bars of its tempo. */
-export const MusicLane = React.memo(function MusicLane({ film, duration, clock: playhead, onChange, onAdd, compact = false }: { film: Film; duration: number; clock: ClockStore; onChange: (songs: Song[]) => void; onAdd: () => void; compact?: boolean }): React.JSX.Element {
+export const MusicLane = React.memo(function MusicLane({ film, duration, clock: playhead, onChange, onRemove, onAdd, compact = false }: { film: Film; duration: number; clock: ClockStore; onChange: (songs: Song[]) => void; onRemove: (index: number) => void; onAdd: () => void; compact?: boolean }): React.JSX.Element {
   const { t } = useT();
   const music = film.tracks.audio.find((t) => t.kind === 'music');
   const songs = useMemo(() => music?.songs ?? [], [music]);
   const crossfade = music?.crossfade ?? 0;
   const keys = useMemo(() => songs.map((s, i) => `${i}|${s.file}`), [songs]);
+  const count = withoutRepeats(songs).length;
+  const isRepeat = (key: string): boolean => songs[keys.indexOf(key)]?.repeat === true;
   const [order, setOrder] = useState(keys);
   const orderRef = useRef(order);
   const box = useRef<HTMLDivElement>(null);
@@ -134,7 +137,8 @@ export const MusicLane = React.memo(function MusicLane({ film, duration, clock: 
   }, []);
 
   const spanOf = (i: number): number => Math.max(1, songs[i]!.duration - (i < songs.length - 1 ? crossfade : 0));
-  const total = songs.reduce((s, _, i) => s + spanOf(i), 0) || 1;
+  // each block is where its song sounds, as the playhead goes: what plays after the film has ended stays out of the strip
+  const total = Math.max(1, duration);
   const titles = useOriginalTitles();
   const label = (s: Song): string => shownTitle(titles, s.libraryId, s.title && s.title.trim() ? s.title : baseName(s.file).replace(/\.[^.]+$/, ''));
 
@@ -144,11 +148,13 @@ export const MusicLane = React.memo(function MusicLane({ film, duration, clock: 
         as="div"
         axis="x"
         values={order}
-        onReorder={(next) => {
+        onReorder={(dragged) => {
+          // the repeats that fill the film stay after its songs
+          const next = [...dragged.filter((k) => !isRepeat(k)), ...dragged.filter(isRepeat)];
           orderRef.current = next;
           setOrder(next);
         }}
-        className="relative flex min-w-0 flex-1 gap-[3px]"
+        className="relative flex min-w-0 flex-1 overflow-x-clip"
         aria-label={t('editor.musicLane.songs')}
       >
         {order.map((key) => {
@@ -157,13 +163,15 @@ export const MusicLane = React.memo(function MusicLane({ film, duration, clock: 
           if (!song) {
             return null;
           }
+          const name = song.repeat ? t('timeline.songRepeat', { title: label(song) }) : label(song);
           return (
             <Reorder.Item
               key={key}
               as="div"
               value={key}
-              className={cn('relative min-w-0 cursor-grab active:cursor-grabbing')}
-              style={{ flex: `${spanOf(i) / total} 1 0%` }}
+              drag={song.repeat ? false : 'x'}
+              className={cn('relative min-w-0 shrink-0 pr-[3px]', song.repeat ? 'opacity-60' : 'cursor-grab active:cursor-grabbing')}
+              style={{ width: `${(100 * spanOf(i)) / total}%` }}
               whileDrag={{ scale: 1.03, zIndex: 20 }}
               transition={{ type: 'spring', stiffness: 520, damping: 40 }}
               onDragEnd={() => {
@@ -173,9 +181,9 @@ export const MusicLane = React.memo(function MusicLane({ film, duration, clock: 
                 }
               }}
             >
-              <Tip label={`${label(song)}${song.artist ? ` · ${song.artist}` : ''} · ${clock(song.duration)}`}>
+              <Tip label={`${name}${song.artist ? ` · ${song.artist}` : ''} · ${clock(song.duration)}`}>
                 <div className="h-full">
-                  <Block song={song} label={label(song)} width={(boxWidth * spanOf(i)) / total} canRemove={songs.length > 1} onRemove={() => onChange(songs.filter((_, k) => k !== i))} />
+                  <Block song={song} label={name} width={(boxWidth * spanOf(i)) / total} canRemove={!song.repeat && count > 1} onRemove={() => onRemove(i)} />
                 </div>
               </Tip>
             </Reorder.Item>
