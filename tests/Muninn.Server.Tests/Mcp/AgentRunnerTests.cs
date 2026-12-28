@@ -127,12 +127,26 @@ public sealed class AgentRunnerTests : IDisposable
     [Fact]
     public async Task TwoCallsAtOnceSpendACodeOnce()
     {
-        var confirmations = new Confirmations(_world.Settings.StateDir);
-        var code = confirmations.Issue("x");
+        // each caller with its own, as two servers would have
+        var callers = Enumerable.Range(0, 6).Select(_ => new Confirmations(_world.Settings.StateDir)).ToList();
+        // one round proves nothing: two calls that are not quite at once never meet
+        for (var round = 1; round <= 300; round++)
+        {
+            var code = callers[0].Issue("x");
+            using var together = new Barrier(callers.Count);
 
-        var good = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => confirmations.Use(code, "x"))));
+            var good = await Task.WhenAll(callers.Select(caller => Task.Factory.StartNew(
+                () =>
+                {
+                    together.SignalAndWait();
+                    return caller.Use(code, "x");
+                },
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default)));
 
-        Assert.Single(good, g => g);
+            Assert.True(good.Count(g => g) == 1, $"Round {round}: the code was spent {good.Count(g => g)} times.");
+        }
     }
 
     [Fact]
