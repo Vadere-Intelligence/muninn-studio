@@ -5,6 +5,9 @@ import { canonical, recordRetouches } from '@/lib/retouchHistory';
 import { hasOptions, type ServerStep } from '@/lib/session';
 import type { Project } from '@/lib/types';
 import type { Arrange, Read, Rule } from './rule';
+import { SCENE_READS, SCENE_RULES } from './sceneRules';
+import { SECTION_RULES } from './sectionRules';
+import { SETTINGS_ARRANGES, SETTINGS_READS, SETTINGS_RULES } from './settingsRules';
 
 export { RuleError, type Rule, type RuleResult } from './rule';
 
@@ -21,10 +24,16 @@ export function applied(view: Project, rule: Rule, args: Record<string, unknown>
   return asksTheEngine || !isSameFilm(project, view) ? { changed: true, view: recordRetouches(view, project), step } : { changed: false };
 }
 
-export const RULES: Readonly<Record<string, Rule>> = {};
+export const RULES: Readonly<Record<string, Rule>> = {
+  ...SCENE_RULES,
+  ...SETTINGS_RULES,
+};
 
 /** What the agent can ask the rules without changing anything: the lists that only the app has, and what a film says once read with its functions. */
-export const READS: Readonly<Record<string, Read>> = {};
+export const READS: Readonly<Record<string, Read>> = {
+  ...SCENE_READS,
+  ...SETTINGS_READS,
+};
 
 /** The rules of the whole film: its sections, and what goes from one to another. */
-export const ARRANGES: Readonly<Record<string, Arrange>> = {};
+export const ARRANGES: Readonly<Record<string, Arrange>> = { ...SECTION_RULES, ...SETTINGS_ARRANGES };
