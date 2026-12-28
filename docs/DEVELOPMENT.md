@@ -162,6 +162,11 @@ python3 scripts/make-fixtures.py fixtures            # optional test media
 ./muninn transitions [--excluded]
 ```
 
+### Agent server (MCP)
+
+`muninn-server --mcp` lets an AI agent use Muninn over the Model Context Protocol: setup, permissions and how to add an action are in
+[MCP.md](MCP.md). Its editing rules are the ones of the app (`app/src/agent`), built by `npm run app:build`.
+
 ### Montage with local AI
 
 `muninn auto` analyses the library first (cached by file hash in `~/.cache/photostory/analysis`; a `hash-index.tsv` there remembers the hash of every file by path, size and date, so analysing the same folder again, or with a few new files, only works on what is new) and the director uses the result:
