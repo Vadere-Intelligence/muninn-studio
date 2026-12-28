@@ -125,10 +125,12 @@ internal sealed class PictureWorld : IDisposable
     }
 
     /// <summary>What a job made, or what an action answered at once.</summary>
-    private static JsonNode Result(JsonNode reply)
+    private JsonNode Result(JsonNode reply)
     {
         // where the photos were taken is never told; a length may begin like their latitude
         var text = System.Text.RegularExpressions.Regex.Replace(reply.ToJsonString(), "\"[a-z_]*seconds[a-z_]*\":[0-9.]+", "\"seconds\":0");
+        // and so may the ending of the folder of the test, which Windows makes up with a point in it
+        text = text.Replace(Path.GetFileName(World.Root), "world", StringComparison.Ordinal);
         Assert.DoesNotContain("43.", text);
         Assert.DoesNotContain("\"lat\"", text);
         Assert.DoesNotContain("\"lon\"", text);
@@ -137,8 +139,7 @@ internal sealed class PictureWorld : IDisposable
             return reply;
         }
 
-        Assert.True(reply["status"]!.GetValue<string>() == "done", reply.ToJsonString());
-        return reply["result"]!;
+        return World.Done(reply);
     }
 
     private Project Fill(Project project)
