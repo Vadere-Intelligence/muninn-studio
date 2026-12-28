@@ -139,7 +139,9 @@ public sealed class BurnService
             // Verifying a simulation reads the image itself: no device is ever opened.
             var verify = dry ? ((_, _) => (Stream)File.OpenRead(p.Iso)) : _verifyStream;
             var burner = new DiscBurner(runner, tools, verify, dry ? null : _eject);
-            return await burner.BurnAsync(new BurnRequest(p.Iso, drive, p.Speed, p.Verify, DiscImage.Resolve(p.Iso, p.Format)), progress, cts.Token).ConfigureAwait(false);
+            var result = await burner.BurnAsync(new BurnRequest(p.Iso, drive, p.Speed, p.Verify, DiscImage.Resolve(p.Iso, p.Format)), progress, cts.Token).ConfigureAwait(false);
+            // the image was compared with itself: that says nothing of a disc
+            return dry ? result with { Verified = false } : result;
         }
         catch (DiscBurningUnavailableException ex)
         {
