@@ -39,7 +39,7 @@ public sealed class AgentRegistry
             FilmArea.Actions, NewFilmArea.Actions, SettingsArea.Actions, SectionArea.Actions, SceneArea.Actions, EffectArea.Actions,
             MusicArea.Actions, AudioArea.Actions, SubtitleArea.Actions,
             LookArea.Actions, VideoArea.Actions, TextArea.Actions, MapArea.Actions, LayerArea.Actions,
-            BurnArea.Actions,
+            ExportArea.Actions, DiscArea.Actions, DiscMenuArea.Actions, BurnArea.Actions, CoversArea.Actions, PhotobookArea.Actions,
         }.SelectMany(area => area()));
     }
 
