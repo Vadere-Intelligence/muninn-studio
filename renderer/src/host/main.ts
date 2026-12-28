@@ -1,5 +1,5 @@
 // Electron main process of the headless exporter. It only creates a hidden window that runs page.ts.
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, ipcMain, session } from 'electron';
 import path from 'node:path';
 
 // Chromium reorders positional values of renderer command-line arguments, so pass everything as --name=value.
@@ -46,6 +46,8 @@ ipcMain.on('log', (_event, line: string) => {
 });
 
 app.whenReady().then(async () => {
+  // Chromium fetches a spelling dictionary from the internet for its first window; one that only draws a film writes nothing (switching the checker off is not enough).
+  session.defaultSession.setSpellCheckerLanguages([]);
   const win = new BrowserWindow({
     show: false,
     width: 1280,

@@ -50,6 +50,7 @@ public static class ChildProcesses
 
         ProcessRunnerArgs.EnsureNoStdin(info);
         info.FileName = Muninn.Core.Platforms.ToolLocator.Resolve(info.FileName);
+        LocalInputs.Limit(info);
         var process = Process.Start(info);
         if (process is null)
         {

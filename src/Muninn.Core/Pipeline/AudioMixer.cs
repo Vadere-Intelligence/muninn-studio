@@ -243,7 +243,7 @@ public static class AudioMixer
                 var label = $"src{sources.Count}";
                 var origin = StartTimeOf(path) + seek;
                 var end = read is { } r ? $":end={F(origin + r)}" : string.Empty;
-                sources.Add($"amovie=filename={Media.VideoFx.EscapeFilterPath(path)}{(seek > 0.0005 ? $":seek_point={F(seek)}" : string.Empty)},atrim=start={F(origin)}{end},asetpts=PTS-STARTPTS[{label}]");
+                sources.Add($"amovie=filename={Media.VideoFx.EscapeFilterPath(path)}{(seek > 0.0005 ? $":seek_point={F(seek)}" : string.Empty)}{LocalInputs.InGraph(path)},atrim=start={F(origin)}{end},asetpts=PTS-STARTPTS[{label}]");
                 return new SourceRef($"[{label}]", skip);
             }
 
