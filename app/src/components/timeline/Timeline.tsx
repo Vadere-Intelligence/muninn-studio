@@ -560,6 +560,8 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   const crossfade = music?.crossfade ?? 0;
   // Each song is drawn up to the middle of its crossfade (as scenes are with their transition), with the fade marked on the seam.
   const songSpans = useMemo(() => songLayout(songs, crossfade).map((l) => ({ ...l, s: songs[l.index]!, i: l.index })), [songs, crossfade]);
+  /** The person's songs: the repeats that fill a fixed photo time come after them and are only shown. */
+  const ownSpans = useMemo(() => songSpans.filter((s) => !s.s.repeat), [songSpans]);
   const selectedSong = selection?.type === 'song' ? selection.index : null;
   const [songDrag, setSongDrag] = useState<{ index: number; dx: number } | null>(null);
   const [songDrop, setSongDrop] = useState<{ before: string | null; t: number } | null>(null);
@@ -925,9 +927,9 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
   // Songs play one after the other: dragging one reorders the playlist (the block follows the pointer, a line shows where it lands). A click selects it.
   const songDown = useCallback(
     (e: React.PointerEvent, index: number) => {
-      const order = songSpans.map((s) => String(s.i));
-      const shown = songSpans.map((s) => ({ id: String(s.i), start: s.shownStart, end: s.shownEnd }));
-      const landing = (before: string | null): number => (before ? songSpans[Number(before)]!.shownStart : (songSpans[songSpans.length - 1]?.shownEnd ?? 0));
+      const order = ownSpans.map((s) => String(s.i));
+      const shown = ownSpans.map((s) => ({ id: String(s.i), start: s.shownStart, end: s.shownEnd }));
+      const landing = (before: string | null): number => (before ? songSpans[Number(before)]!.shownStart : (ownSpans[ownSpans.length - 1]?.shownEnd ?? 0));
       drag(
         e,
         (dx, ev) => {
@@ -945,7 +947,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
           const before = insertionBefore(shown, [String(index)], timeAtEvent(ev.clientX));
           const next = moveBlock(order, [String(index)], before);
           if (next.join() !== order.join()) {
-            moveSongTo(index, next.indexOf(String(index)));
+            moveSongTo(index, ownSpans[next.indexOf(String(index))]!.i);
           } else {
             props.onSong(index);
           }
@@ -956,7 +958,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
         },
       );
     },
-    [songSpans, timeAtEvent, props, moveSongTo],
+    [songSpans, ownSpans, timeAtEvent, props, moveSongTo],
   );
 
   // ---- wave items ----
@@ -1095,6 +1097,20 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
                 .filter((s) => s.end >= t0 && s.start <= t1)
                 .map(({ s, i, shownStart, shownEnd }) => {
                   const title = shownTitle(titles, s.libraryId, songLabel(s));
+                  if (s.repeat) {
+                    // pressing it is pressing the empty strip: the playhead goes there
+                    return (
+                      <div
+                        key={`${i}|${s.file}`}
+                        data-song-repeat={i}
+                        className={cn('pointer-events-none absolute inset-y-[2px] z-[1] select-none overflow-hidden rounded-md border border-dashed border-border px-1.5 text-[10.5px] leading-4 text-muted-foreground', music?.muted && 'opacity-50')}
+                        style={{ left: shownStart * pps, width: Math.max(8, (shownEnd - shownStart) * pps) }}
+                      >
+                        <span className="relative truncate">{t('timeline.songRepeat', { title })}</span>
+                      </div>
+                    );
+                  }
+                  const place = ownSpans.findIndex((o) => o.i === i);
                   const selected = selectedSong === i;
                   const dragged = songDrag?.index === i;
                   return (
@@ -1138,10 +1154,10 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
                       </C.Trigger>
                       <C.Portal>
                         <C.Content className="z-50 min-w-[200px] rounded-xl border border-border bg-surface p-1.5 shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none">
-                          <C.Item disabled={i === 0} onSelect={() => moveSongTo(i, i - 1)} className={MENU_ITEM}>
+                          <C.Item disabled={place === 0} onSelect={() => moveSongTo(i, ownSpans[place - 1]!.i)} className={MENU_ITEM}>
                             {t('timeline.songMenu.before')}
                           </C.Item>
-                          <C.Item disabled={i === songs.length - 1} onSelect={() => moveSongTo(i, i + 1)} className={MENU_ITEM}>
+                          <C.Item disabled={place === ownSpans.length - 1} onSelect={() => moveSongTo(i, ownSpans[place + 1]!.i)} className={MENU_ITEM}>
                             {t('timeline.songMenu.after')}
                           </C.Item>
                           <C.Item onSelect={() => props.onRemoveSong(i)} className={cn(MENU_ITEM, 'text-destructive')}>

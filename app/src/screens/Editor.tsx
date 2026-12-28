@@ -45,7 +45,7 @@ import { CameraEditContext, type CameraEdit, type CameraTarget } from '@/lib/cam
 import { canExport, folderSources, isEmptyFilm, takesFolders } from '@/lib/blank';
 import { droppedPaths, sortDrop } from '@/lib/drop';
 import { listFolder } from '@/lib/media';
-import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, splitClip, visibleSeconds } from '@/lib/edit';
+import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, splitClip, visibleSeconds, withoutRepeats } from '@/lib/edit';
 import { moveSong, neighbourCut, ripple as rippleProject } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
 import { companionId } from '@/lib/pair';
@@ -1168,14 +1168,32 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   const songs = useMemo(() => film.tracks.audio.find((a) => a.kind === 'music')?.songs ?? [], [film.tracks.audio]);
 
+  /**
+   * The notices of songs left out speak of one list: they go with the film, with any undo and with every other change of songs. Their button would bring back what
+   * the person has taken away since. `turn` tells the one that was still being written.
+   */
+  const leftOutNotices = useRef({ turn: 0, shown: new Set<string | number>() });
+  const dropLeftOut = useCallback(() => {
+    const notices = leftOutNotices.current;
+    notices.turn++;
+    notices.shown.forEach((id) => toast.dismiss(id));
+    notices.shown.clear();
+  }, []);
+  const songList = withoutRepeats(songs).map((s) => `${s.file}|${s.in ?? 0}`).join('\n');
+  useEffect(() => dropLeftOut, [songList, session.canRedo, dropLeftOut]);
+
   /** Songs asked for with the last change of the music, until the film made on them is on screen (see `askedSongs` below). */
   const askedSongs = useRef<Song[] | null>(null);
   /** Changes the songs of the film: in one step (one undo) the film is put together again on the new list. */
   const changeMusic = useCallback(
     (change: (songs: Song[]) => Song[]) => {
-      askedSongs.current = changeMusicOf(session, change) ?? askedSongs.current;
+      const asked = changeMusicOf(session, change);
+      if (asked) {
+        askedSongs.current = asked;
+        dropLeftOut();
+      }
     },
-    [session],
+    [session, dropLeftOut],
   );
 
   /** A song of the music track selected on the timeline: it shows the mix (where each song's volume and start are) and Supr, Alt+arrows and its menu act on it. */
@@ -1215,7 +1233,7 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       if (!song) {
         return;
       }
-      if (songs.length <= 1) {
+      if (withoutRepeats(songs).length <= 1) {
         toast(t('editor.toast.needSong'));
         return;
       }
@@ -1231,7 +1249,7 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       if (selection?.type === 'song') {
         const to = selection.index + dir;
         const from = selection.index;
-        if (moveSong(songs, from, to) !== songs) {
+        if (moveSong(songs, from, to) !== songs && !songs[to]?.repeat) {
           changeMusic((now) => moveSong(now, from, to));
           setSelection({ type: 'song', index: to });
         }
@@ -1922,19 +1940,23 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     player.play();
   }, [view, plan, version]);
 
-  /** The notices of songs left out go with the film they speak of. */
-  const leftOutNotices = useRef(new Set<string | number>());
-  useEffect(() => () => leftOutNotices.current.forEach((id) => toast.dismiss(id)), []);
   /** Says which songs did not fit in the film, with the way out: every song back and the film made as long as them. */
   const saySongsLeftOut = useStable((left: NotPlayed, libraryIds?: Record<string, string>) => {
     const missing = left.missing.map((s) => s.file);
+    const { turn } = leftOutNotices.current;
     const lengthen = async (): Promise<void> => {
       // (the songs of a new film are only files yet: here they get their length, and the credit of the ones of Muninn)
       const back = libraryIds ? await fullPlaylist(session.current(), missing, libraryIds).catch(() => null) : null;
+      if (turn !== leftOutNotices.current.turn) {
+        return;
+      }
       changeMusicOf(session, (now) => withNotPlayed(now, back ? { ...left, missing: back } : left), NEW_MUSIC_FITTED);
     };
     const text = t('editor.toast.songsLeftOut', { count: missing.length, duration: clock(duration) });
     const say = (titles: string[], open = false, id?: string | number): void => {
+      if (turn !== leftOutNotices.current.turn) {
+        return;
+      }
       const close = (): void => void toast.dismiss(shown);
       const notice = (
         <LeftOutNotice
@@ -1951,7 +1973,7 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       );
       // with the list unfolded it stays until it is closed
       const shown: string | number = toast(notice, { ...(id === undefined ? {} : { id }), duration: open ? Infinity : 30000, className: '[&_[data-content]]:w-full [&_[data-title]]:w-full' });
-      leftOutNotices.current.add(shown);
+      leftOutNotices.current.shown.add(shown);
     };
     // The song's own title (its tag), as the music lane shows it; the file name only when it has none.
     rpc<{ songs: SongInfo[] }>('media.songs', { files: missing })
@@ -2536,7 +2558,7 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
                 <MuteButton muted={muted} onClick={toggleMuted} />
               </div>
               <AtTime clock={playhead}>{(time) => <Scrubber duration={duration} time={time} chapters={chapters} clipStarts={clipStarts} onSeek={seekTo} />}</AtTime>
-              <MusicLabel count={film.tracks.audio.find((a) => a.kind === 'music')?.songs.length ?? 0} pressed={audioOpen && audioTab === 'sounds'} onOpen={() => openAudio('sounds', null, 'music')} />
+              <MusicLabel count={withoutRepeats(songs).length} pressed={audioOpen && audioTab === 'sounds'} onOpen={() => openAudio('sounds', null, 'music')} />
               <MusicLane compact film={film} duration={duration} clock={playhead} onChange={changeSongs} onRemove={removeSong} onAdd={pickSongs} />
               {hasLayers ? (
                 <>

@@ -159,6 +159,11 @@ export function musicSongs(film: Film): Song[] {
   return film.tracks.audio.find((t) => t.kind === 'music')?.songs ?? [];
 }
 
+/** The songs of the person's list: without the repeats the engine adds to fill a fixed photo time. The same array when there are none. */
+export function withoutRepeats(songs: Song[]): Song[] {
+  return songs.some((s) => s.repeat) ? songs.filter((s) => !s.repeat) : songs;
+}
+
 /** Total length of the music playlist (each song except the last overlaps the next by the crossfade). */
 export function musicLength(film: Film): number {
   const music = film.tracks.audio.find((t) => t.kind === 'music');

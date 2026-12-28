@@ -17,6 +17,7 @@
   "timeline.addOne": "Añadir uno",
   "timeline.music": "Música",
   "timeline.song": "Canción: {title}",
+  "timeline.songRepeat": "Se repite: {title}",
   "timeline.songMenu.before": "Mover antes",
   "timeline.songMenu.after": "Mover después",
   "timeline.songMenu.remove": "Quitar de la música",
