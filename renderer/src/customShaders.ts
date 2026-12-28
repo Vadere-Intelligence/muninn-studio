@@ -1,5 +1,6 @@
 // Shaders the user imported ("Mis efectos"): the plan carries the ones a film uses, the app also feeds the picker previews with them.
 import { customEffectSource, parseShaderParams, setCustomEffect, type ShaderParam } from './effects.js';
+import { withoutComments } from './shaderText.js';
 import { registerTransition, registerTransitionMasks } from './transitionLibrary.js';
 import type { ParamType } from './transitions.js';
 
@@ -30,7 +31,7 @@ export function registerCustomShaders(list: CustomShader[] | null | undefined): 
         family: 'Mis efectos',
         tags: [],
         params: Object.fromEntries(params.map((p) => [p.name, { type: p.type as ParamType, default: p.default }])),
-        glsl: shader.glsl,
+        glsl: withoutComments(shader.glsl) ?? '',
       });
     } else {
       setCustomEffect(shader.id, customEffectSource(shader.glsl, parseShaderParams(shader.glsl)));

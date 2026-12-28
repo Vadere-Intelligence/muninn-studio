@@ -55,16 +55,21 @@ public static class UserShaders
             problems.Add(Loc.T("core.shader.tooBig"));
         }
 
-        var stripped = Regex.Replace(Regex.Replace(glsl, @"//[^\n]*", string.Empty), @"/\*[\s\S]*?\*/", string.Empty);
+        if (ShaderCode.Plain(glsl) is not { } plain)
+        {
+            problems.Add(Loc.T("core.shader.notUnderstood"));
+            return problems;
+        }
+
         foreach (var re in Forbidden)
         {
-            if (re.Match(stripped) is { Success: true } m)
+            if (re.Match(plain) is { Success: true } m)
             {
                 problems.Add(Loc.T("core.shader.notAllowed", ("token", m.Value)));
             }
         }
 
-        foreach (Match loop in Regex.Matches(stripped, @"\bfor\s*\([^)]*\)"))
+        foreach (Match loop in Regex.Matches(plain, @"\bfor\s*\([^)]*\)"))
         {
             if (!Regex.IsMatch(loop.Value, @"[<>]=?\s*(\d+|[A-Z][A-Z0-9_]*)\s*;"))
             {
@@ -74,7 +79,7 @@ public static class UserShaders
         }
 
         var entry = kind == "transition" ? @"vec4\s+transition\s*\(\s*vec2\s+\w+\s*\)" : @"vec4\s+effect\s*\(\s*vec2\s+\w+\s*\)";
-        if (!Regex.IsMatch(stripped, entry))
+        if (!Regex.IsMatch(plain, entry))
         {
             problems.Add(Loc.T(kind == "transition" ? "core.shader.missingTransition" : "core.shader.missingEffect"));
         }

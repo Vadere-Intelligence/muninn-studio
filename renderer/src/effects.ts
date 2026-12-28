@@ -4,6 +4,7 @@
 // (`fxColor`: duotone, sketch, oil, halftone...). Everything is deterministic: the only inputs are the picture, the effect amount, the clip time and the frame number.
 
 import { rtext } from './locale.js';
+import { withoutComments } from './shaderText.js';
 
 export type FxFamily = 'Color' | 'Dibujo' | 'Lente' | 'Espejo' | 'Retro';
 
@@ -420,7 +421,7 @@ export function checkShaderSource(source: string, maxChars = 24000): ShaderCheck
   if (source.length > maxChars) {
     problems.push(rtext('tooBig'));
   }
-  const stripped = source.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const stripped = withoutComments(source) ?? source;
   for (const re of FX_FORBIDDEN) {
     if (re.test(stripped)) {
       problems.push(rtext('notAllowed', { token: (re.exec(stripped) ?? [''])[0] }));
@@ -464,7 +465,7 @@ export function parseShaderParams(source: string): ShaderParam[] {
 
 /** The effect shader code with the stub or the code of an imported effect (`vec4 effect(vec2 uv)`, see `customEffectSource`) in place. */
 export function fxGlsl(custom?: string | null): string {
-  return FX_GLSL.replace('//@CUSTOM@', custom ?? 'vec3 fxCustomApply(vec2 uv, vec3 g) {\n  return g;\n}\n');
+  return FX_GLSL.replace('//@CUSTOM@', () => custom ?? 'vec3 fxCustomApply(vec2 uv, vec3 g) {\n  return g;\n}\n');
 }
 
 /** Index the shader switches on for an imported effect. */
@@ -483,7 +484,7 @@ export function customEffectSource(userCode: string, params: ShaderParam[]): str
       return `const ${p.type} ${p.name} = ${lit};`;
     })
     .join('\n');
-  const body = userCode.replace(/uniform\s+(float|int|bool|vec2|vec3|vec4)\s+\w+\s*;[^\n]*/g, '');
+  const body = (withoutComments(userCode) ?? '').replace(/uniform\s+(float|int|bool|vec2|vec3|vec4)\s+\w+\s*;/g, ' ');
   return `
 #define amount uFxAmount
 #define time uTime

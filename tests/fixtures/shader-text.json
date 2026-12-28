@@ -1,0 +1,17 @@
+[
+  {"code": "a // b\nc", "plain": "a \nc"},
+  {"code": "a /* b */ c", "plain": "a   c"},
+  {"code": "/* // */ x", "plain": "  x"},
+  {"code": "// /*\nx // */", "plain": "\nx "},
+  {"code": "a /* 1\n2\n3 */ b", "plain": "a  \n\n b"},
+  {"code": "// one \\\ntwo\nx", "plain": "\nx"},
+  {"code": "wh\\\r\nile", "plain": "while"},
+  {"code": "a /\\\n/ b\nc", "plain": "a \nc"},
+  {"code": "a /\\\n* b *\\\n/ c", "plain": "a   c"},
+  {"code": "a\r\nb\rc", "plain": "a\nb\nc"},
+  {"code": "a /*/ b */ c", "plain": "a   c"},
+  {"code": "a / b * c // $&", "plain": "a / b * c "},
+  {"code": "a /* never", "plain": null},
+  {"code": "", "plain": ""},
+  {"code": "/", "plain": "/"}
+]
