@@ -3,6 +3,7 @@
  * says them: «Oviedo (Asturias)», «Barcelona (Cataluña)», «Lisboa (Portugal)». The country only shows when it is not the usual one.
  */
 import { INTL_TAG } from '@shared/i18n';
+import { en, es } from '../locales';
 import { getLocale, tDynamic } from './i18n';
 
 /** What the geocoder may write for a region, in lower case, and the id of its name in the catalogue (`library.places.region.<id>`). */
@@ -86,6 +87,45 @@ export function formatPlace(place: string | null | undefined): string {
   const abroad = country && !HOME.has(country) ? countryName(country) : null;
   const details = [region && region.toLowerCase() !== city.toLowerCase() ? region : null, abroad].filter(Boolean);
   return details.length > 0 ? `${city} (${details.join(', ')})` : city;
+}
+
+let codes: Map<string, string> | null = null;
+
+/** The code of a country from its name in English or Spanish, in lower case. */
+function countryCode(name: string): string | undefined {
+  if (!codes) {
+    codes = new Map(Object.entries(COUNTRY_CODES).map(([known, code]) => [known.toLowerCase(), code]));
+    const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+    for (const tag of Object.values(INTL_TAG)) {
+      const names = new Intl.DisplayNames([tag], { type: 'region', fallback: 'none' });
+      for (const code of letters.flatMap((a) => letters.map((b) => a + b))) {
+        const known = names.of(code)?.toLowerCase();
+        if (known && !codes.has(known)) {
+          codes.set(known, code);
+        }
+      }
+    }
+  }
+  return codes.get(name.toLowerCase());
+}
+
+/**
+ * Every way a place may be written in a text: whole, each of its parts («Oviedo», «Asturias»), and the names of its region and its country in the languages of
+ * Muninn. A code of two letters is never one of them.
+ */
+export function placeWords(place: string): string[] {
+  const parts = place.split(/\s*[,·()]\s*/).map((p) => p.trim()).filter(Boolean);
+  const words = parts.flatMap((part) => {
+    const isCode = /^[A-Z]{2}$/.test(part);
+    const country = isCode ? part : countryCode(part);
+    const region = REGIONS[part.toLowerCase()];
+    return [
+      ...(isCode ? [] : [part]),
+      ...(country ? Object.values(INTL_TAG).map((tag) => new Intl.DisplayNames([tag], { type: 'region', fallback: 'none' }).of(country)) : []),
+      ...(region ? [en, es].map((names) => (names as Record<string, string>)[`library.places.region.${region}`]) : []),
+    ];
+  });
+  return [...new Set([place.trim(), ...words].filter((w): w is string => !!w && w.length > 2))];
 }
 
 /** Just the town: «Oviedo». */

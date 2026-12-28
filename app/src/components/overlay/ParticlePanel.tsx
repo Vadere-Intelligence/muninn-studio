@@ -6,7 +6,7 @@ import { SliderRow } from '@/components/text/TextPanel';
 import { Button } from '@/components/ui/button';
 import { dataLabel } from '@/lib/dataLabels';
 import { f, t, useT } from '@/lib/i18n';
-import { overlayLabel, patchOverlay, removeOverlay } from '@/lib/overlay';
+import { overlayLabel, particlesOf, patchOverlay, removeOverlay, wholeFilm } from '@/lib/overlay';
 import type { Session } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -40,7 +40,7 @@ export function ParticlePanel({ session, item, filmSeconds, onClose, onLive }: P
   const spec = particleSpecOf(item.source, item.particles);
   const edit = (change: Partial<OverlayItem>): void => session.edit((p) => patchOverlay(p, item.id, change), { kind: 'none' });
   const live = (change: Partial<ParticleSpec>): void => onLive(item.id, { particles: { ...spec, ...change } });
-  const commit = (change: Partial<ParticleSpec>, source?: string): void => edit({ particles: { ...spec, ...change }, ...(source ? { source } : {}) });
+  const commit = (change: Partial<ParticleSpec>): void => edit({ particles: { ...spec, ...change } });
 
   return (
     <Shell title={overlayLabel(item)} subtitle={(() => {
@@ -57,7 +57,7 @@ export function ParticlePanel({ session, item, filmSeconds, onClose, onLive }: P
               type="button"
               aria-pressed={spec.style === s.id}
               data-testid={`particles-${s.id}`}
-              onClick={() => commit({ style: s.id, density: s.density, color: null }, `particles:${s.id}`)}
+              onClick={() => edit(particlesOf(spec, s))}
               className={cn('h-10 rounded-lg border text-sm transition-colors', spec.style === s.id ? 'border-accent bg-accent/10 text-accent-text' : 'border-border hover:bg-raised')}
             >
               {dataLabel('particle', s.id, s.label)}
@@ -92,7 +92,7 @@ export function ParticlePanel({ session, item, filmSeconds, onClose, onLive }: P
       <Section title={t('overlay.when.title')}>
         {item.anchor === 'clip' ? <SliderRow label={t('overlay.when.startsAfter')} value={item.start} min={0} max={20} step={0.1} format={secs} onCommit={(v) => edit({ start: v })} /> : <SliderRow label={t('overlay.when.startsAt')} value={item.start} min={0} max={600} step={0.5} format={secs} onCommit={(v) => edit({ start: v })} />}
         <SliderRow label={t('overlay.when.length')} value={item.duration} min={0.5} max={Math.max(30, Math.ceil(item.duration))} step={0.5} format={secs} onLive={(v) => onLive(item.id, { duration: v })} onCommit={(v) => edit({ duration: v })} />
-        <Button variant="secondary" className="w-full" onClick={() => edit({ anchor: 'time', clipId: null, start: 0, duration: Math.max(0.5, Math.round(filmSeconds * 10) / 10) })}>
+        <Button variant="secondary" className="w-full" onClick={() => edit(wholeFilm(filmSeconds))}>
           {t('overlay.when.wholeFilm')}
         </Button>
       </Section>

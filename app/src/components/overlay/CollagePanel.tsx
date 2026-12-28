@@ -7,7 +7,8 @@ import { Depth3dSection } from '@/components/inspector/Depth3dSection';
 import { Section, SecondsLock, Shell } from '@/components/inspector/parts';
 import { SliderRow } from '@/components/text/TextPanel';
 import { Segmented } from '@/components/ui/segmented';
-import { mapClip, visibleSeconds } from '@/lib/edit';
+import { holdLength, visibleSeconds } from '@/lib/edit';
+import { patchCollage, withTemplate } from '@/lib/collage';
 import { dataLabel } from '@/lib/dataLabels';
 import { friendlyError } from '@/lib/errors';
 import { f, t as tr, useT } from '@/lib/i18n';
@@ -171,16 +172,10 @@ export function CollagePanel({ session, clipId, onClose, onRemove }: { session: 
   const aspect = project.output.width / project.output.height;
   const index = clips.indexOf(clip);
   const visible = visibleSeconds(film, index);
-  const patch = (change: Partial<CollageSpec>): void => edit((p) => mapClip(p, clip.id, (c) => ({ ...c, collage: { ...(c.collage as CollageSpec), ...change } })), { kind: 'none' });
+  const patch = (change: Partial<CollageSpec>): void => edit((p) => patchCollage(p, clip.id, change), { kind: 'none' });
   const thumbs = spec.cells.map((_, i) => preview.thumbnails[`${clip.id}#${i}`] ?? null);
   const setLength = (seconds: number | null): void => {
-    edit((p) => mapClip(p, clip.id, (c) => ({ ...c, durationLocked: seconds !== null })), { kind: 'update', options: { durations: { [clip.id]: seconds } } });
-  };
-  /** Another template keeps the same photos, cycling them when it has more spots. */
-  const retemplate = (templateId: string): void => {
-    const tpl = collageTemplate(templateId);
-    const cells = Array.from({ length: tpl.count }, (_, i) => spec.cells[i % spec.cells.length] as CollageSpec['cells'][number]);
-    patch({ template: templateId, cells });
+    edit((p) => holdLength(p, clip.id, seconds), { kind: 'update', options: { durations: { [clip.id]: seconds } } });
   };
   const current = collageTemplate(spec.template);
 
@@ -209,7 +204,7 @@ export function CollagePanel({ session, clipId, onClose, onRemove }: { session: 
       <Section title={tr('overlay.collage.otherTemplate')} hint={tr('overlay.collage.otherTemplateHint')}>
         <div className="grid grid-cols-3 gap-1.5">
           {COLLAGE_TEMPLATES.map((t) => (
-            <button key={t.id} type="button" aria-label={dataLabel('collage', t.id, t.name)} title={dataLabel('collage', t.id, t.name)} aria-pressed={spec.template === t.id} onClick={() => retemplate(t.id)} className={cn('rounded-lg p-1 transition-colors', spec.template === t.id ? 'bg-accent/15 ring-1 ring-accent' : 'hover:bg-raised')}>
+            <button key={t.id} type="button" aria-label={dataLabel('collage', t.id, t.name)} title={dataLabel('collage', t.id, t.name)} aria-pressed={spec.template === t.id} onClick={() => patch(withTemplate(spec, t.id))} className={cn('rounded-lg p-1 transition-colors', spec.template === t.id ? 'bg-accent/15 ring-1 ring-accent' : 'hover:bg-raised')}>
               <TemplateThumb id={t.id} photos={thumbs} aspect={aspect} className="w-full" />
             </button>
           ))}

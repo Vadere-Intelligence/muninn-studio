@@ -1,4 +1,4 @@
-import { visibleSeconds } from './edit';
+import { wholeScene } from './overlay';
 import { rpc } from './rpc';
 import type { OverlayItem, Project } from './types';
 
@@ -15,8 +15,8 @@ export async function createOverlay(project: Project, source: string, role: stri
   const film = project.films[0];
   const index = where.clipId && film ? film.tracks.visual.findIndex((c) => c.id === where.clipId) : -1;
   if (role === 'blur' && film && index >= 0) {
-    // Someone hiding a face expects it hidden for the whole scene; «Solo un rato» is the option.
-    return { ...item, start: 0, duration: Math.max(0.5, Math.round(visibleSeconds(film, index) * 10) / 10) };
+    // «Solo un rato» is the option
+    return { ...item, ...wholeScene(film, where.clipId!) };
   }
   return item;
 }

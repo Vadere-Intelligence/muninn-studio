@@ -17,7 +17,7 @@ import { Section } from '@/components/inspector/parts';
 import { EraseEditor } from '@/components/inspector/EraseEditor';
 import { HistogramPanel } from '@/components/inspector/HistogramPanel';
 import { RetouchPanel } from '@/components/inspector/RetouchPanel';
-import { RedEyeEditor, type EyeCandidate } from '@/components/inspector/RedEyeEditor';
+import { RedEyeEditor } from '@/components/inspector/RedEyeEditor';
 import { RestorePanel, type RestorePair } from '@/components/inspector/RestorePanel';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
@@ -28,6 +28,8 @@ import { Tip } from '@/components/ui/tooltip';
 import { developState } from '@/lib/develop';
 import { baseName } from '@/lib/format';
 import { EFFECT_SLIDERS, FINE_SLIDERS, hasLook, patchLook, sliderText, tidyLook, type LookSliderDef } from '@/lib/look';
+import { aspectCrop, chooseColorize, chooseFilter, chooseFrame, chooseLeak, chooseRestore, chooseUpscale, clearLook, CROP_RATIOS, cropOrWhole, MIN_CROP, removeLut, turnedAspect, turnPicture, WHOLE_PICTURE } from '@/lib/lookChoices';
+import type { EyeCandidate } from '@/lib/redEye';
 import { useLookPreviewer } from '@/lib/lookPreview';
 import { LookTile } from '@/components/inspector/LookTile';
 import { setCompareStep, useCompareStep, useSplitView } from '@/lib/splitView';
@@ -138,7 +140,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 };
 
 function dragRect(start: Rect, handle: Handle, dx: number, dy: number): Rect {
-  const MIN = 0.08;
+  const MIN = MIN_CROP;
   if (handle === 'move') {
     return { ...start, x: clamp(start.x + dx, 0, 1 - start.w), y: clamp(start.y + dy, 0, 1 - start.h) };
   }
@@ -158,13 +160,6 @@ function dragRect(start: Rect, handle: Handle, dx: number, dy: number): Rect {
     h = clamp(h + dy, MIN, 1 - y);
   }
   return { x, y, w, h };
-}
-
-/** The biggest centred crop with a picture aspect `target`, in a frame of aspect `frame` (both width / height). */
-export function aspectCrop(target: number, frame: number): Rect {
-  const w = Math.min(1, target / frame);
-  const h = Math.min(1, frame / target);
-  return { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
 }
 
 function CropEditor({ thumb, luts, frameAspect, look, onChange }: { thumb: string; luts: LookEditorProps['luts']; frameAspect: number; look: Look | null; onChange: (crop: Rect | null) => void }): React.JSX.Element {
@@ -198,20 +193,13 @@ function CropEditor({ thumb, luts, frameAspect, look, onChange }: { thumb: strin
   };
   const end = (): void => {
     if (act.current && draft) {
-      onChange(draft.w > 0.97 && draft.h > 0.97 ? null : draft);
+      onChange(cropOrWhole(draft));
     }
     act.current = null;
     setDraft(null);
   };
   const pct = (r: Rect): React.CSSProperties => ({ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
   const corner = 'absolute size-3.5 rounded-sm border-2 border-accent bg-background';
-  const ratios: { label: string; value: number }[] = [
-    { label: '16:9', value: 16 / 9 },
-    { label: '4:3', value: 4 / 3 },
-    { label: '3:2', value: 3 / 2 },
-    { label: '1:1', value: 1 },
-    { label: '9:16', value: 9 / 16 },
-  ];
   return (
     <div className="space-y-2.5">
       <div ref={box} className="relative w-full touch-none select-none overflow-hidden rounded-xl bg-black ring-1 ring-border" style={{ aspectRatio: String(frameAspect) }} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
@@ -229,7 +217,7 @@ function CropEditor({ thumb, luts, frameAspect, look, onChange }: { thumb: strin
         <Chip active={!look?.crop} onClick={() => onChange(null)}>
           {t('inspector.look.cropWhole')}
         </Chip>
-        {ratios.map((r) => (
+        {CROP_RATIOS.map((r) => (
           <Chip key={r.label} active={false} onClick={() => onChange(aspectCrop(r.value, frameAspect))}>
             {r.label}
           </Chip>
@@ -333,9 +321,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
   const pictureAspect = aspect > 0 ? aspect : 4 / 3;
   const fineChanged = FINE_SLIDERS.some((s) => num(s.key) !== 0);
   const effectsChanged = EFFECT_SLIDERS.some((s) => num(s.key) !== 0) || !!draft?.leak;
-  const rotate = (draft?.rotate ?? 0) % 360;
-  const odd = (rotate / 90) % 2 !== 0;
-  const frameAspect = odd ? 1 / aspect : aspect;
+  const frameAspect = turnedAspect(draft, aspect);
   // The film-wide editor starts with a short row of filters (the chosen one always among them); the full list is one click away.
   const collapsedFilters = scope === 'film' && !allFilters && PRESETS.length > 5;
   const firstFive = PRESETS.slice(0, 5);
@@ -429,9 +415,9 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       {showAspect && previewer ? (
         <div className="space-y-2">
           <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('inspector.look.filters')}>
-            <LookTile label={t('inspector.look.original')} look={null} previewer={previewer} selected={!preset} onPick={() => commit({ preset: scope === 'clip' ? 'none' : null, intensity: null })} />
+            <LookTile label={t('inspector.look.original')} look={null} previewer={previewer} selected={!preset} onPick={() => commit(chooseFilter(draft, null, scope))} />
             {shownPresets.map((p) => (
-              <LookTile key={p.id} label={dataLabel('preset', p.id, p.label)} look={{ preset: p.id }} previewer={previewer} selected={preset === p.id} onPick={() => commit({ preset: p.id, intensity: draft?.intensity ?? null })} />
+              <LookTile key={p.id} label={dataLabel('preset', p.id, p.label)} look={{ preset: p.id }} previewer={previewer} selected={preset === p.id} onPick={() => commit(chooseFilter(draft, p.id, scope))} />
             ))}
           </div>
           {collapsedFilters ? (
@@ -498,11 +484,11 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
         ))}
         <Section title={t('inspector.look.flares')}>
           <div className="flex flex-wrap gap-1.5">
-            <Chip active={!draft?.leak || draft.leak === 'none'} onClick={() => commit({ leak: scope === 'clip' ? 'none' : null })}>
+            <Chip active={!draft?.leak || draft.leak === 'none'} onClick={() => commit(chooseLeak(draft, null, scope))}>
               {t('inspector.look.none')}
             </Chip>
             {LEAKS.map((l) => (
-              <Chip key={l.id} active={draft?.leak === l.id} onClick={() => commit({ leak: l.id, leakAmount: draft?.leakAmount ?? 0.6 })}>
+              <Chip key={l.id} active={draft?.leak === l.id} onClick={() => commit(chooseLeak(draft, l.id, scope))}>
                 {dataLabel('flare', l.id, l.label)}
               </Chip>
             ))}
@@ -518,7 +504,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       <Fold title={t('inspector.look.frame')} hint={t('inspector.look.frameHint')} open={fold.frame} onOpenChange={toggleFold('frame')} badge={!!frame && frame.style !== 'none'}>
         <div className="flex flex-wrap gap-1.5">
           {FRAMES.map((fr) => (
-            <Chip key={fr.id} active={(frame?.style ?? 'none') === fr.id} onClick={() => commit({ frame: fr.id === 'none' ? null : { style: fr.id as LookFrameStyle, color: frame?.color ?? null, size: frame?.size ?? null } })}>
+            <Chip key={fr.id} active={(frame?.style ?? 'none') === fr.id} onClick={() => commit(chooseFrame(draft, fr.id as LookFrameStyle))}>
               {dataLabel('frame', fr.id, fr.label)}
             </Chip>
           ))}
@@ -557,7 +543,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
               <span className="min-w-0 flex-1 truncate text-sm" title={draft.lut}>
                 {lutName}
               </span>
-              <Button variant="ghost" size="icon" className="size-9" aria-label={t('inspector.look.removeLut')} onClick={() => commit({ lut: scope === 'clip' ? '' : null, lutIntensity: null })}>
+              <Button variant="ghost" size="icon" className="size-9" aria-label={t('inspector.look.removeLut')} onClick={() => commit(removeLut(scope))}>
                 <X />
               </Button>
             </>
@@ -573,12 +559,12 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
         <Fold title={t('inspector.look.crop')} hint={t('inspector.look.cropHint')} open={fold.crop} onOpenChange={toggleFold('crop')} badge={!!draft?.crop || !!draft?.rotate || !!draft?.straighten || !!draft?.perspective}>
           <div className="flex items-center gap-2">
             <Tip label={t('inspector.look.rotateLeft')}>
-              <Button variant="secondary" size="icon" className="size-9" aria-label={t('inspector.look.rotateLeft')} onClick={() => commit({ rotate: (rotate + 270) % 360, crop: null })}>
+              <Button variant="secondary" size="icon" className="size-9" aria-label={t('inspector.look.rotateLeft')} onClick={() => commit(turnPicture(draft, 270))}>
                 <RotateCcw />
               </Button>
             </Tip>
             <Tip label={t('inspector.look.rotateRight')}>
-              <Button variant="secondary" size="icon" className="size-9" aria-label={t('inspector.look.rotateRight')} onClick={() => commit({ rotate: (rotate + 90) % 360, crop: null })}>
+              <Button variant="secondary" size="icon" className="size-9" aria-label={t('inspector.look.rotateRight')} onClick={() => commit(turnPicture(draft, 90))}>
                 <RotateCw />
               </Button>
             </Tip>
@@ -589,7 +575,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
           <PerspectivePanel source={source} look={draft} onLive={live} onCommit={commit} />
           <CropEditor thumb={thumb} luts={luts} frameAspect={frameAspect} look={draft} onChange={(crop) => commit({ crop })} />
           {draft?.crop || draft?.rotate || draft?.straighten || draft?.perspective ? (
-            <Button variant="ghost" className="h-9" onClick={() => commit({ crop: null, rotate: null, straighten: null, perspective: null })}>
+            <Button variant="ghost" className="h-9" onClick={() => commit(WHOLE_PICTURE)}>
               {t('inspector.look.removeCrop')}
             </Button>
           ) : null}
@@ -649,7 +635,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
             amount={draft?.restoreAmount ?? 1}
             faceModel={faces?.available ?? true}
             faces={faces ? faces.faces : null}
-            onMode={(m) => commit({ restore: m === 'off' ? null : m, restoreAmount: m === 'off' ? null : draft?.restoreAmount ?? null })}
+            onMode={(m) => commit(chooseRestore(draft, m))}
             onAmount={(a) => commit({ restoreAmount: a === 1 ? null : a })}
             preview={onRestorePreview}
             aspect={pictureAspect}
@@ -663,7 +649,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
             on={!!draft?.colorize}
             amount={draft?.colorizeAmount ?? 0.8}
             colorInfo={colorInfo ?? null}
-            onOn={(on) => commit({ colorize: on ? true : null, colorizeAmount: on ? draft?.colorizeAmount ?? null : null })}
+            onOn={(on) => commit(chooseColorize(draft, on))}
             onAmount={(a) => commit({ colorizeAmount: a === 0.8 ? null : a })}
             preview={onColorPreview}
             aspect={pictureAspect}
@@ -699,7 +685,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
             label={t('inspector.look.upscale')}
             className="w-full [&>button]:flex-1 [&>button]:px-2"
             value={(draft?.upscale ?? 'auto') as 'auto' | 'on' | 'off'}
-            onChange={(v) => commit({ upscale: v === 'auto' ? null : v })}
+            onChange={(v) => commit(chooseUpscale(v))}
             options={[
               { value: 'auto', label: t('inspector.look.auto') },
               { value: 'on', label: t('inspector.look.always') },
@@ -710,7 +696,7 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
       ) : null}
 
       {showAspect && hasLook(draft) ? (
-        <Button variant="ghost" className="h-9 w-full" onClick={() => commit(Object.fromEntries(Object.keys(draft ?? {}).map((k) => [k, null])))} data-testid="look-reset">
+        <Button variant="ghost" className="h-9 w-full" onClick={() => commit(clearLook(draft))} data-testid="look-reset">
           <Frame /> {t('inspector.look.removeAll')}
         </Button>
       ) : null}

@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { choiceClass, Section } from '@/components/inspector/parts';
-import { CANVASES, canvasOf } from '@/lib/canvas';
+import { CANVASES, canvasOf, reframeFor } from '@/lib/canvas';
 import { friendlyError } from '@/lib/errors';
 import { cancellable } from '@/lib/projectWork';
 import { runWorking } from '@/lib/working';
@@ -61,8 +61,7 @@ export function CanvasSection({ session }: { session: Session }): React.JSX.Elem
     }
     setBusy(true);
     try {
-      const portrait = (CANVASES.find((c) => c.id === id)?.h ?? 0) > (CANVASES.find((c) => c.id === id)?.w ?? 0);
-      await applyCanvas(session, id, session.current().reframe ?? (portrait ? 'smart' : undefined));
+      await applyCanvas(session, id, reframeFor(id, session.current().reframe));
       toast.success(t('inspector.canvas.filmIn', { format: id }), { description: t('inspector.canvas.filmInHint'), action: { label: t('common.undo'), onClick: session.undoAction() } });
     } catch (e) {
       if (!isCancelled(e)) {

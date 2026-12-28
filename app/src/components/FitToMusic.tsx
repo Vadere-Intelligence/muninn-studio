@@ -8,13 +8,13 @@ import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { clock } from '@/lib/format';
 import { useEditBusy } from '@/lib/editBusy';
-import { fadeMusicEnd, fitReport, photosToLeaveOut, repeatMusic, songsSeconds, trimMusicTo, wholeSongs, withFit, clearFit, FIT_TOLERANCE } from '@/lib/fitMusic';
+import { fadeMusicEnd, fitReport, photosToLeaveOut, repeatMusic, songsSeconds, trimMusicTo, wholeSongs, fitOnce, setFitScope, keepFitted, FIT_TOLERANCE } from '@/lib/fitMusic';
 import { rpc } from '@/lib/rpc';
-import { musicSongs, removeClips, setSongs, setTiming, withoutRepeats } from '@/lib/edit';
+import { removeClips } from '@/lib/edit';
 import { changeMusic, NEW_MUSIC_FITTED } from '@/lib/musicEdit';
 import { useT } from '@/lib/i18n';
 import type { Session } from '@/lib/session';
-import type { FitScope, Project, SongInfo } from '@/lib/types';
+import type { FitScope, SongInfo } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
 /** Real length of each song file (what the film can play of it), asked of the server when the playlist changes. */
@@ -42,12 +42,6 @@ function shortLength(seconds: number): string {
   return s < 60 ? `${s} s` : clock(s);
 }
 
-/** The film without the repeats that filled its fixed photo time: it is fitted to its songs. */
-function onItsSongs(project: Project): Project {
-  const songs = project.films[0] ? musicSongs(project.films[0]) : [];
-  return withoutRepeats(songs) === songs ? project : setSongs(project, withoutRepeats(songs));
-}
-
 /**
  * «Ajustar a la música»: a button beside the film length that makes the film exactly as long as its music (photos and transitions scale
  * proportionally, videos never change), plus the persistent mode and the way out when the limits stop an exact fit.
@@ -64,7 +58,6 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
     return null;
   }
   const report = fitReport(film);
-  const timing = film.timing;
   const exact = Math.abs(report.miss) <= FIT_TOLERANCE;
   const problemKey = `${report.problem}:${Math.round(report.miss)}`;
   const showProblem = report.problem !== 'none' && dismissed !== problemKey;
@@ -76,8 +69,7 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
 
   const fitNow = (): void => {
     work.start();
-    const next = withFit(timing, {});
-    session.edit((p) => setTiming(onItsSongs(p), next), { kind: 'retime', timing: next, fitNow: true });
+    session.edit((p) => fitOnce(p).project, fitOnce(session.project).step);
   };
   /** The songs played to their end and the film fitted to them, in one step (one undo). */
   const fitWhole = (): void => {
@@ -86,14 +78,8 @@ export function FitToMusic({ session, onAddSongs }: { session: Session; onAddSon
       changeMusic(session, () => whole, NEW_MUSIC_FITTED);
     }
   };
-  const setScope = (scope: FitScope): void => {
-    const next = withFit(timing, { scope });
-    session.edit((p) => setTiming(p, next), report.active ? { kind: 'retime', timing: next } : { kind: 'none' });
-  };
-  const setMode = (on: boolean): void => {
-    const next = withFit(timing, { on });
-    session.edit((p) => (on ? setTiming(onItsSongs(p), next) : setTiming(clearFit(p), next)), on ? { kind: 'retime', timing: next, fitNow: true } : { kind: 'none' });
-  };
+  const setScope = (scope: FitScope): void => session.edit((p) => setFitScope(p, scope).project, setFitScope(session.project, scope).step);
+  const setMode = (on: boolean): void => session.edit((p) => keepFitted(p, on).project, keepFitted(session.project, on).step);
   /** A way out that changes the music: the film is fitted to the new music in the same step (one undo). */
   const withNewSongs = (songs: ReturnType<typeof repeatMusic>, fit = true): void => {
     if (songs) {

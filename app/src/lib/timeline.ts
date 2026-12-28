@@ -1,4 +1,5 @@
 // Pure maths of the multitrack timeline (lot 6d): zoom, snapping, ripple, trimming, reordering and what is on screen. No React in here.
+import { mapClip, removeClips, type TimedEdit, visibleSeconds } from './edit';
 import type { Film, Project } from './types';
 
 // ---- view: pixels per second and scroll ----
@@ -331,6 +332,36 @@ export function ripple(project: Project, end: number, delta: number): Project {
   }
   const from = delta < 0 ? end + delta : end;
   return { ...project, films: [rippleFilm(film, from, end, delta), ...project.films.slice(1)] };
+}
+
+/** A scene on the film: where the next one takes over (the middle of its transition) and the seconds it is seen. */
+export interface ShownScene {
+  end: number;
+  seconds: number;
+}
+
+/** What scenes take on the film, the last one first; `ends` says when the picture of each one ends (the plan of the preview). */
+export function shownScenes(film: Film, ids: readonly string[], ends: ReadonlyMap<string, number>): ShownScene[] {
+  return ids
+    .map((id) => {
+      const end = ends.get(id);
+      const i = film.tracks.visual.findIndex((x) => x.id === id);
+      return end !== undefined && i >= 0 ? { end: end - (film.tracks.visual[i]?.transition?.duration ?? 0) / 2, seconds: visibleSeconds(film, i) } : null;
+    })
+    .filter((x): x is ShownScene => !!x)
+    .sort((a, b) => b.end - a.end);
+}
+
+/** Takes scenes out of the film. What is after `gone` on the timeline moves up with the rest (none: it stays where it is). */
+export function removeScenes(project: Project, ids: string[], gone: readonly ShownScene[]): Project {
+  const next = removeClips(project, ids);
+  return next === project ? next : gone.reduce((acc, s) => ripple(acc, s.end, -s.seconds), next);
+}
+
+/** A scene that is seen for `visible` seconds, from the second `from` of its video. `rippled`: where it ended and by how much it grows, for what is after it to move too. */
+export function trimScene(project: Project, clipId: string, visible: number, from?: number, rippled?: { end: number; change: number }): TimedEdit {
+  const edited = mapClip(project, clipId, (c) => ({ ...c, durationLocked: true, ...(from !== undefined ? { in: from } : {}) }));
+  return { project: rippled ? ripple(edited, rippled.end, rippled.change) : edited, durations: { [clipId]: visible } };
 }
 
 // ---- keys of time-based items for multi-selection ----

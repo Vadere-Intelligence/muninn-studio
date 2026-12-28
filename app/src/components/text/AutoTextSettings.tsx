@@ -8,11 +8,8 @@ import { dataLabel } from '@/lib/dataLabels';
 import { f as fmt, t as tr, useT } from '@/lib/i18n';
 import type { Session } from '@/lib/session';
 import { SuggestBox } from '@/components/text/SuggestBox';
-import { setChapterTitle, suggest } from '@/lib/suggest';
-import { setAutoText, setMapSettings, TEMPLATES } from '@/lib/text';
-
-const CAPTION_TEMPLATES = TEMPLATES.filter((t) => t.kind === 'lower-third' || t.kind === 'caption');
-const CREDIT_TEMPLATES = TEMPLATES.filter((t) => t.kind === 'credits');
+import { nameChapter, suggest } from '@/lib/suggest';
+import { autoTextOf, CAPTION_TEMPLATES, CREDIT_TEMPLATES, setAutoText, setMapSettings } from '@/lib/text';
 
 /** Lines of the credits, written by hand; saved a moment after typing stops. */
 function CreditLines({ value, onCommit }: { value: string[]; onCommit: (lines: string[]) => void }): React.JSX.Element {
@@ -58,13 +55,9 @@ function Pick({ label, value, options, onChange }: { label: string; value: strin
   );
 }
 
-function autoOf(film: FilmOf): NonNullable<FilmOf['autoText']> {
-  return film.autoText ?? { chapterCaptions: false, captionTemplate: 'lower-third-classic', credits: { enabled: false, template: 'credits-end', closing: tr('text.auto.closingDefault'), showMusic: true, lines: [], duration: 0 } };
-}
-
 /** One line for the folded block: what is on. */
 export function autoTextSummary(film: FilmOf): string {
-  const auto = autoOf(film);
+  const auto = autoTextOf(film);
   const on = [auto.chapterCaptions ? tr('text.auto.summaryPlaceDate') : null, auto.credits.enabled ? tr('text.auto.summaryCredits') : null].filter((x): x is string => x !== null);
   return on.length > 0 ? fmt.list(on) : tr('common.none');
 }
@@ -93,12 +86,7 @@ function ChapterNames({ session }: { session: Session }): React.JSX.Element {
         }}
         onPick={(text) =>
           session.edit(
-            (p) => {
-              const named = setChapterTitle(p, index, text);
-              const f = named.films[0]!;
-              const clipId = firstClip.current;
-              return clipId ? { ...named, films: [{ ...f, textItems: (f.textItems ?? []).map((t) => (t.auto === 'chapter-caption' && t.clipId === clipId ? { ...t, text, locked: true } : t)) }, ...named.films.slice(1)] } : named;
-            },
+            (p) => nameChapter(p, index, text, firstClip.current),
             { kind: 'none' },
           )
         }
@@ -112,7 +100,7 @@ export function AutoTextSettings({ session }: { session: Session }): React.JSX.E
   useT();
   const { project, edit } = session;
   const film = project.films[0]!;
-  const auto = autoOf(film);
+  const auto = autoTextOf(film);
   const placed = film.tracks.visual.filter((c) => c.place?.name).length;
   const apply = (change: Parameters<typeof setAutoText>[1]): void => edit((p) => setAutoText(p, change), { kind: 'update' });
 

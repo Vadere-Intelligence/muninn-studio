@@ -2,7 +2,7 @@
 // music, «Alargar la película», «Ajustar a la música») goes through here, so all of them put the film together again on the new music.
 import { musicSongs, setSongs, visibleSeconds, withoutRepeats } from './edit';
 import type { ServerStep, Session } from './session';
-import type { Film, Project, Song } from './types';
+import type { Film, Project, Song, SongInfo } from './types';
 
 type UpdateStep = Extract<ServerStep, { kind: 'update' }>;
 
@@ -82,6 +82,11 @@ export function changeMusic(session: Pick<Session, 'current' | 'edit'>, change: 
   }
   session.edit(() => next, step);
   return musicSongs(next.films[0]!);
+}
+
+/** Song files as they go into a film (`media.songs`): from their beginning, for as long as they last. */
+export function songsOf(files: readonly SongInfo[]): Song[] {
+  return files.map((s) => ({ file: s.file, in: 0, duration: 0, title: s.title, artist: s.artist }));
 }
 
 /** `songs` after the ones the film has. With music already there they are heard whole; the first music of a film follows the pictures, as when the film is made. */

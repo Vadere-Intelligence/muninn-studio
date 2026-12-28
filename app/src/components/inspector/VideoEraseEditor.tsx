@@ -11,15 +11,13 @@ import { friendlyError } from '@/lib/errors';
 import { f, useT } from '@/lib/i18n';
 import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
 import type { Clip, VideoEraseKey, VideoEraseOp } from '@/lib/types';
-import { activeErases, clipWindow, erasesOf, etaText, keyNear, MAX_SECONDS, needsRun, newVideoEraseId, refitToClip, removalLabel, trackWarning, withKey, type EraseState } from '@/lib/videoErase';
+import { activeErases, clipWindow, DEFAULT_GROW, erasesOf, etaText, keyNear, MAX_SECONDS, needsRun, newRemoval, refitToClip, removalLabel, trackWarning, withKey, type EraseState } from '@/lib/videoErase';
 import { ModelOffer } from '@/components/ModelOffer';
 import { useSlow } from '@/lib/slow';
 import { PictureWait } from '@/components/inspector/PictureWait';
 import { useModelsRevision } from '@/lib/modelFeatures';
 
 const DRAG_PIXELS = 8;
-/** Same as VideoEraseSettings.DefaultGrow on the server. */
-const DEFAULT_GROW = 18;
 /** Height of the picture area; the picture is as tall as this and as wide as its shape needs (never wider than the dialog), so every pixel of it can be clicked. */
 const STAGE_HEIGHT = 'min(34vh, 380px)';
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
@@ -322,7 +320,7 @@ function VideoEraseDialog({ clip, maxSeconds, onClose, onDone }: { clip: Clip; m
     setSel(EMPTY);
     setPast([]);
   };
-  const draft = (): VideoEraseOp => ({ id: newVideoEraseId(), start: span.start, end: span.end, keys, grow: grow === DEFAULT_GROW ? null : grow });
+  const draft = (): VideoEraseOp => newRemoval(clip, keys, grow);
   const follow = async (): Promise<void> => {
     setBusy('track');
     setError(null);

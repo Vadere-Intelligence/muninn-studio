@@ -1,6 +1,7 @@
 // «Secciones»: each film of the project is a section, with its own photos, music and style. The document is the whole project; the editor and the engine work
 // on one section at a time, seen as a project of a single film. With one film the document and its view are the same object, and nothing here changes it.
 import { pasteClips, sceneItems } from './edit';
+import { t } from './i18n';
 import { deepEqual } from './merge';
 import type { Film, Project } from './types';
 
@@ -138,6 +139,23 @@ export function newSectionName(doc: Project, names: readonly (string | null | un
     number++;
   }
   return fallback(number);
+}
+
+/**
+ * The document with every film of another project (just made, or a saved one) as its last sections, each with a name that tells it apart: its own, that of the
+ * `folder` it was made of or its number. `section` is the first of them.
+ */
+export function addFilms(doc: Project, made: Project, folder: string | null = null): { doc: Project; section: string } {
+  let next = doc;
+  let section = '';
+  for (const film of made.films) {
+    const view = viewOf(made, film.id);
+    const name = newSectionName(next, [view.name, folder], t('misc.app.defaultFilmName'), (number) => t('sections.defaultName', { number }));
+    const added = addSection(next, view, name);
+    next = added.doc;
+    section ||= added.id;
+  }
+  return { doc: next, section };
 }
 
 /** What the sections of a film are called when they are told apart: its name, or its place when it has none. */

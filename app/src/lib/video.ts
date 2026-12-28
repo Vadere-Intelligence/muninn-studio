@@ -1,4 +1,4 @@
-import { editOf, isFrozen, MAX_SPEED, MIN_SPEED, rampOf, speedOf, type SpeedKey } from './clipSpeed';
+import { editOf, isFrozen, MAX_SPEED, meanSpeed, MIN_SPEED, rampOf, speedOf, type SpeedKey } from './clipSpeed';
 import { mapClip, MIN_PIECE } from './edit';
 import { f, t } from './i18n';
 import type { Clip, Project, VideoEdit } from './types';
@@ -129,4 +129,30 @@ export function tidyRamp(keys: SpeedKey[]): SpeedKey[] | null {
 /** True when the scene's own sound is dropped: frozen picture, a ramp, or faster than 4x. */
 export function soundDroppedFor(clip: Parameters<typeof editOf>[0]): boolean {
   return isFrozen(clip) || rampOf(clip) !== null || soundDropped(speedOf(clip));
+}
+
+/** An edit of the scene and the length the engine has to give it (what is seen of it, without the halves of its transitions). */
+export interface SpeedChange {
+  change: (project: Project) => Project;
+  durations: Record<string, number>;
+}
+
+/** The same part of the source stays on screen, so the scene gets longer or shorter with its speed (never past the end of the file). `visible` is what it shows now. */
+function withLength(clip: Clip, patch: Partial<VideoEdit>, next: number, visible: number, sourceDuration: number): SpeedChange {
+  const length = visibleAfterSpeedChange(visible, speedOf(clip), next, sourceDuration, clip.in ?? 0);
+  return {
+    // The clip's own length follows at once (the server confirms it), so a second change right after the first starts from the right numbers.
+    change: (p) => mapClip(setVideoEdit(p, clip.id, patch), clip.id, (c) => ({ ...c, durationLocked: true, duration: c.duration - visible + length })),
+    durations: { [clip.id]: Math.round(length * 100) / 100 },
+  };
+}
+
+export function speedChange(clip: Clip, speed: number, visible: number, sourceDuration: number): SpeedChange {
+  return withLength(clip, { speed }, speed, visible, sourceDuration);
+}
+
+/** A ramp (null takes it away): the length goes by its mean speed. */
+export function rampChange(clip: Clip, keys: SpeedKey[] | null, visible: number, sourceDuration: number): SpeedChange {
+  const ramp = keys ? tidyRamp(keys) : null;
+  return withLength(clip, { ramp }, ramp ? meanSpeed(ramp) : (editOf(clip).speed ?? 1), visible, sourceDuration);
 }

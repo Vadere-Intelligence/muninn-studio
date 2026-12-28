@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BIG_MASK, buildOp, coverageWarning, DEFAULT_GROW, percentText, secondsText, suggestHigh } from '../src/components/inspector/EraseEditor';
+import { coverageWarning, percentText, secondsText, suggestHigh } from '../src/components/inspector/EraseEditor';
+import { BIG_MASK, buildOp, DEFAULT_GROW } from '../src/lib/erase';
 import { patchLook, tidyLook } from '../src/lib/look';
 import { erasePicture } from '../src/lib/eraseChain';
 

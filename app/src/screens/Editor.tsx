@@ -45,8 +45,8 @@ import { CameraEditContext, type CameraEdit, type CameraTarget } from '@/lib/cam
 import { canExport, folderSources, isEmptyFilm, takesFolders } from '@/lib/blank';
 import { droppedPaths, sortDrop } from '@/lib/drop';
 import { listFolder } from '@/lib/media';
-import { canSplit, duplicateClips, orderClips, pasteClips, removeClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, splitClip, visibleSeconds, withoutRepeats } from '@/lib/edit';
-import { moveSong, neighbourCut, ripple as rippleProject } from '@/lib/timeline';
+import { canSplit, duplicateClips, orderClips, pasteClips, renameWithCover, sceneItems, setKenBurns, type SceneItems, splitScene, visibleSeconds, withoutRepeats } from '@/lib/edit';
+import { moveSong, neighbourCut, removeScenes, shownScenes } from '@/lib/timeline';
 import { patchText, setMapSettings } from '@/lib/text';
 import { companionId } from '@/lib/pair';
 import { PreviewFreeze } from '@/lib/previewFreeze';
@@ -59,7 +59,7 @@ import { isCancelled, rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
 import { otherNotices, photosFollowSongs, photosHaveNewLengths, voicesAtOnce } from '@/lib/musicNotices';
-import { changeMusic as changeMusicOf, followSong, NEW_MUSIC_FITTED, notPlayed, withAdded, withNotPlayed, type NotPlayed } from '@/lib/musicEdit';
+import { changeMusic as changeMusicOf, followSong, NEW_MUSIC_FITTED, notPlayed, songsOf, withAdded, withNotPlayed, type NotPlayed } from '@/lib/musicEdit';
 import { stopSongPreview } from '@/lib/songPreview';
 import { useJobsGlance } from '@/lib/jobs';
 import { filmChapters } from '@/lib/chapters';
@@ -1144,23 +1144,8 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         toast(t('editor.toast.needScene'));
         return;
       }
-      const spans = ids
-        .map((id) => {
-          const c = plan.clips.find((x) => x.id === id);
-          const i = film.tracks.visual.findIndex((x) => x.id === id);
-          return c && i >= 0 ? { end: (c.startFrame + c.frames) / fps - (film.tracks.visual[i]?.transition?.duration ?? 0) / 2, seconds: visibleSeconds(film, i) } : null;
-        })
-        .filter((x): x is { end: number; seconds: number } => !!x)
-        .sort((a, b) => b.end - a.end);
-      session.edit((p) => {
-        let next = removeClips(p, ids);
-        if (rippleOn && next !== p) {
-          for (const s of spans) {
-            next = rippleProject(next, s.end, -s.seconds);
-          }
-        }
-        return next;
-      });
+      const gone = rippleOn ? shownScenes(film, ids, new Map(plan.clips.map((c) => [c.id, (c.startFrame + c.frames) / fps]))) : [];
+      session.edit((p) => removeScenes(p, ids, gone));
       setSelection(null);
       undoableToast(t('editor.toast.sceneRemoved', { count: ids.length }));
     },
@@ -1289,14 +1274,12 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       toast(t('editor.toast.cannotSplit'), { description: t('editor.toast.cannotSplitHint') });
       return;
     }
-    const done = splitClip(session.current(), hit.id, at - hit.startFrame / fps);
+    const done = splitScene(session.current(), hit.id, at - hit.startFrame / fps);
     if (!done) {
       toast(t('editor.toast.tooShort'), { description: t('editor.toast.tooShortHint') });
       return;
     }
-    const f = done.project.films[0]!;
-    const durations = Object.fromEntries(done.ids.map((id) => [id, visibleSeconds(f, f.tracks.visual.findIndex((c) => c.id === id))]));
-    session.edit(() => done.project, { kind: 'update', options: { durations } });
+    session.edit(() => done.project, { kind: 'update', options: { durations: done.durations } });
     setSelection({ type: 'clips', ids: [done.ids[1]] });
     undoableToast(t('editor.toast.sceneSplit'));
   }, [plan.clips, fps, film.tracks.visual, session, undoableToast]);
@@ -1428,8 +1411,7 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     }
     try {
       const { songs } = await rpc<{ songs: SongInfo[] }>('media.songs', { files }).promise;
-      const added: Song[] = songs.map((s) => ({ file: s.file, in: 0, duration: 0, title: s.title, artist: s.artist }));
-      changeMusic((now) => withAdded(now, added));
+      changeMusic((now) => withAdded(now, songsOf(songs)));
     } catch (e) {
       toast.error(t('editor.toast.addMusicFailed'), { description: friendlyError(e) });
     }

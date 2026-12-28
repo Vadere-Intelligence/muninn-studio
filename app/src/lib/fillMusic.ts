@@ -2,6 +2,7 @@
 // songs are left out, the last one heard is shortened). This puts every chosen song back, each to its end, so the film can be fitted to all of it.
 import { musicSongs } from './edit';
 import { originalTitles } from './libraryTitles';
+import { leftOutSongs, wholePlaylist } from './playlist';
 import { rpc } from './rpc';
 import type { Project, Song, SongInfo } from './types';
 
@@ -17,39 +18,19 @@ export async function fullPlaylist(project: Project, files: string[], libraryIds
   }
   const current = musicSongs(film);
   const { songs: infos } = await rpc<{ songs: SongInfo[] }>('media.songs', { files }).promise;
-  const out: Song[] = [];
-  let changed = false;
-  for (const file of files) {
-    const info = infos.find((i) => i.file === file);
-    if (!info || info.error || !(info.duration > 0)) {
-      continue;
-    }
-    const existing = current.find((s) => s.file === file);
-    if (existing) {
-      const rest = Math.round((info.duration - (existing.in ?? 0)) * 1000) / 1000;
-      if (rest > existing.duration + 0.5) {
-        changed = true;
-        out.push({ ...existing, duration: rest });
-      } else {
-        out.push(existing);
-      }
-      continue;
-    }
-    changed = true;
+  const credited = new Map<string, Song>();
+  for (const file of leftOutSongs(current, files, infos)) {
     const id = libraryIds[file];
     if (id) {
       try {
         const used = await rpc<{ file: string; song: Song | null }>('library.use', { id }).promise;
         if (used.song) {
-          const title = (await originalTitles()).get(id) ?? used.song.title;
-          out.push({ ...used.song, file, in: 0, duration: info.duration, title });
-          continue;
+          credited.set(file, { ...used.song, title: (await originalTitles()).get(id) ?? used.song.title });
         }
       } catch {
         // without its credit it is still the person's song: it goes in like one of their own files
       }
     }
-    out.push({ file, in: 0, duration: info.duration, title: info.title, artist: info.artist });
   }
-  return changed && out.length > 0 ? out : null;
+  return wholePlaylist(current, files, infos, credited);
 }

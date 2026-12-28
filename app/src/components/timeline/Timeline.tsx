@@ -9,7 +9,7 @@ import type { Selection } from '@/components/Storyboard';
 import { Tip } from '@/components/ui/tooltip';
 import { TRACK_COLOR } from '@/components/audio/shared';
 import { motionModeOf } from '@/lib/motion';
-import { mapClip, orderClips, seconds1, visibleSeconds } from '@/lib/edit';
+import { orderClips, seconds1, visibleSeconds } from '@/lib/edit';
 import { baseName } from '@/lib/format';
 import { mediaInfo } from '@/lib/hooks';
 import { dataLabel } from '@/lib/dataLabels';
@@ -35,11 +35,11 @@ import {
   moveSong,
   packRows,
   parseKey,
-  ripple,
   sceneWindow,
   snap,
   snapBlock,
   songLayout,
+  trimScene,
   zoomAround,
   type Guide,
   type ItemKind,
@@ -764,10 +764,7 @@ const Body = memo(forwardRef<TimelineHandle, BodyProps>(function Body(props, ref
           }
           const change = visible - span.visible;
           edit(
-            (p) => {
-              const edited = mapClip(p, clip.id, (c) => ({ ...c, durationLocked: true, ...(isVideo && source !== null ? { in: nextIn } : {}) }));
-              return props.ripple ? ripple(edited, shownEnd, change) : edited;
-            },
+            (p) => trimScene(p, clip.id, visible, isVideo && source !== null ? nextIn : undefined, props.ripple ? { end: shownEnd, change } : undefined).project,
             { kind: 'update', options: { durations: { [clip.id]: visible } } },
           );
           setSent(true);

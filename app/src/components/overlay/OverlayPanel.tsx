@@ -14,7 +14,7 @@ import { OverlaySound } from '@/components/overlay/OverlaySound';
 import { SliderRow } from '@/components/text/TextPanel';
 import { dataLabel } from '@/lib/dataLabels';
 import { f, t, useT } from '@/lib/i18n';
-import { overlayDescription, overlayLabel, overlays, patchMotion, patchOverlay, removeOverlay, reorderOverlay, splitSlots, splitPlacement, splitSlotOf } from '@/lib/overlay';
+import { anchorTo, asLogo, fadeFrom, fadeSide, keyChoice, overlayDescription, overlayLabel, overlays, patchMotion, patchOverlay, removeColour, removeOverlay, reorderOverlay, shapeOf, splitPlacement, splitSlotOf, splitSlots, startMovement, wholeFilm } from '@/lib/overlay';
 import type { Session } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -91,33 +91,6 @@ const keys = (): [string, string][] => [
   ['dark', t('overlay.panel.keyDark')],
   ['light', t('overlay.panel.keyLight')],
 ];
-
-function keyChoice(item: OverlayItem): string {
-  const k = item.key;
-  if (k.mode === 'chroma') {
-    return k.color.toLowerCase() === '#0040ff' ? 'blue' : 'green';
-  }
-  if (k.mode === 'luma') {
-    return k.invert ? 'light' : 'dark';
-  }
-  return 'none';
-}
-
-function keyFor(choice: string, item: OverlayItem): OverlayItem['key'] {
-  const base = { ...item.key, tolerance: item.key.mode === 'none' ? (choice === 'dark' || choice === 'light' ? 0.3 : 0.35) : item.key.tolerance };
-  switch (choice) {
-    case 'green':
-      return { ...base, mode: 'chroma', color: '#00ff00', invert: false };
-    case 'blue':
-      return { ...base, mode: 'chroma', color: '#0040ff', invert: false };
-    case 'dark':
-      return { ...base, mode: 'luma', invert: false };
-    case 'light':
-      return { ...base, mode: 'luma', invert: true };
-    default:
-      return { ...item.key, mode: 'none' };
-  }
-}
 
 const pct = (v: number): string => f.percent(v);
 const secs = (v: number): string => t('common.seconds_short', { value: f.number(v, 1) });
@@ -238,7 +211,7 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
       <Section title={t('overlay.when.title')}>
         {onClip ? <SliderRow label={t('overlay.when.startsAfter')} value={item.start} min={0} max={20} step={0.1} format={secs} onCommit={(v) => edit({ start: v })} /> : <SliderRow label={t('overlay.when.startsAt')} value={item.start} min={0} max={600} step={0.5} format={secs} onCommit={(v) => edit({ start: v })} />}
         <SliderRow label={t('overlay.when.length')} value={item.duration} min={0.5} max={Math.max(30, Math.ceil(item.duration))} step={0.5} format={secs} onLive={(v) => live({ duration: v })} onCommit={(v) => edit({ duration: v })} />
-        <Button variant="secondary" className="w-full" onClick={() => edit({ anchor: 'time', clipId: null, start: 0, duration: Math.max(0.5, Math.round(filmSeconds * 10) / 10) })}>
+        <Button variant="secondary" className="w-full" onClick={() => edit(wholeFilm(filmSeconds))}>
           <Clapperboard /> {t('overlay.when.wholeFilm')}
         </Button>
       </Section>
@@ -273,7 +246,7 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
                 key={s.value}
                 type="button"
                 aria-pressed={item.mask.shape === s.value}
-                onClick={() => edit({ mask: { ...item.mask, shape: s.value }, ...(['circle', 'heart', 'star', 'soft'].includes(s.value) && item.aspect === 0 ? { aspect: 1 } : {}), ...(s.value === 'none' && item.aspect === 1 && item.kind !== 'sticker' ? { aspect: 0 } : {}) })}
+                onClick={() => edit(shapeOf(item, s.value))}
                 className={cn('flex h-14 flex-col items-center justify-center gap-1 rounded-lg text-[11px] [&_svg]:size-4', choiceClass(item.mask.shape === s.value))}
               >
                 {s.icon}
@@ -305,8 +278,7 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
             checked={hasMotion}
             onCheckedChange={(on) => {
               if (on) {
-                const dx = item.x > 0.5 ? -0.22 : 0.22;
-                edit({ motion: patchMotion(item, { x: Math.min(0.9, Math.max(0.1, item.x + dx)), y: item.y, width: item.width, rotation: item.rotation }) });
+                edit(startMovement(item));
                 onEditingEnd(true);
                 onReveal(item.id, 'end');
               } else {
@@ -347,7 +319,7 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
             <Button
               variant="secondary"
               className="w-full"
-              onClick={() => edit({ role: 'logo', anchor: 'time', clipId: null, start: 0, duration: Math.max(0.5, Math.round(filmSeconds * 10) / 10), width: 0.11, x: 0.9, y: 0.11, rotation: 0, opacity: 0.85, fit: 'contain', radius: 0, border: 0, shadow: 0, mask: { ...item.mask, shape: 'none' }, aspect: 0, motion: null, animation: { ...item.animation, in: 'fade', out: 'fade', emphasis: 'none' } })}
+              onClick={() => edit(asLogo(item, filmSeconds))}
             >
               <Stamp /> {t('overlay.panel.makeLogo')}
             </Button>
@@ -355,7 +327,7 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
           <SelectRow label={t('overlay.panel.blend')} value={item.blend} options={blends()} onChange={(v) => edit({ blend: v as OverlayItem['blend'] })} />
           {isSticker ? null : (
             <>
-              <SelectRow label={t('overlay.panel.removeColour')} value={choice} options={keys()} onChange={(v) => edit({ key: keyFor(v, item), ...(v !== 'none' ? { border: 0, shadow: 0, radius: 0 } : {}) })} />
+              <SelectRow label={t('overlay.panel.removeColour')} value={choice} options={keys()} onChange={(v) => edit(removeColour(item, v))} />
               {item.key.mode !== 'none' ? (
                 <>
                   <SliderRow label={item.key.mode === 'luma' ? t('overlay.panel.level') : t('overlay.panel.howMuchColour')} value={item.key.tolerance} min={0} max={1} step={0.01} format={pct} onLive={(v) => live({ key: { ...item.key, tolerance: v } })} onCommit={(v) => edit({ key: { ...item.key, tolerance: v } })} />
@@ -377,12 +349,12 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
               <SliderRow label={t('overlay.panel.softenEdge')} value={item.mask.feather} min={0} max={1} step={0.05} format={pct} onLive={(v) => live({ mask: { ...item.mask, feather: v } })} onCommit={(v) => edit({ mask: { ...item.mask, feather: v } })} />
               <label className="flex items-center justify-between gap-4">
                 <span className="text-sm">{t('overlay.panel.fadeSide')}</span>
-                <Switch checked={!!gradient} onCheckedChange={(on) => edit({ mask: { ...item.mask, gradient: on ? { angle: 0, from: 0.4, to: 1 } : null } })} aria-label={t('overlay.panel.fadeSide')} />
+                <Switch checked={!!gradient} onCheckedChange={(on) => edit(fadeSide(item, on))} aria-label={t('overlay.panel.fadeSide')} />
               </label>
               {gradient ? (
                 <>
                   <SliderRow label={t('overlay.panel.fadeTowards')} value={gradient.angle} min={0} max={360} step={5} format={(v) => `${f.number(v, 0)}°`} onLive={(v) => live({ mask: { ...item.mask, gradient: { ...gradient, angle: v } } })} onCommit={(v) => edit({ mask: { ...item.mask, gradient: { ...gradient, angle: v } } })} />
-                  <SliderRow label={t('overlay.panel.fadeFrom')} value={gradient.from} min={0} max={0.95} step={0.05} format={pct} onLive={(v) => live({ mask: { ...item.mask, gradient: { ...gradient, from: v, to: Math.max(gradient.to, v + 0.05) } } })} onCommit={(v) => edit({ mask: { ...item.mask, gradient: { ...gradient, from: v, to: Math.max(gradient.to, v + 0.05) } } })} />
+                  <SliderRow label={t('overlay.panel.fadeFrom')} value={gradient.from} min={0} max={0.95} step={0.05} format={pct} onLive={(v) => live(fadeFrom(item, v))} onCommit={(v) => edit(fadeFrom(item, v))} />
                 </>
               ) : null}
             </>
@@ -396,16 +368,9 @@ export function OverlayPanel({ session, id, clipStarts, filmSeconds, time, editi
             value={item.anchor === 'clip' ? 'clip' : 'time'}
             onChange={(v) => {
               if (v === 'time' && item.anchor === 'clip') {
-                const base = item.clipId ? clipStarts.get(item.clipId) : undefined;
-                edit({ anchor: 'time', clipId: null, start: Math.max(0, (base ?? 0) + item.start) });
+                edit(anchorTo(item, 'time', clipStarts));
               } else if (v === 'clip' && item.anchor !== 'clip') {
-                let best: string | null = null;
-                for (const [cid, s] of clipStarts) {
-                  if (s <= item.start + 0.001 && (best === null || s >= (clipStarts.get(best) ?? 0))) {
-                    best = cid;
-                  }
-                }
-                edit(best ? { anchor: 'clip', clipId: best, start: Math.max(0, item.start - (clipStarts.get(best) ?? 0)) } : {});
+                edit(anchorTo(item, 'clip', clipStarts));
               }
             }}
             options={[

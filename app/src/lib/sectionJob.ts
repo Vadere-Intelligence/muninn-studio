@@ -4,7 +4,7 @@ import { baseName } from './format';
 import { t } from './i18n';
 import { rpc, type CallHandle } from './rpc';
 import { sectionLengths } from './sectionInfo';
-import { addSection, newSectionName, viewOf } from './sections';
+import { addFilms, viewOf } from './sections';
 import { arrangeSongs, NEW_MUSIC_FITTED } from './musicEdit';
 import type { BlankProjectRequest, EditReply, Loaded, NewProjectRequest, PreviewReply, Progress, Project, ProjectReply } from './types';
 
@@ -46,16 +46,7 @@ export function makeSection(path: string, source: SectionSource, onProgress: (p:
     const opened = await step(rpc<ProjectReply>('project.open', { path }));
     const { project: doc } = opened;
     const { project: made, skipped } = await make(doc);
-    let next = doc;
-    let section = '';
-    for (const film of made.films) {
-      const view = viewOf(made, film.id);
-      const folder = 'film' in source && source.film.mediaFolder ? baseName(source.film.mediaFolder) : null;
-      const name = newSectionName(next, [view.name, folder], t('misc.app.defaultFilmName'), (number) => t('sections.defaultName', { number }));
-      const added = addSection(next, view, name);
-      next = added.doc;
-      section ||= added.id;
-    }
+    const { doc: next, section } = addFilms(doc, made, 'film' in source && source.film.mediaFolder ? baseName(source.film.mediaFolder) : null);
     const preview = await step(rpc<PreviewReply>('preview.prepare', { project: viewOf(next, section), width: 960, deferAudio: true }, onProgress));
     const lengths = await sectionLengths(next).catch(() => null);
     return {

@@ -1,6 +1,6 @@
 import { getLocale, t } from './i18n';
 import { mapClip } from './edit';
-import type { AudioClip, AudioTrack, AudioTrackKind, Clip, Ducking, Film, Project, Song, SubtitleCue, SubtitleTrack, VolumePoint } from './types';
+import type { AudioClip, AudioTrack, AudioTrackKind, Clip, Ducking, Film, Project, Song, SubtitleCue, SubtitlePreset, SubtitleTrack, VolumePoint } from './types';
 
 /** Pure edits of the soundtrack (tracks, clips, music, ducking, subtitles). Every function returns a new project. */
 
@@ -146,6 +146,37 @@ export function updateSong(project: Project, index: number, patch: Partial<Song>
   });
 }
 
+/** The song from another second of its file (`length` seconds long). Its loop goes when it would begin before it. */
+export function songFrom(song: Song, start: number, length: number): Partial<Song> {
+  return { in: start, duration: Math.max(1, Math.min(song.duration, length - start)), loop: song.loop && song.loop.start < start ? null : song.loop };
+}
+
+/** The song for these seconds, which are the person's: the pictures take its time. */
+export function songLasting(seconds: number): Partial<Song> {
+  return { duration: seconds, whole: true };
+}
+
+/** «Repetir un tramo»: the middle half of the song goes round again and it lasts longer; or no loop. */
+export function songLoop(song: Song, on: boolean): Partial<Song> {
+  const start = song.in ?? 0;
+  return on ? { loop: { start: Math.round((start + song.duration * 0.25) * 10) / 10, end: Math.round((start + song.duration * 0.75) * 10) / 10 }, duration: Math.round(song.duration * 1.6 * 10) / 10 } : { loop: null };
+}
+
+// ---- voice and sounds ----
+
+/** A piece of voice at a second of the film. */
+export function newVoice(film: Film, sound: { file: string; duration: number } & Partial<AudioClip>, at: number): AudioClip {
+  return { id: nextClipId(film, 'v'), start: Math.round(Math.max(0, at) * 100) / 100, volume: 1, fadeIn: 0.03, fadeOut: 0.12, ...sound };
+}
+
+/** Between two files added at once, seconds. */
+export const VOICE_GAP = 0.5;
+
+/** A sound of the library at a second of the film. */
+export function newEffect(film: Film, sound: AudioClip, at: number): AudioClip {
+  return { ...sound, id: nextClipId(film, 'e'), start: Math.round(at * 100) / 100 };
+}
+
 // ---- envelopes ----
 
 export function sortedPoints(points: VolumePoint[] | undefined): VolumePoint[] {
@@ -192,6 +223,15 @@ export function setSubtitles(project: Project, change: (s: SubtitleTrack) => Sub
 /** What was heard takes the place of the subtitles there were, with the language it was heard in: the track may have had another one. */
 export function heardSubtitles(project: Project, language: string, cues: SubtitleCue[]): Project {
   return setSubtitles(project, (s) => ({ ...s, enabled: true, language, cues }));
+}
+
+/** A look of the subtitles with what goes with it. */
+export function subtitlePreset(preset: SubtitlePreset): NonNullable<SubtitleTrack['style']> {
+  return { preset, highlight: preset === 'karaoke', background: preset === 'box' };
+}
+
+export function subtitlePresetOf(style: NonNullable<SubtitleTrack['style']>): SubtitlePreset {
+  return style.preset ?? (style.highlight ? 'karaoke' : style.background === false ? 'classic' : 'box');
 }
 
 export function updateCue(project: Project, id: string, patch: Partial<SubtitleCue>): Project {

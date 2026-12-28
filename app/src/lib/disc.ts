@@ -1,6 +1,7 @@
 // Disc menus: the shapes the server sends (disc.themes, disc.menuPreview) and the remote-control simulation the app runs on them.
 // The simulation is pure (no React): it follows the same arrow-key links the disc itself carries.
 import { t } from './i18n';
+import type { Project } from './types';
 
 export interface MenuTheme {
   id: string;
@@ -225,6 +226,18 @@ export function loadThemes(fetcher: () => Promise<{ themes: MenuTheme[] }>): Pro
 }
 
 export const DEFAULT_MENU: MenuCustomization = { template: 'cine', animated: false };
+
+/** The songs of a film, each file once, in the order they sound. */
+export function songsOf(project: Project): string[] {
+  return [...new Set(project.films.flatMap((f) => f.tracks.audio.flatMap((t) => t.songs.map((s) => s.file))))];
+}
+
+/**
+ * The menu a disc starts with. That of a Blu-ray moves and plays the film's first song, as the film itself would; the theme of the film picks the template.
+ */
+export function startingMenu(project: Project, bluray: boolean, template?: string): MenuCustomization {
+  return { ...DEFAULT_MENU, template: template ?? DEFAULT_MENU.template, animated: bluray, musicFile: bluray ? (songsOf(project)[0] ?? null) : null };
+}
 
 /** Only what differs from the defaults, so a project that never touched the menu sends almost nothing. */
 export function cleanMenu(menu: MenuCustomization): MenuCustomization {

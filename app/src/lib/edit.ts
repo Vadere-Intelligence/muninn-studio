@@ -421,6 +421,32 @@ export function splitClip(project: Project, clipId: string, offset: number): { p
   return { project: next, ids: [clipId, secondId] };
 }
 
+/** A scene that keeps the length the person gave it, or (null) one whose length Muninn chooses. The engine puts the length itself: `durations` of `project.update`. */
+export function holdLength(project: Project, clipId: string, seconds: number | null): Project {
+  return mapClip(project, clipId, (c) => ({ ...c, durationLocked: seconds !== null }));
+}
+
+/** An edit after which the engine has to give some scenes a length: seconds on screen by scene (`durations` of `project.update`; null = it chooses again). */
+export interface TimedEdit {
+  project: Project;
+  durations: Record<string, number | null>;
+}
+
+/** The same length for several scenes, or (null) the one Muninn chooses. */
+export function setLength(project: Project, ids: readonly string[], seconds: number | null): TimedEdit {
+  return { project: ids.reduce((acc, id) => holdLength(acc, id, seconds), project), durations: Object.fromEntries(ids.map((id) => [id, seconds])) };
+}
+
+/** Cuts a scene in two (see `splitClip`); both halves keep the length they are left with. */
+export function splitScene(project: Project, clipId: string, offset: number): (TimedEdit & { ids: [string, string] }) | null {
+  const done = splitClip(project, clipId, offset);
+  if (!done) {
+    return null;
+  }
+  const film = done.project.films[0]!;
+  return { ...done, durations: Object.fromEntries(done.ids.map((id) => [id, visibleSeconds(film, film.tracks.visual.findIndex((c) => c.id === id))])) };
+}
+
 /** A still photo taken from a video (see the `video.still` method). */
 export interface StillPhoto {
   path: string;

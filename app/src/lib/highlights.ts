@@ -160,6 +160,26 @@ export function trimToRanges(project: Project, clipId: string, ranges: readonly 
   };
 }
 
+/** Trims several videos at once to what was found in each; one that has been touched meanwhile is left alone. */
+export function trimFound(project: Project, found: readonly { id: string; ranges: readonly { start: number; end: number }[] }[]): TrimResult {
+  let next = project;
+  const ids: string[] = [];
+  const durations: Record<string, number> = {};
+  for (const { id, ranges } of found) {
+    const now = next.films[0]?.tracks.visual.find((c) => c.id === id);
+    if (!now || !isUntouched(now)) {
+      continue;
+    }
+    const done = trimToRanges(next, id, ranges);
+    if (done) {
+      next = done.project;
+      Object.assign(durations, done.durations);
+      ids.push(id);
+    }
+  }
+  return { project: next, ids, durations };
+}
+
 /** Ids of the videos that came in with an add: in `after`, not in `before`. */
 export function addedVideos(before: Project, after: Project): Clip[] {
   const known = new Set((before.films[0]?.tracks.visual ?? []).map((c) => c.id));
@@ -233,24 +253,7 @@ export async function autoTrimAdded(session: Session, before: Project, after: Pr
   }
   const failureText = failed.length === 0 ? '' : failed.length === 1 ? t('highlights.auto.failed', { name: failed[0]!.name }) : t('highlights.auto.failedMany', { count: failed.length });
   // Applied to what is on screen now: a video the person trimmed, split or removed meanwhile is skipped.
-  const applyAll = (p: Project): { project: Project; ids: string[]; durations: Record<string, number> } => {
-    let next = p;
-    const ids: string[] = [];
-    const durations: Record<string, number> = {};
-    for (const { id, ranges } of found) {
-      const now = next.films[0]?.tracks.visual.find((c) => c.id === id);
-      if (!now || !isUntouched(now)) {
-        continue;
-      }
-      const done = trimToRanges(next, id, ranges);
-      if (done) {
-        next = done.project;
-        Object.assign(durations, done.durations);
-        ids.push(id);
-      }
-    }
-    return { project: next, ids, durations };
-  };
+  const applyAll = (p: Project): TrimResult => trimFound(p, found);
   const plan = applyAll(session.current());
   if (plan.ids.length === 0) {
     if (failed.length > 0) {

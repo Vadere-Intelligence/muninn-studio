@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cleanMenu, describeAction, keyOf, MAIN_MENU, pageById, percentRect, press, startSim, unreachable, type MenuButton, type MenuPage } from '../src/lib/disc';
+import { cleanMenu, describeAction, keyOf, MAIN_MENU, pageById, percentRect, press, startingMenu, startSim, unreachable, type MenuButton, type MenuPage } from '../src/lib/disc';
+import type { Project } from '../src/lib/types';
 
 function button(id: string, x: number, y: number, extra: Partial<MenuButton> = {}): MenuButton {
   return { id, label: id, role: 'navigate', x, y, w: 300, h: 40, target: null, filmId: null, contentRef: null, up: id, down: id, left: id, right: id, ...extra };
@@ -135,5 +136,18 @@ describe('menu customisation', () => {
       musicFile: '/m/a.mp3',
       chapterImages: { film1_c2: '/p/c.jpg' },
     });
+  });
+});
+
+describe('startingMenu', () => {
+  const film = (...songs: string[]): Project => ({ films: [{ tracks: { audio: [{ songs: songs.map((file) => ({ file })) }] } }] }) as unknown as Project;
+
+  it('moves and plays the first song on a Blu-ray', () => {
+    expect(startingMenu(film('/a.mp3', '/b.mp3', '/a.mp3'), true, 'viaje')).toEqual({ template: 'viaje', animated: true, musicFile: '/a.mp3' });
+    expect(startingMenu(film(), true)).toEqual({ template: 'cine', animated: true, musicFile: null });
+  });
+
+  it('is still and silent on a DVD', () => {
+    expect(startingMenu(film('/a.mp3'), false)).toEqual({ template: 'cine', animated: false, musicFile: null });
   });
 });

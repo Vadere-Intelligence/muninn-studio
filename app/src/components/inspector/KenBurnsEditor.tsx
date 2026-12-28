@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Select } from '@/components/ui/select';
-import { CAMERA_PRESETS, facesMove, HOLDS, insertAfter, pointName, pointsOf, presetOf, reorder, smooth, SPEEDS, speedIdOf, withPoints, type CameraPoint } from '@/lib/camera';
+import { CAMERA_PRESETS, facesMove, HOLDS, insertAfter, pointName, pointsOf, presetOf, reorder, secondsForMove, smooth, SPEEDS, speedIdOf, withPoints, type CameraPoint } from '@/lib/camera';
 import { useCameraEdit } from '@/lib/cameraEdit';
 import { fileUrl, rpc } from '@/lib/rpc';
 import type { Clip, KenBurns, Rect } from '@/lib/types';
@@ -218,7 +218,7 @@ export function KenBurnsEditor({ clip, thumbnail, value, onChange, frameAspect =
 
       {onFitDuration ? (
         <div className="space-y-1 border-t border-border pt-3">
-          <Button variant="outline" className="w-full" onClick={() => onFitDuration(Math.min(60, Math.max(1, Math.round((natural - overlap) * 10) / 10)))}>
+          <Button variant="outline" className="w-full" onClick={() => onFitDuration(secondsForMove(value, overlap))}>
             <Timer /> {t('inspector.camera.fit')}
           </Button>
           <p className="text-xs text-muted-foreground">{t('inspector.camera.fitHint', { seconds: seconds(natural) })}</p>
