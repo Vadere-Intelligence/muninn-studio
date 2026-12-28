@@ -112,6 +112,15 @@ describe('menu simulator', () => {
     pageById(broken, MAIN_MENU)!.buttons[0]!.down = 'btn_play_all';
     expect(unreachable(broken).length).toBeGreaterThan(0);
   });
+
+  it('follows the arrows through a long column', () => {
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    const column = ids.map((id, i) => button(id, 100, 300 + i * 80, { role: 'chapter', up: ids[(i + 4) % 5], down: ids[(i + 1) % 5] }));
+    const page: MenuPage = { ...pages()[0]!, defaultButton: 'a', buttons: column };
+    expect(unreachable([page])).toEqual([]);
+    page.buttons.push(button('alone', 900, 300, { role: 'chapter' }));
+    expect(unreachable([page])).toEqual([`${MAIN_MENU}:alone`]);
+  });
 });
 
 describe('menu customisation', () => {
