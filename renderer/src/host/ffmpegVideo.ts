@@ -1,6 +1,6 @@
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable } from 'node:stream';
-import { resolveTool } from './toolPath.js';
+import { inputOptions, resolveTool } from './toolPath.js';
 
 /** Sequential RGBA frame reader over an ffmpeg child process (never holds a whole video in memory). */
 export class RawVideoStream {
@@ -35,7 +35,7 @@ export class RawVideoStream {
     if (fromFrame > 0) {
       args.push('-ss', seconds.toFixed(6));
     }
-    args.push('-i', this.file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-');
+    args.push(...inputOptions(this.file), '-i', this.file, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-');
     const proc = spawn(resolveTool('ffmpeg'), args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     this.proc = proc;
     let errText = '';

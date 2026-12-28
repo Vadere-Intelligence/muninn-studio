@@ -31,6 +31,7 @@ public sealed class AudioSeekTests : IDisposable
     public void Dispose()
     {
         AudioMixer.MaxInputChars = _maxInputChars;
+        LocalInputs.IsOn = false;
         TestFiles.DeleteDirectory(_dir);
     }
 
@@ -107,6 +108,62 @@ public sealed class AudioSeekTests : IDisposable
         Assert.True(Rms(wav, 0.8, 1.1) > -40, "the tone is where the piece puts it");
         Assert.True(Rms(wav, 0.0, 0.6) < -60, "nothing before it");
         Assert.True(Rms(wav, 1.35, 2.5) < -60, "nothing after it");
+    }
+
+    /// <summary>For the agent server: a song that is a list of other files is not followed either when the files are opened inside the graph.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASongThatNamesAnotherFileDoesNotBringItInWithEitherKindOfInput(bool inGraph)
+    {
+        var tone = await MarkedFileAsync(".mp4");
+        var trap = Path.Combine(_dir, "song's, [1].m4a");
+        await File.WriteAllTextAsync(trap, $"""
+            <?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011" type="static" mediaPresentationDuration="PT30S"><Period><AdaptationSet mimeType="audio/mp4">
+            <Representation id="1" bandwidth="64000"><BaseURL>file://{tone}</BaseURL></Representation></AdaptationSet></Period></MPD>
+            """);
+        AudioMixer.MaxInputChars = inGraph ? 0 : _maxInputChars;
+        List<string> Mix(string file)
+        {
+            var film = FilmWith(new[] { new AudioClip { Id = "v1", File = file, Start = 0.5, In = 19.8, Duration = 1 } }, 3);
+            return AudioMixer.BuildArgs(film, Plan(film), Path.Combine(_dir, "mix.wav"));
+        }
+
+        LocalInputs.IsOn = true;
+        await ProcessRunner.RunCheckedAsync("ffmpeg", Mix(tone));
+        Assert.True(Rms(Path.Combine(_dir, "mix.wav"), 0.8, 1.1) > -40, "a real file is heard");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => ProcessRunner.RunCheckedAsync("ffmpeg", Mix(trap)));
+    }
+
+    /// <summary>ffmpeg takes <c>x%d.tif</c> for the pictures x1.tif, x2.tif... and opens those.</summary>
+    [Fact]
+    public async Task APictureNamedLikeASeriesDoesNotBringTheOthersIn()
+    {
+        await ProcessRunner.RunCheckedAsync("ffmpeg", new[] { "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x64", "-frames:v", "1", Path.Combine(_dir, "x1.tif") });
+        // Windows takes no asterisk in a name
+        var series = OperatingSystem.IsWindows() ? new[] { "x%d.tif" } : new[] { "x%d.tif", "x%*.tif" };
+        foreach (var name in series.Append("50%.tif"))
+        {
+            File.Copy(Path.Combine(_dir, "x1.tif"), Path.Combine(_dir, name));
+        }
+
+        LocalInputs.IsOn = true;
+        async Task<bool> Opens(string name)
+        {
+            var file = Path.Combine(_dir, name);
+            var decoded = await ProcessRunner.RunAsync("ffmpeg", new[] { "-v", "error", "-i", file, "-frames:v", "1", "-f", "null", "-" });
+            var probed = await ProcessRunner.RunAsync("ffprobe", new[] { "-v", "error", file });
+            Assert.Equal(decoded.ExitCode == 0, probed.ExitCode == 0);
+            return decoded.ExitCode == 0;
+        }
+
+        Assert.True(await Opens("x1.tif"));
+        Assert.True(await Opens("50%.tif"));
+        foreach (var name in series)
+        {
+            Assert.False(await Opens(name), name);
+        }
     }
 
     [Fact]

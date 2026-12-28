@@ -80,6 +80,8 @@ if (process.platform === 'darwin') {
 }
 
 run('npm', ['run', 'build', '-w', 'app']);
+// The editing rules for the agent server, next to the server's other parts (it looks for them in MUNINN_ROOT).
+copyFileSync(path.join(root, 'app', 'dist-electron', 'agent-rules.cjs'), path.join(stage, 'agent-rules.cjs'));
 run(path.join(root, 'node_modules', '.bin', process.platform === 'win32' ? 'electron-builder.cmd' : 'electron-builder'), [...target.flags, `--${arch}`, '--publish', 'never', '--config', 'electron-builder.config.cjs'], path.join(root, 'app'));
 
 const out = readdirSync(dist).find((f) => f.endsWith(target.ext));

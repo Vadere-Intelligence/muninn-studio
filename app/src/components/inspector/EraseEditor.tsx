@@ -20,6 +20,7 @@ import { SharpeningNote } from '@/components/photo/SharpeningNote';
 import { aspectOf, TiledPicture, usePhotoInfo, useZoomedIn } from '@/components/photo/TiledPicture';
 import type { PhotoPatch } from '@/player/PictureTiles';
 import { Tip } from '@/components/ui/tooltip';
+import { BIG_MASK, buildOp, DEFAULT_GROW, type EraseSelection as Selection, type Quality } from '@/lib/erase';
 import { chainOps, chainResult, erasePicture, keepRemoving, opsToApply, patchNow, pendingSelection, record, redo, startHistory, undo, withSelection, type EraseHistory } from '@/lib/eraseChain';
 import { cn } from '@/lib/utils';
 import { useSlow } from '@/lib/slow';
@@ -28,9 +29,6 @@ import { PictureWait } from './PictureWait';
 import { PeopleLayer, usePeople } from './ErasePeopleLayer';
 import { handPersonAt, PEOPLE_GROW, personAt, personFromBox, togglePerson, type PersonPrompt } from './erasePeople';
 
-/** Share of the photo above which a removal rarely looks natural (same threshold as the server's `ErasePolicy.BigMask`). */
-export const BIG_MASK = 0.35;
-export const DEFAULT_GROW = 6;
 const DRAG_PIXELS = 8;
 
 export interface EraseInfo {
@@ -41,8 +39,6 @@ export interface EraseInfo {
   /** The "Personas" tool can find people (Florence-2 and SAM 2 are installed). */
   people?: boolean;
 }
-
-export type Quality = 'standard' | 'high';
 
 interface Variant {
   seed: number;
@@ -57,14 +53,6 @@ export function suggestHigh(coverage: number, high: boolean | undefined): boolea
 
 /** "35 %" for a 0..1 fraction. */
 export const percentText = (v: number): string => f.percent(Math.round(Math.min(1, Math.max(0, v)) * 100) / 100, 0);
-
-interface Selection {
-  points: ErasePoint[];
-  box: { x: number; y: number; w: number; h: number } | null;
-  strokes: EraseStroke[];
-  /** Whole people chosen with the "Personas" tool. */
-  people?: PersonPrompt[];
-}
 
 interface SelectReply {
   width: number;
@@ -92,26 +80,6 @@ export function coverageWarning(coverage: number): string | null {
 
 /** Seconds as the interface shows them: "3,4 s". */
 export const secondsText = (s: number): string => t('common.seconds_short', { value: f.number(Math.round(s * 10) / 10, 1) });
-
-export function newRemovalId(): string {
-  return Math.random().toString(36).slice(2, 10);
-}
-
-/** The removal that a finished selection becomes (mask for the export, clicks and strokes to reopen it). */
-export function buildOp(sel: Selection, reply: Pick<SelectReply, 'width' | 'height' | 'mask'>, grow: number, quality: Quality = 'standard', seed = 0): EraseOp {
-  return {
-    id: newRemovalId(),
-    maskWidth: reply.width,
-    maskHeight: reply.height,
-    mask: reply.mask,
-    grow: grow === DEFAULT_GROW ? null : grow,
-    points: sel.points.length > 0 ? sel.points : null,
-    box: sel.box,
-    strokes: sel.strokes.length > 0 ? sel.strokes : null,
-    quality: quality === 'high' ? 'high' : null,
-    seed: quality === 'high' ? seed : null,
-  };
-}
 
 /** "Borrar objetos": the list of removals of the photo and the editor that makes a new one (click, box or brush, then fill). */
 export function EraseEditor({ source, aspect, ops, onChange }: { source: string; /** Width over height of the photo, so its place is kept while it loads. */ aspect?: number; ops: EraseOp[]; onChange: (ops: EraseOp[] | null) => void }): React.JSX.Element {

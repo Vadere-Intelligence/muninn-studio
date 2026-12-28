@@ -73,14 +73,14 @@ public static class MediaMetadata
         taken = Muninn.Core.Media.CaptureDates.Plausible(taken);
         if (taken == null)
         {
-            taken = Muninn.Core.Media.CaptureClock.FromUtc(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+            taken = Muninn.Core.Media.CaptureClock.FromUtc(Muninn.Core.Media.RealFile.Modified(path));
             source = TakenAtSources.Mtime;
         }
 
         var sidecar = Muninn.Core.Library.GoogleTakeout.For(path);
         if (sidecar is not null)
         {
-            if (Muninn.Core.Library.GoogleTakeout.PreferredDate(sidecar, taken, source == TakenAtSources.Mtime, new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero)) is { } fromSidecar)
+            if (Muninn.Core.Library.GoogleTakeout.PreferredDate(sidecar, taken, source == TakenAtSources.Mtime, Muninn.Core.Media.RealFile.Modified(path)) is { } fromSidecar)
             {
                 taken = fromSidecar;
                 source = TakenAtSources.Takeout;
@@ -253,14 +253,14 @@ public static class MediaMetadata
         created = Muninn.Core.Media.CaptureDates.Plausible(created);
         if (created == null)
         {
-            created = Muninn.Core.Media.CaptureClock.FromUtc(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+            created = Muninn.Core.Media.CaptureClock.FromUtc(Muninn.Core.Media.RealFile.Modified(path));
             createdSource = TakenAtSources.Mtime;
         }
 
         var sidecar = Muninn.Core.Library.GoogleTakeout.For(path);
         if (sidecar is not null)
         {
-            if (Muninn.Core.Library.GoogleTakeout.PreferredDate(sidecar, created, createdSource == TakenAtSources.Mtime, new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero)) is { } fromSidecar)
+            if (Muninn.Core.Library.GoogleTakeout.PreferredDate(sidecar, created, createdSource == TakenAtSources.Mtime, Muninn.Core.Media.RealFile.Modified(path)) is { } fromSidecar)
             {
                 created = fromSidecar;
                 createdSource = TakenAtSources.Takeout;

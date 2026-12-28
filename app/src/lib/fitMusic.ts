@@ -1,7 +1,8 @@
 // «Ajustar a la música»: the film is exactly as long as its music. The engine does the fitting (`Retimer`, `MusicFit`); this file reads what
 // the fit looks like (the same numbers as `MusicFit.Report`) and builds the one-step edits that offer a way out when the limits stop an exact fit.
-import { hasIntroText, musicLength, visibleSeconds, withoutRepeats } from './edit';
+import { hasIntroText, musicLength, musicSongs, setSongs, setTiming, visibleSeconds, withoutRepeats } from './edit';
 import { clipSeconds, MIN_STILL_SECONDS, motionModeOf } from './motion';
+import type { ServerStep } from './session';
 import type { Clip, Film, FitScope, Project, Song, Timing } from './types';
 
 /** Shortest and longest time of a photo, a map or a collage, seconds (the same limits as the engine). */
@@ -147,6 +148,30 @@ export function clearFit(project: Project): Project {
           },
     ),
   };
+}
+
+/** The film without the repeats that filled its fixed photo time: it is fitted to its songs. */
+function onItsSongs(project: Project): Project {
+  const songs = project.films[0] ? musicSongs(project.films[0]) : [];
+  return withoutRepeats(songs) === songs ? project : setSongs(project, withoutRepeats(songs));
+}
+
+/** «Ajustar ahora»: the film as long as its music, once. */
+export function fitOnce(project: Project): { project: Project; step: ServerStep } {
+  const timing = withFit(project.films[0]!.timing, {});
+  return { project: setTiming(onItsSongs(project), timing), step: { kind: 'retime', timing, fitNow: true } };
+}
+
+/** What gives way when the film is fitted; it is fitted again if the fit is on. */
+export function setFitScope(project: Project, scope: FitScope): { project: Project; step: ServerStep } {
+  const timing = withFit(project.films[0]!.timing, { scope });
+  return { project: setTiming(project, timing), step: timing.fitToMusic ? { kind: 'retime', timing } : { kind: 'none' } };
+}
+
+/** «Mantener ajustada»: the film goes on being as long as its music after every change. Off, the times stay as they are. */
+export function keepFitted(project: Project, on: boolean): { project: Project; step: ServerStep } {
+  const timing = withFit(project.films[0]!.timing, { on });
+  return on ? { project: setTiming(onItsSongs(project), timing), step: { kind: 'retime', timing, fitNow: true } } : { project: setTiming(clearFit(project), timing), step: { kind: 'none' } };
 }
 
 /** Played length of a playlist: every song except the last overlaps the next by the crossfade. */

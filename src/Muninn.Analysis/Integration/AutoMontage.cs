@@ -23,6 +23,9 @@ public sealed record AutoRequest
 
     /// <summary>"auto" (default) or "off".</summary>
     public string Intro { get; init; } = "auto";
+
+    /// <summary>The big line of the opening slide, written by the person: it stays when the film is made again. Null = the place of the photos.</summary>
+    public string? IntroTitle { get; init; }
     public string? Name { get; init; }
     public string Resolution { get; init; } = "1080p";
 
@@ -216,12 +219,18 @@ public static class AutoMontage
             FilmName = name,
             Insights = insights,
             Intro = request.Intro != "off",
+            IntroPlace = request.IntroTitle,
             MotionPhotos = MotionModes.Normalize(request.MotionPhotos) == MotionModes.Still ? null : MotionModes.Normalize(request.MotionPhotos),
             PairPortraits = request.PairPortraits,
             FollowSongStructure = request.FollowSongStructure,
         };
         var project = await Task.Run(() => Director.Generate(items, songs, options, null), ct).ConfigureAwait(false);
         progress?.Invoke(new MontageProgress("directing", 1, 1, null));
+        if (!string.IsNullOrWhiteSpace(request.IntroTitle))
+        {
+            project = project with { Films = project.Films.Select(f => f.Intro is { Active: true } intro ? f with { Intro = intro with { Locked = true } } : f).ToList() };
+        }
+
         project = AttachLibraryCredits(project, new Muninn.Core.Audio.AudioLibrary());
         if (request.Depth3dAuto)
         {

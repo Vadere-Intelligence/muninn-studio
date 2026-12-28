@@ -1,4 +1,4 @@
-import { cameraPathAt } from 'muninn-renderer';
+import { cameraPathAt, naturalSeconds } from 'muninn-renderer';
 import { t } from './i18n';
 import type { KenBurns, Rect } from './types';
 
@@ -23,6 +23,9 @@ export const CAMERA_PRESETS: CameraPreset[] = [
   { id: 'pulse', get label() { return t('misc.camera.preset.pulse.label'); }, get hint() { return t('misc.camera.preset.pulse.hint'); }, move: { from: r(0.1, 0.1, 0.8), via: [r(0, 0, 1)], to: r(0.1, 0.1, 0.8), easing: 'ease-in-out' } },
   { id: 'tour', get label() { return t('misc.camera.preset.tour.label'); }, get hint() { return t('misc.camera.preset.tour.hint'); }, move: { from: r(0, 0, 0.6), via: [r(0.4, 0.4, 0.6)], to: r(0, 0, 1), easing: 'ease-in-out' } },
 ];
+
+/** The move a scene starts with when the person takes the camera. */
+export const DEFAULT_MOVE: KenBurns = { from: { x: 0, y: 0, w: 1, h: 1 }, to: { x: 0.15, y: 0.15, w: 0.7, h: 0.7 }, easing: 'ease-in-out' };
 
 /** True when two moves are the same up to a rounding error (the timing is not compared: a preset keeps its look with any pauses). */
 export function sameMove(a: KenBurns, b: KenBurns): boolean {
@@ -103,6 +106,11 @@ export function smooth(move: KenBurns): KenBurns {
   return move.timing && move.timing.length > 0 ? move : withPoints(move, pointsOf(move));
 }
 
+/** Seconds a photo has to be seen for its move to go at its natural pace; `overlap` are those the halves of its transitions add to it. */
+export function secondsForMove(move: KenBurns, overlap: number): number {
+  return Math.min(60, Math.max(1, Math.round((naturalSeconds(smooth(move)) - overlap) * 10) / 10));
+}
+
 export function speedIdOf(speed: number): SpeedId {
   return speed < 0.75 ? 'slow' : speed > 1.4 ? 'fast' : 'normal';
 }
@@ -158,10 +166,15 @@ export function reorder(points: CameraPoint[], from: number, to: number): Camera
   return next;
 }
 
+/** The window of this size around a point, inside the picture. */
+export function windowAt(cx: number, cy: number, size: number): Rect {
+  const w = clamp(size, MIN_WINDOW, 1);
+  return { x: clamp(cx - w / 2, 0, 1 - w), y: clamp(cy - w / 2, 0, 1 - w), w, h: w };
+}
+
 /** A square window around a face box (layout space), with a bit of room, inside the picture. */
 export function windowForFace(face: Rect): Rect {
-  const w = clamp(Math.max(face.w, face.h) * 1.15, MIN_WINDOW, 1);
-  return { x: clamp(face.x + face.w / 2 - w / 2, 0, 1 - w), y: clamp(face.y + face.h / 2 - w / 2, 0, 1 - w), w, h: w };
+  return windowAt(face.x + face.w / 2, face.y + face.h / 2, Math.max(face.w, face.h) * 1.15);
 }
 
 /** «Ir a las caras»: starts on the whole picture, goes to each face (left to right) and rests on it, and ends zooming out. Null without faces. */

@@ -55,6 +55,17 @@ export function setChapterTitle(project: Project, index: number, title: string):
   return { ...project, films: [next, ...project.films.slice(1)] };
 }
 
+/** Names a chapter and, with it, the title Muninn wrote over its first scene, which is the person's from then on. */
+export function nameChapter(project: Project, index: number, title: string, firstClip: string | null): Project {
+  const named = setChapterTitle(project, index, title);
+  const film = named.films[0];
+  if (!film || !firstClip || named === project) {
+    return named;
+  }
+  const textItems = (film.textItems ?? []).map((t) => (t.auto === 'chapter-caption' && t.clipId === firstClip ? { ...t, text: title, locked: true } : t));
+  return { ...named, films: [{ ...film, textItems }, ...named.films.slice(1)] };
+}
+
 /** The texts to avoid on the next ask: everything shown so far, without repeats. */
 export function shownSoFar(previous: string[], options: SuggestOption[]): string[] {
   return [...new Set([...previous, ...options.map((o) => o.text)])];

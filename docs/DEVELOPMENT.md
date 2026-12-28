@@ -121,7 +121,7 @@ coredumpctl list muninn                                                # after c
 
 ### Burning and AppImage
 
-Burning uses `growisofs` (`sudo pacman -S dvd+rw-tools`), or `xorriso` / `cdrecord`. Drives and media are read from udev; nothing is written unless you press *Grabar el disco*. For development and reviews `MUNINN_FAKE_DRIVE=1` pretends a blank BD-R and `MUNINN_BURN_DRYRUN=1` makes every burn a simulation (nothing is written to any device).
+Burning uses `growisofs` (`sudo pacman -S dvd+rw-tools`), or `xorriso` / `cdrecord`. Drives and media are read from udev; nothing is written unless you press *Grabar el disco*. For development and reviews `MUNINN_FAKE_DRIVE=1` pretends a blank BD-R (`empty`, a drive with nothing in it) and `MUNINN_BURN_DRYRUN=1` makes every burn a simulation (nothing is written to any device).
 
 ```bash
 npm run app:dist      # out/dist/Muninn-<version>-x86_64.AppImage (self-contained .NET server + exporter + app, ~400 MB)
@@ -161,6 +161,11 @@ python3 scripts/make-fixtures.py fixtures            # optional test media
 ./muninn render out/project.json --preview-frames 12      # PNGs in out/review/
 ./muninn transitions [--excluded]
 ```
+
+### Agent server (MCP)
+
+`muninn-server --mcp` lets an AI agent use Muninn over the Model Context Protocol: setup, permissions and how to add an action are in
+[MCP.md](MCP.md). Its editing rules are the ones of the app (`app/src/agent`), built by `npm run app:build`.
 
 ### Montage with local AI
 

@@ -17,6 +17,11 @@
     <ProjectReference Include="..\Muninn.Disc\Muninn.Disc.csproj" />
   </ItemGroup>
 
+  <!-- The official MCP SDK, for the agent server (Mcp/): the core package, without the ASP.NET and hosting ones. -->
+  <ItemGroup>
+    <PackageReference Include="ModelContextProtocol.Core" Version="2.5.0" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Muninn.Server.Tests" />
   </ItemGroup>

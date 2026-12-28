@@ -254,7 +254,7 @@ public sealed class LibraryMethodsTests : IDisposable
     public async Task TheMethodsAreListedByServerInfo()
     {
         var methods = Ok(await Call("server.info"))["methods"]!.AsArray().Select(m => m!.GetValue<string>()).ToList();
-        foreach (var m in new[] { "library.status", "library.addFolder", "library.removeFolder", "library.scan", "library.query", "library.facets", "library.item", "library.rate", "library.tag", "library.namePerson", "library.hidePerson", "library.albumCreate", "library.albumUpdate", "library.albumDelete", "library.stage", "import.devices", "import.start", "import.destination", "scan.devices", "scan.start" })
+        foreach (var m in new[] { "library.status", "library.addFolder", "library.removeFolder", "library.scan", "library.query", "library.facets", "library.item", "library.rate", "library.tag", "library.namePerson", "library.joinPeople", "library.hidePerson", "library.albumCreate", "library.albumUpdate", "library.albumDelete", "library.stage", "import.devices", "import.start", "import.destination", "scan.devices", "scan.start" })
         {
             Assert.Contains(m, methods);
         }

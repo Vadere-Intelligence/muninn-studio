@@ -473,7 +473,8 @@ export const FX_CUSTOM_INDEX = 1000;
 
 /**
  * GLSL of an imported image effect: the user writes `vec4 effect(vec2 uv)` and may call `getColor(uv)`; `amount`, `time` and `ratio` are provided as macros that are
- * undefined again after the user's code, so they never rewrite the rest of the layer shader.
+ * undefined again after the user's code, so they never rewrite the rest of the layer shader. The engine reads the code changed in these same ways before it takes it
+ * (`UserShaders.Check`): a change here goes there too.
  */
 export function customEffectSource(userCode: string, params: ShaderParam[]): string {
   const decls = params

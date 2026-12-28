@@ -108,7 +108,16 @@ public sealed record LoadedPackage(Project Project, string? HistoryJson, string?
 
     /// <summary>Every folder photos and videos were unpacked to (next to the package and, once that one is full, the folder of films), in that order.</summary>
     public IReadOnlyList<string> MediaFolders { get; init; } = [];
+
+    /// <summary>The package that was read (a backup, when the file is damaged) names photos, videos or songs inside it.</summary>
+    public bool HasMediaInside { get; init; }
 }
+
+/// <summary>
+/// How a project is opened when nobody is there to see it, by the agent server: nothing is written outside the cache (the cover design and the photos a package
+/// carries stay inside it), and no path that the file names is looked at before <paramref name="MayLook"/> agrees.
+/// </summary>
+public sealed record GuardedOpening(Func<string, bool> MayLook);
 
 /// <summary>
 /// The <c>.muninn</c> project file: one zip with everything a film needs to be closed and opened again without losing anything.
@@ -482,20 +491,20 @@ public static class ProjectPackage
     /// files that moved are found again by their fingerprint, and slow results are put back where the app looks for them. A damaged package opens from its
     /// newest good backup; one made by a newer Muninn throws (see <see cref="ProjectStore.IsNewerVersion"/>).
     /// </summary>
-    public static LoadedPackage Open(string path, string cacheDir, string? mediaFallback = null)
+    public static LoadedPackage Open(string path, string cacheDir, string? mediaFallback = null, GuardedOpening? guarded = null)
     {
         var full = Path.GetFullPath(path);
         try
         {
-            return OpenFrom(full, full, cacheDir, null, mediaFallback);
+            return OpenFrom(full, full, cacheDir, null, mediaFallback, guarded);
         }
         catch (Exception ex) when (IsDamage(ex) && !ProjectStore.IsNewerVersion(ex))
         {
-            foreach (var backup in ProjectStore.Backups(full))
+            foreach (var backup in ProjectStore.Backups(full).Where(b => guarded?.MayLook(b) ?? true))
             {
                 try
                 {
-                    return OpenFrom(backup, full, cacheDir, backup, mediaFallback);
+                    return OpenFrom(backup, full, cacheDir, backup, mediaFallback, guarded);
                 }
                 catch (Exception bad) when (IsDamage(bad) || bad is IOException)
                 {
@@ -512,13 +521,14 @@ public static class ProjectPackage
         return ex is InvalidDataException or JsonException or ArgumentException or NullReferenceException or EndOfStreamException;
     }
 
-    private static LoadedPackage OpenFrom(string zipPath, string packagePath, string cacheDir, string? recoveredFrom, string? mediaFallback)
+    private static LoadedPackage OpenFrom(string zipPath, string packagePath, string cacheDir, string? recoveredFrom, string? mediaFallback, GuardedOpening? guarded)
     {
+        bool Look(string file) => guarded is null || guarded.MayLook(file);
         using var zip = OpenZip(zipPath);
         var manifest = CheckManifest(zip);
         var dir = Path.GetDirectoryName(packagePath)!;
         var text = EntryText(zip, ProjectEntry) ?? throw new InvalidDataException("The package has no project.");
-        var project = ProjectStore.FromText(text, dir);
+        var project = ProjectStore.FromText(text, dir, guarded);
         var history = EntryText(zip, HistoryEntry);
         if (history is not null && manifest.HistoryOf is { } historyOf && historyOf != ShortHash(text))
         {
@@ -536,7 +546,7 @@ public static class ProjectPackage
         var assetsRoot = assets + Path.DirectorySeparatorChar;
 
         // The photos and videos of a copy go next to it; when that folder cannot be written (a read-only card, a network share, a disc) or has no room,
-        // into the folder of Muninn's films.
+        // into the folder of Muninn's films. A guarded opening leaves them in the package.
         var mediaFolders = new List<string> { Path.Combine(dir, MediaFolderName(packagePath)) };
         if (mediaFallback is not null)
         {
@@ -563,8 +573,8 @@ public static class ProjectPackage
                 // The cache copy, if it is still there and the same, is used as it is; but not one in the folder of another package (this one before it
                 // was renamed or moved): that folder is tidied away once it has been unused for a month, so the file is brought into this package's own.
                 var target = Inside(assets, SafeEntryName(entry, AssetsFolder));
-                var there = File.Exists(file.Path) && Matches(file.Path, file);
-                var otherPackage = OnPath(file.Path, packagesRoot) && !OnPath(file.Path, assetsRoot);
+                var there = Look(file.Path) && File.Exists(file.Path) && Matches(file.Path, file);
+                var otherPackage = there && OnPath(file.Path, packagesRoot) && !OnPath(file.Path, assetsRoot);
                 found = there && !otherPackage ? file.Path : Quietly(() => Unpack(zip, entry, target, file)) ?? (there ? Quietly(() => CopyTo(file.Path, target, file)) ?? file.Path : null);
                 unpackedAssets.Add(target);
             }
@@ -577,10 +587,10 @@ public static class ProjectPackage
                     Inside(folder, name ?? "x");
                 }
 
-                found = Locate(file, dir, moves, search);
+                found = Locate(file, dir, moves, search, guarded);
                 if (found is null && name is not null)
                 {
-                    foreach (var folder in mediaFolders.Where(f => !blockedFolders.Contains(f)))
+                    foreach (var folder in mediaFolders.Where(f => guarded is null && !blockedFolders.Contains(f)))
                     {
                         try
                         {
@@ -615,7 +625,7 @@ public static class ProjectPackage
                         keptInside++;
                     }
                 }
-                else if (found is not null && !SamePath(found, file.Path) && (file.Relative is null || !SamePath(found, Path.Combine(dir, file.Relative[2..]))))
+                else if (found is not null && !SameText(found, file.Path) && (file.Relative is null || !SamePath(found, Path.Combine(dir, file.Relative[2..]))))
                 {
                     relocated.Add(found);
                 }
@@ -646,25 +656,30 @@ public static class ProjectPackage
             history = MapHistory(history, Map);
         }
 
-        RestoreResults(zip, manifest, project, cacheDir);
-        RestoreCover(zip, packagePath);
+        RestoreResults(zip, manifest, project, cacheDir, guarded);
+        if (guarded is null)
+        {
+            RestoreCover(zip, packagePath);
+        }
+
         var inUse = new List<string>(ProjectStore.Paths(project));
         if (history is not null)
         {
             inUse.AddRange(PathsIn(history));
         }
 
-        TidyAssets(cacheDir, assets, packagePath, unpackedAssets, inUse);
-        return new LoadedPackage(project, history, recoveredFrom, relocated, unpacked, mediaFolder) { IncludedMedia = manifest.IncludesMedia, KeptInside = keptInside, MediaFolders = usedFolders };
+        TidyAssets(cacheDir, assets, packagePath, unpackedAssets, inUse, orphans: guarded is null);
+        return new LoadedPackage(project, history, recoveredFrom, relocated, unpacked, mediaFolder) { IncludedMedia = manifest.IncludesMedia, KeptInside = keptInside, MediaFolders = usedFolders, HasMediaInside = manifest.Files.Any(f => f.Entry?.StartsWith(MediaFolderEntry, StringComparison.Ordinal) == true) };
     }
 
     /// <summary>
     /// Where a file the package refers to is now: where it was, next to the package (its relative path), beside another file that moved the same way, or
     /// anywhere in the package's folder with the same name (or size) and fingerprint. Null when it is nowhere to be found.
     /// </summary>
-    internal static string? Locate(PackageFile file, string packageDir, List<(string From, string To)> moves, FolderIndex? index = null)
+    internal static string? Locate(PackageFile file, string packageDir, List<(string From, string To)> moves, FolderIndex? index = null, GuardedOpening? guarded = null)
     {
-        if (File.Exists(file.Path))
+        bool There(string path) => (guarded is null || guarded.MayLook(path)) && File.Exists(path);
+        if (There(file.Path))
         {
             return file.Path;
         }
@@ -672,7 +687,7 @@ public static class ProjectPackage
         if (file.Relative is { Length: > 2 } relative)
         {
             var local = Path.GetFullPath(Path.Combine(packageDir, relative[2..].Replace('/', Path.DirectorySeparatorChar)));
-            if (File.Exists(local))
+            if (There(local))
             {
                 return local;
             }
@@ -682,17 +697,17 @@ public static class ProjectPackage
         var oldDir = Path.GetDirectoryName(file.Path) ?? "";
         foreach (var (from, to) in moves)
         {
-            if (SamePath(from, oldDir))
+            if (SameText(from, oldDir))
             {
                 var candidate = Path.Combine(to, name);
-                if (File.Exists(candidate) && Matches(candidate, file))
+                if (There(candidate) && Matches(candidate, file))
                 {
                     return candidate;
                 }
             }
         }
 
-        var found = (index ?? new FolderIndex(packageDir)).Find(file);
+        var found = (index ?? new FolderIndex(packageDir)).Find(file, guarded);
         if (found is not null)
         {
             moves.Add((oldDir, Path.GetDirectoryName(found)!));
@@ -1230,13 +1245,13 @@ public static class ProjectPackage
     }
 
     /// <summary>Puts the removed-object videos back in the cache under the key their clip has now (the source may have moved).</summary>
-    private static void RestoreResults(ZipArchive zip, PackageManifest manifest, Project project, string cacheDir)
+    private static void RestoreResults(ZipArchive zip, PackageManifest manifest, Project project, string cacheDir, GuardedOpening? guarded)
     {
         foreach (var result in manifest.Results.Where(r => r.Kind == VideoEraseKind))
         {
             // a package from before there were sections says no film: it has only one
             var films = result.Film is { } id ? project.Films.Where(f => f.Id == id) : project.Films.Take(1);
-            if (films.SelectMany(f => f.Tracks.Visual).FirstOrDefault(c => c.Id == result.ClipId) is not { } clip || !File.Exists(clip.Source))
+            if (films.SelectMany(f => f.Tracks.Visual).FirstOrDefault(c => c.Id == result.ClipId) is not { } clip || !(guarded?.MayLook(clip.Source) ?? true) || !File.Exists(clip.Source))
             {
                 continue;
             }
@@ -1292,7 +1307,7 @@ public static class ProjectPackage
     /// Keeps the cache of unpacked assets tidy: files of this package's folder the project no longer cites are removed, and so are the folders of packages
     /// that are no longer where they were (moved, renamed or deleted) and have not been opened for a month. They come back from the package if it opens again.
     /// </summary>
-    private static void TidyAssets(string cacheDir, string assets, string packagePath, HashSet<string> cited, IReadOnlyCollection<string> inUse)
+    private static void TidyAssets(string cacheDir, string assets, string packagePath, HashSet<string> cited, IReadOnlyCollection<string> inUse, bool orphans)
     {
         try
         {
@@ -1317,7 +1332,7 @@ public static class ProjectPackage
             }
 
             var all = Path.Combine(cacheDir, CacheFolder);
-            if (!Directory.Exists(all))
+            if (!orphans || !Directory.Exists(all))
             {
                 return;
             }
@@ -1476,6 +1491,12 @@ public static class ProjectPackage
         return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     }
 
+    /// <summary>The same for two paths that are full already. It does not ask the disk, as <see cref="Path.GetFullPath(string)"/> may on Windows (short names).</summary>
+    private static bool SameText(string a, string b)
+    {
+        return string.Equals(a, b, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
     private static string ShortHash(string text)
     {
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant()[..16];
@@ -1502,7 +1523,7 @@ internal sealed class FolderIndex
     }
 
     /// <summary>A file with the same size and fingerprint, one with the same name first; null when there is none.</summary>
-    public string? Find(PackageFile file)
+    public string? Find(PackageFile file, GuardedOpening? guarded = null)
     {
         _bySize ??= Walk();
         if (!_bySize.TryGetValue(file.Size, out var candidates))
@@ -1513,7 +1534,7 @@ internal sealed class FolderIndex
         var name = Path.GetFileName(file.Path);
         foreach (var candidate in candidates.OrderByDescending(c => string.Equals(Path.GetFileName(c), name, StringComparison.OrdinalIgnoreCase)))
         {
-            if (ProjectPackage.Matches(candidate, file))
+            if ((guarded?.MayLook(candidate) ?? true) && ProjectPackage.Matches(candidate, file))
             {
                 return candidate;
             }

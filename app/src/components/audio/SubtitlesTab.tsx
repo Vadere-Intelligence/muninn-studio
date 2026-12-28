@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
-import { addCue, editCueText, heardSubtitles, removeCue, setSubtitles, updateCue } from '@/lib/audio';
+import { addCue, editCueText, heardSubtitles, removeCue, setSubtitles, subtitlePreset, subtitlePresetOf, updateCue } from '@/lib/audio';
 import { clock } from '@/lib/format';
 import { pickWhisperModel, useWhisperModel } from '@/lib/prefs';
 import { toastError } from '@/lib/errors';
@@ -116,7 +116,7 @@ export function SubtitlesTab({ session, transport, clock: playhead }: { session:
   };
 
   const style = subs?.style ?? {};
-  const currentPreset: SubtitlePreset = style.preset ?? (style.highlight ? 'karaoke' : style.background === false ? 'classic' : 'box');
+  const currentPreset: SubtitlePreset = subtitlePresetOf(style);
   const setStyle = (patch: NonNullable<typeof subs>['style']): void => session.edit((p) => setSubtitles(p, (s) => ({ ...s, style: { ...s.style, ...patch } })), { kind: 'none' });
 
   if (cues.length === 0) {
@@ -176,7 +176,7 @@ export function SubtitlesTab({ session, transport, clock: playhead }: { session:
         <Segmented
           label={t('audio.subtitles.style')}
           value={currentPreset}
-          onChange={(v: SubtitlePreset) => setStyle({ preset: v, highlight: v === 'karaoke', background: v === 'box' })}
+          onChange={(v: SubtitlePreset) => setStyle(subtitlePreset(v))}
           options={PRESETS.map((p) => ({ value: p, label: t(`audio.subtitles.preset.${p}` as const) }))}
           className="w-full [&>button]:flex-1 [&>button]:px-1.5"
         />

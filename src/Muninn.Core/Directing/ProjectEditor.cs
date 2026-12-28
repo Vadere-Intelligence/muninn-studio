@@ -323,6 +323,8 @@ public static class ExcludedReasons
                 return new Described("audio-only", Loc.T("core.reason.audioOnly"), null);
             case "too-short":
                 return new Described("short", Loc.T("core.reason.tooShort"), null);
+            case "too-big":
+                return new Described("too-big", Loc.T("core.reason.tooBig"), null);
             case "missing":
                 return new Described("missing", Loc.T("core.reason.missing"), null);
             case LivePhoto:

@@ -20,6 +20,7 @@ public static class ImageLoader
     public static RgbImage Load(string path, int maxSide = 1024)
     {
         path = Muninn.Core.Media.RawDeveloper.Resolve(path);
+        Muninn.Core.Media.PictureSize.Require(path);
         if (IsHeif(path))
         {
             // ffmpeg only decodes the first 512x512 tile of iPhone HEICs; libheif's heif-convert gives the whole picture.

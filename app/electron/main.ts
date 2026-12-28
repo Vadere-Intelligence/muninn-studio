@@ -25,7 +25,7 @@ import { appCacheDir, shadersDir as defaultShadersDir, type PlatformEnv } from '
 import { CANCELLED_CODE, cancelledReply, packRpcError, type RpcErrorData } from '../shared/rpcError';
 import { safeFileName } from '../shared/fileName';
 import { isStoreName, readStore, writeStore } from './jsonStore';
-import { isPowerAction, requestPower, type PowerCommand } from './power';
+import { isPowerAction, requestPower, runPowerCommand } from './power';
 import { fetchTileBytes } from '../../renderer/src/map/tileFetch';
 
 const repoRoot = path.resolve(__dirname, '..', '..');
@@ -171,14 +171,6 @@ function allowQueuedOutputs(): void {
   for (const file of trustedQueueOutputs(readStore(app.getPath('userData'), 'queue'), readChosenOutputs())) {
     outputs.allowFile(file);
   }
-}
-
-function runPowerCommand(command: PowerCommand): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command.cmd, command.args, { stdio: 'ignore', windowsHide: true });
-    child.once('error', reject);
-    child.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${command.cmd} exited with ${String(code)}`))));
-  });
 }
 
 function detectHardwareEncoder(): 'auto' | null {

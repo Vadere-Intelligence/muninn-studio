@@ -1,3 +1,4 @@
+using Muninn.Core.Platforms;
 using Muninn.Disc.Burning;
 using Muninn.Server;
 
@@ -55,7 +56,17 @@ public class SystemCheckTests
         var ffmpeg = items.Single(i => i.Id == "ffmpeg");
         Assert.False(ffmpeg.Ok);
         Assert.True(ffmpeg.Required);
-        Assert.Contains("sudo pacman -S ffmpeg", ffmpeg.Hint);
+        Assert.Contains(InstallCommand.For("ffmpeg", "ffmpeg", "ffmpeg"), ffmpeg.Hint);
+    }
+
+    [Theory]
+    [InlineData("pacman", "sudo pacman -S dvd+rw-tools")]
+    [InlineData("apt", "sudo apt install growisofs")]
+    [InlineData("dnf", "sudo dnf install dvd+rw-tools")]
+    [InlineData("zypper", "sudo pacman -S dvd+rw-tools")]
+    public void AHintIsTheCommandOfThisLinux(string installer, string command)
+    {
+        Assert.Equal(command, InstallCommand.For("dvd+rw-tools", "growisofs", "dvd+rw-tools", tool => tool == installer));
     }
 
     [Fact]
@@ -94,8 +105,8 @@ public class SystemCheckTests
         var items = SystemCheck.Run(probe);
         Assert.True(SystemCheck.AllRequiredOk(items));
         Assert.All(items.Where(i => !i.Required && !i.Ok), i => Assert.False(string.IsNullOrWhiteSpace(i.Hint), i.Id));
-        Assert.Contains("sudo pacman -S dvd+rw-tools", items.Single(i => i.Id == "burn").Hint);
-        Assert.Contains("sudo pacman -S libheif", items.Single(i => i.Id == "heif-convert").Hint);
+        Assert.Contains(BurnTools.InstallHint, items.Single(i => i.Id == "burn").Hint);
+        Assert.Contains(InstallCommand.For("libheif", "libheif-examples", "libheif-tools"), items.Single(i => i.Id == "heif-convert").Hint);
     }
 
     [Fact]

@@ -33,14 +33,14 @@ public sealed class BurnTests : IDisposable
     }
 
     [Fact]
-    public async Task DryRunNeverRunsAProgramAndVerifiesAgainstTheImageItself()
+    public async Task DryRunNeverRunsAProgramAndIsNotReportedAsVerified()
     {
         var runner = new DryRunBurnRunner { Step = TimeSpan.Zero };
         var service = Service(FakeDriveProbe.BlankBluRay(), runner);
         var stages = new List<string>();
         var result = await service.BurnAsync(new BurnStartParams(Iso(), "/dev/sr0", 4, true, DryRun: false), (s, _) => stages.Add(s), CancellationToken.None);
         Assert.True(result.DryRun);
-        Assert.True(result.Verified);
+        Assert.False(result.Verified);
         var command = Assert.Single(runner.Commands);
         Assert.Equal("growisofs", command.FileName);
         Assert.Contains("-speed=4", command.Arguments);
@@ -134,7 +134,7 @@ public sealed class BurnTests : IDisposable
         // the whole burn takes the DVD (a simulation: no program runs and no device is opened)
         var runner = new DryRunBurnRunner { Step = TimeSpan.Zero };
         var result = await Service(blankDvd, runner).BurnAsync(new BurnStartParams(dvdIso, "/dev/sr0"), (_, _) => { }, CancellationToken.None);
-        Assert.True(result.Verified);
+        Assert.True(result.DryRun);
         Assert.Single(runner.Commands);
         await Assert.ThrowsAsync<RpcException>(() => Service(FakeDriveProbe.BlankBluRay()).BurnAsync(new BurnStartParams(dvdIso, "/dev/sr0"), (_, _) => { }, CancellationToken.None));
     }
@@ -152,7 +152,7 @@ public sealed class BurnTests : IDisposable
     {
         var service = Service(FakeDriveProbe.BlankBluRay(), tools: new BurnTools(false, false, false), dry: false);
         var ex = await Assert.ThrowsAsync<RpcException>(() => service.BurnAsync(new BurnStartParams(Iso(), "/dev/sr0"), (_, _) => { }, CancellationToken.None));
-        Assert.Contains("sudo pacman -S dvd+rw-tools", ex.Message);
+        Assert.Contains(BurnTools.InstallHint, ex.Message);
         var info = service.Devices().ToString();
         Assert.NotNull(info);
     }
@@ -256,7 +256,7 @@ public sealed class BurnTests : IDisposable
         Assert.Same(drive.Media, UdevParser.WithRealCapacity(drive.Media!, "nothing useful"));
     }
 
-    [UnixFact]
+    [UnixFact(Needs.BigFile)]
     public void ServiceReadsTheRealCapacityThroughTheMediaInfoReader()
     {
         var iso = Path.Combine(_dir, "big.iso");

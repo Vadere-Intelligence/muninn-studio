@@ -91,6 +91,7 @@ public static class ProcessRunner
             }
         }
 
+        LocalInputs.Limit(info);
         using var process = new Process { StartInfo = info };
         var stdout = new StringBuilder();
         var stderr = new StringBuilder();

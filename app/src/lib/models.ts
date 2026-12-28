@@ -20,9 +20,9 @@ export function missingFreeIds(views: readonly PackView[]): string[] {
 }
 
 /** Bytes still to download for these pack ids (the packs they need included, what is already on disk left out). */
-export function bytesToDownload(ids: readonly string[], views: readonly PackView[]): number {
+export function bytesToDownload(ids: readonly string[], views: readonly PackView[], packs: readonly ModelPack[] = MODEL_PACKS): number {
   let total = 0;
-  for (const pack of resolvePacks(ids)) {
+  for (const pack of resolvePacks(ids, packs)) {
     const view = views.find((v) => v.pack.id === pack.id);
     if (view?.status === 'installed') {
       continue;

@@ -1,4 +1,5 @@
-import { overlayBox, safeRect, type OverlayItem } from 'muninn-renderer';
+import { overlayBox, safeRect, type OverlayItem, type ParticleSpec } from 'muninn-renderer';
+import { visibleSeconds } from './edit';
 import { f, t } from './i18n';
 import type { Clip, Film, Project } from './types';
 
@@ -230,4 +231,117 @@ export function splitSlotOf(item: Pick<OverlayItem, 'x' | 'y' | 'width' | 'aspec
     }
   }
   return null;
+}
+
+// ---- what each control of the layer panels writes, besides the value itself ----
+
+export function wholeFilm(filmSeconds: number): Pick<OverlayItem, 'anchor' | 'clipId' | 'start' | 'duration'> {
+  return { anchor: 'time', clipId: null, start: 0, duration: Math.max(0.5, Math.round(filmSeconds * 10) / 10) };
+}
+
+/** From the beginning to the end of a scene: someone hiding a face expects it hidden for the whole of it. */
+export function wholeScene(film: Film, clipId: string): Pick<OverlayItem, 'start' | 'duration'> {
+  return { start: 0, duration: Math.max(0.5, Math.round(visibleSeconds(film, film.tracks.visual.findIndex((c) => c.id === clipId)) * 10) / 10) };
+}
+
+/** Hangs a layer on the scene that is on screen when it starts, or on a time of the film; it starts at the same moment. */
+export function anchorTo(item: OverlayItem, anchor: 'clip' | 'time', clipStarts: Map<string, number>): Partial<OverlayItem> {
+  if (anchor === 'time') {
+    const base = item.clipId ? clipStarts.get(item.clipId) : undefined;
+    return { anchor: 'time', clipId: null, start: Math.max(0, (base ?? 0) + item.start) };
+  }
+  let best: string | null = null;
+  for (const [cid, s] of clipStarts) {
+    if (s <= item.start + 0.001 && (best === null || s >= (clipStarts.get(best) ?? 0))) {
+      best = cid;
+    }
+  }
+  return best ? { anchor: 'clip', clipId: best, start: Math.max(0, item.start - (clipStarts.get(best) ?? 0)) } : {};
+}
+
+/** The shape a picture is cut to: the round ones need a square picture, and no shape gives it back its own. */
+export function shapeOf(item: OverlayItem, shape: string): Partial<OverlayItem> {
+  return {
+    mask: { ...item.mask, shape },
+    ...(['circle', 'heart', 'star', 'soft'].includes(shape) && item.aspect === 0 ? { aspect: 1 } : {}),
+    ...(shape === 'none' && item.aspect === 1 && item.kind !== 'sticker' ? { aspect: 0 } : {}),
+  };
+}
+
+/** A movement to where there is more room, for the person to change. */
+export function startMovement(item: OverlayItem): Partial<OverlayItem> {
+  const dx = item.x > 0.5 ? -0.22 : 0.22;
+  return { motion: patchMotion(item, { x: Math.min(0.9, Math.max(0.1, item.x + dx)), y: item.y, width: item.width, rotation: item.rotation }) };
+}
+
+/** A small logo in the top right corner for the whole film. */
+export function asLogo(item: OverlayItem, filmSeconds: number): Partial<OverlayItem> {
+  return { role: 'logo', ...wholeFilm(filmSeconds), width: 0.11, x: 0.9, y: 0.11, rotation: 0, opacity: 0.85, fit: 'contain', radius: 0, border: 0, shadow: 0, mask: { ...item.mask, shape: 'none' }, aspect: 0, motion: null, animation: { ...item.animation, in: 'fade', out: 'fade', emphasis: 'none' } };
+}
+
+/** One side of the picture fades away. */
+export function fadeSide(item: OverlayItem, on: boolean): Partial<OverlayItem> {
+  return { mask: { ...item.mask, gradient: on ? { angle: 0, from: 0.4, to: 1 } : null } };
+}
+
+export function fadeFrom(item: OverlayItem, from: number): Partial<OverlayItem> {
+  const gradient = item.mask.gradient;
+  return gradient ? { mask: { ...item.mask, gradient: { ...gradient, from, to: Math.max(gradient.to, from + 0.05) } } } : {};
+}
+
+/** Which colour of the list is being made transparent. */
+export function keyChoice(item: OverlayItem): string {
+  const k = item.key;
+  if (k.mode === 'chroma') {
+    return k.color.toLowerCase() === '#0040ff' ? 'blue' : 'green';
+  }
+  if (k.mode === 'luma') {
+    return k.invert ? 'light' : 'dark';
+  }
+  return 'none';
+}
+
+function keyFor(choice: string, item: OverlayItem): OverlayItem['key'] {
+  const base = { ...item.key, tolerance: item.key.mode === 'none' ? (choice === 'dark' || choice === 'light' ? 0.3 : 0.35) : item.key.tolerance };
+  switch (choice) {
+    case 'green':
+      return { ...base, mode: 'chroma', color: '#00ff00', invert: false };
+    case 'blue':
+      return { ...base, mode: 'chroma', color: '#0040ff', invert: false };
+    case 'dark':
+      return { ...base, mode: 'luma', invert: false };
+    case 'light':
+      return { ...base, mode: 'luma', invert: true };
+    default:
+      return { ...item.key, mode: 'none' };
+  }
+}
+
+/** Makes a colour of the layer transparent (green, blue, dark, light, or none). The edges it had would show the rectangle again. */
+export function removeColour(item: OverlayItem, choice: string): Partial<OverlayItem> {
+  return { key: keyFor(choice, item), ...(choice !== 'none' ? { border: 0, shadow: 0, radius: 0 } : {}) };
+}
+
+/** Another kind of particles, with the amount and the colours that go with it. */
+export function particlesOf(spec: ParticleSpec, style: { id: ParticleSpec['style']; density: number }): Partial<OverlayItem> {
+  return { particles: { ...spec, style: style.id, density: style.density, color: null }, source: `particles:${style.id}` };
+}
+
+export function blurShape(item: OverlayItem, shape: string): Partial<OverlayItem> {
+  return { mask: { ...item.mask, shape }, radius: shape === 'none' ? 0.1 : item.radius };
+}
+
+/** Width of a tracked box as a fraction of the frame, with a margin around the object (the picture may be cropped by the frame). */
+function frameWidthOf(boxW: number, clip: { sourceWidth: number; sourceHeight: number; fit: string }, frame: { width: number; height: number }): number {
+  const sx = frame.width / Math.max(1, clip.sourceWidth);
+  const sy = frame.height / Math.max(1, clip.sourceHeight);
+  const scale = clip.fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
+  return Math.min(1, Math.max(0.03, (boxW * 1.4 * clip.sourceWidth * scale) / frame.width));
+}
+
+/** A blur that starts following something takes the size of what it follows. */
+export function blurOnTrack(item: OverlayItem, change: Partial<OverlayItem>, film: Film, frame: { width: number; height: number }): Partial<OverlayItem> {
+  const tracked = change.track && change.track !== item.track && change.track.boxW !== item.track?.boxW ? film.tracks.visual.find((c) => c.id === change.track!.clipId) : undefined;
+  const size = tracked && change.track ? { width: frameWidthOf(change.track.boxW, tracked, frame) } : {};
+  return { ...change, ...size };
 }

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { buildOp, DEFAULT_GROW } from '../src/components/inspector/EraseEditor';
+import { buildOp, DEFAULT_GROW } from '../src/lib/erase';
 import { newMask } from '../src/lib/develop';
 import { makeSpot } from '../src/lib/retouch';
 import { setClipLooks } from '../src/lib/look';

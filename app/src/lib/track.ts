@@ -1,6 +1,7 @@
 import { sourceRate } from './clipSpeed';
 import type { TrackKeyframe, TrackPoint, TrackSpec } from 'muninn-renderer';
-import type { Clip } from './types';
+import { visibleSeconds } from './edit';
+import type { Clip, Film } from './types';
 import { f, t as tr } from './i18n';
 
 export type { TrackKeyframe, TrackPoint, TrackSpec };
@@ -91,4 +92,31 @@ export function describeTrack(track: TrackSpec): string {
   const last = track.keyframes[track.keyframes.length - 1];
   const seconds = last ? Math.round(last.t * 10) / 10 : 0;
   return track.lostAt != null ? tr('tools.track.followingLost', { seconds: f.number(seconds, 1), lost: f.number(Math.round(track.lostAt * 10) / 10, 1) }) : tr('tools.track.following', { seconds: f.number(seconds, 1) });
+}
+
+/** What the section needs to know about the item it pins (a text or an overlay). */
+export interface TrackedItem {
+  anchor: 'clip' | 'time' | 'end';
+  clipId?: string | null;
+  start: number;
+  duration: number;
+  track?: TrackSpec | null;
+}
+
+/** The fields of an item that change when it is pinned or let go. */
+export interface Pinned {
+  track?: TrackSpec | null;
+  anchor?: 'clip' | 'time';
+  clipId?: string | null;
+  start?: number;
+  duration?: number;
+}
+
+/** What an item (a text or a layer) becomes when it is pinned to something that moves in a video: a text goes just above the object; a sticker or a picture covers it. */
+export function pinnedTo(film: Film, item: TrackedItem, next: TrackSpec, clip: Clip, isText: boolean): Pinned {
+  const visible = Math.max(0.5, Math.round(visibleSeconds(film, film.tracks.visual.indexOf(clip)) * 10) / 10);
+  const offsetY = isText ? -Math.min(0.2, next.boxH / 2 + 0.06) : 0;
+  const placed: TrackSpec = { ...next, offsetX: 0, offsetY };
+  const sameScene = item.anchor === 'clip' && item.clipId === clip.id;
+  return sameScene ? { track: placed } : { track: placed, anchor: 'clip', clipId: clip.id, start: 0, duration: visible };
 }

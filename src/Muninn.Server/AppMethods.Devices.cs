@@ -15,6 +15,9 @@ public sealed record DeviceClockInput(string Key, long OffsetSeconds, double Dri
 
 public sealed record DevicesClocksParams(List<long>? Ids = null, long? AlbumId = null, LibraryFilter? Filter = null, List<DeviceClockInput>? Clocks = null);
 
+/// <param name="Keys">The devices whose clocks would go away; with them the rest is not looked at.</param>
+public sealed record DevicesPreviewParams(List<long>? Ids = null, long? AlbumId = null, LibraryFilter? Filter = null, List<DeviceClockInput>? Clocks = null, List<string>? Keys = null);
+
 public sealed record DevicesResetParams(List<string>? Keys = null);
 
 /// <summary>
@@ -44,6 +47,7 @@ public sealed partial class AppMethods
         rpc.Register("devices.list", DevicesList);
         rpc.Register("devices.align", DevicesAlign);
         rpc.Register("devices.groups", DevicesGroups);
+        rpc.Register("devices.preview", DevicesPreview);
         rpc.Register("devices.apply", DevicesApply);
         rpc.Register("devices.reset", DevicesReset);
     }
@@ -247,8 +251,38 @@ public sealed partial class AppMethods
         var store = LibraryIfAny ?? throw RpcException.Say(-32602, "server.library.empty");
         var items = WithDevices(store, store.DeviceItems(ScopeIds(store, p.Ids, p.AlbumId, p.Filter, ctx.Cancellation), embeddings: false), ctx.Cancellation);
         var names = store.DeviceNames();
+        var rows = ClockRows(items, names, p.Clocks);
+        store.SetDeviceClocks(rows);
+        InvalidateMemories();
+        return Task.FromResult<object?>(new { devices = DeviceSummary(store, items, names), stored = rows.Count(r => r.Origin != "none") });
+    }
+
+    /// <summary>
+    /// <c>devices.preview</c>: what <c>devices.apply</c> would do to the dates with these clocks or, with <c>keys</c>, what <c>devices.reset</c> would. Nothing changes.
+    /// </summary>
+    private Task<object?> DevicesPreview(RpcContext ctx)
+    {
+        var p = ctx.Get<DevicesPreviewParams>();
+        var store = LibraryIfAny ?? throw RpcException.Say(-32602, "server.library.empty");
+        var changes = new List<(string Key, DeviceClockRow? Row)>();
+        if (p.Keys is { Count: > 0 } keys)
+        {
+            changes.AddRange(keys.Distinct().Select(k => (k, (DeviceClockRow?)null)));
+        }
+        else
+        {
+            var items = WithDevices(store, store.DeviceItems(ScopeIds(store, p.Ids, p.AlbumId, p.Filter, ctx.Cancellation), embeddings: false), ctx.Cancellation);
+            changes.AddRange(ClockRows(items, store.DeviceNames(), p.Clocks).Select(r => (r.Device, (DeviceClockRow?)r)));
+        }
+
+        return Task.FromResult<object?>(new { devices = changes.Select(c => new { key = c.Key, from = c.Row?.From, to = c.Row?.To, change = store.PreviewDeviceClock(c.Key, c.Row) }).ToList() });
+    }
+
+    /// <summary>The clocks given, for the stretch of time each device of the scope covers.</summary>
+    private static List<DeviceClockRow> ClockRows(IReadOnlyList<DeviceItem> items, IReadOnlyDictionary<string, string> names, IEnumerable<DeviceClockInput>? clocks)
+    {
         var rows = new List<DeviceClockRow>();
-        foreach (var c in (p.Clocks ?? new List<DeviceClockInput>()).Select(Checked).ToList())
+        foreach (var c in (clocks ?? new List<DeviceClockInput>()).Select(Checked).ToList())
         {
             var times = items.Where(i => i.Device == c.Key && i.Taken is not null).Select(i => i.Taken!.Value).ToList();
             if (times.Count == 0)
@@ -260,9 +294,7 @@ public sealed partial class AppMethods
             rows.Add(new DeviceClockRow(c.Key, names.GetValueOrDefault(c.Key) ?? c.Key, times.Min() - margin, times.Max() + margin, c.OffsetSeconds, c.DriftSecondsPerDay, c.AnchorUnix, c.Reference, c.Origin is "manual" or "none" ? c.Origin : "auto"));
         }
 
-        store.SetDeviceClocks(rows);
-        InvalidateMemories();
-        return Task.FromResult<object?>(new { devices = DeviceSummary(store, items, names), stored = rows.Count(r => r.Origin != "none") });
+        return rows;
     }
 
     /// <summary><c>devices.reset</c>: every stored clock (or the ones of the given devices) goes away; the photos are dated by their files again.</summary>
@@ -284,7 +316,7 @@ public sealed partial class AppMethods
     /// staged file, because a copy or a hard link (Windows without Developer Mode) has lost the folder the original came from. A folder from one device carries
     /// nothing. Returns how many devices the folder has and whether the hours were lined up just now.
     /// </summary>
-    private (int Devices, bool Aligned) WriteDeviceClocks(LibraryStore store, string folder, IReadOnlyList<LibraryRow> rows, CancellationToken ct)
+    private (int Devices, bool Aligned) WriteDeviceClocks(LibraryStore store, string folder, IReadOnlyList<LibraryRow> rows, CancellationToken ct, bool align = true)
     {
         try
         {
@@ -300,10 +332,10 @@ public sealed partial class AppMethods
             var aligned = false;
             var times = items.Where(i => i.Taken is not null).Select(i => i.Taken!.Value).ToList();
             var oneTrip = times.Count > 0 && times.Max() - times.Min() <= (long)MaxAutoAlignSpan.TotalSeconds;
-            if (oneTrip && store.ClocksFor(ids).Count == 0)
+            if (align && oneTrip && store.ClocksFor(ids).Count == 0)
             {
-                var align = AlignItems(items, names, null, ct);
-                var rowsToStore = ClockRows(items, align.Devices.Where(d => d.Items >= MinDeviceItems).ToList(), align.Reference);
+                var found = AlignItems(items, names, null, ct);
+                var rowsToStore = ClockRows(items, found.Devices.Where(d => d.Items >= MinDeviceItems).ToList(), found.Reference);
                 store.SetDeviceClocks(rowsToStore, keepManual: true);
                 InvalidateMemories();
                 aligned = rowsToStore.Any(r => r.Origin == "auto" && r.OffsetSeconds != 0);

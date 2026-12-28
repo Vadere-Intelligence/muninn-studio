@@ -15,7 +15,7 @@ import { f as fmt, t, useT } from '@/lib/i18n';
 import { SuggestBox } from '@/components/text/SuggestBox';
 import { chapterOfClip, suggest } from '@/lib/suggest';
 import type { Session } from '@/lib/session';
-import { addText, anchorAt, itemFromTemplate, nextTextId, patchText, removeText, restyle, startingText, templateById, textItems } from '@/lib/text';
+import { addText, anchorAt, NEW_TEXT_START, newText, patchText, removeText, restyleText, templateById, textItems, withFont } from '@/lib/text';
 import { Select } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 
@@ -230,10 +230,9 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
 
   const create = (templateId: string): void => {
     const where = newOnClip
-      ? { anchor: 'clip' as const, clipId: newOnClip, start: 0.5 }
+      ? { anchor: 'clip' as const, clipId: newOnClip, start: NEW_TEXT_START }
       : anchorAt(film, clipStarts, time);
-    const clip = where.clipId ? film.tracks.visual.find((c) => c.id === where.clipId) : null;
-    const made = itemFromTemplate(templateId, nextTextId(items), where, startingText(templateId, clip));
+    const made = newText(film, templateId, where);
     session.edit((p) => addText(p, made), { kind: 'none' });
     created.current = made.id;
     onSelect(made.id);
@@ -331,7 +330,7 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
             backdropSrc={backdropSrc}
             selected={item.template}
             onPick={(tid) => {
-              session.edit((p) => ({ ...p, films: [{ ...p.films[0]!, textItems: textItems(p.films[0]!).map((t) => (t.id === item.id ? { ...restyle(t, tid), locked: t.auto ? true : t.locked } : t)) }, ...p.films.slice(1)] }), { kind: 'none' });
+              session.edit((p) => restyleText(p, item.id, tid), { kind: 'none' });
               setChangingStyle(false);
             }}
           />
@@ -345,7 +344,7 @@ export function TextPanel({ session, id, newOnClip, frame, clipStarts, time, bac
               key={f.family}
               type="button"
               aria-pressed={item.font === f.family}
-              onClick={() => edit({ font: f.family, weight: f.weights.includes(item.weight) ? item.weight : (f.weights.includes(700) ? 700 : (f.weights[f.weights.length - 1] as number)) })}
+              onClick={() => edit(withFont(item, f))}
               className={cn('h-11 truncate rounded-lg px-2.5 text-left text-[17px] leading-none', choiceClass(item.font === f.family))}
               style={{ fontFamily: `"${f.family}"` }}
               title={dataLabel('font', f.family, f.label)}

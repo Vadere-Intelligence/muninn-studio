@@ -11,8 +11,8 @@ import { Segmented } from '@/components/ui/segmented';
 import { Slider } from '@/components/ui/slider';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
-import { meanSpeed, type SpeedKey } from '@/lib/clipSpeed';
-import { freezeFrame, mapClip, seconds1, splitClip, type StillPhoto } from '@/lib/edit';
+import type { SpeedKey } from '@/lib/clipSpeed';
+import { freezeFrame, seconds1, splitClip, type StillPhoto } from '@/lib/edit';
 import { useT } from '@/lib/i18n';
 import { errorMessage, rpc } from '@/lib/rpc';
 import type { Session } from '@/lib/session';
@@ -23,17 +23,17 @@ import {
   isFrozen,
   looksShaky,
   RAMP_PRESETS,
+  rampChange,
   rampLabel,
   rampOf,
   rampPresetOf,
   setVideoEdit,
   soundDroppedFor,
   SPEED_STOPS,
+  speedChange,
   speedName,
   speedOf,
-  tidyRamp,
   turned,
-  visibleAfterSpeedChange,
 } from '@/lib/video';
 import { cn } from '@/lib/utils';
 import { activeErases, erasesOf } from '@/lib/videoErase';
@@ -204,23 +204,13 @@ export function VideoTools({ session, clip, visible, sourceDuration, playhead }:
     if (Math.abs(next - speed) < 1e-6) {
       return;
     }
-    const length = visibleAfterSpeedChange(visible, speed, next, sourceDuration, clip.in ?? 0);
-    edit(
-      // The clip's own length follows at once (the server confirms it), so a second change right after the first starts from the right numbers.
-      (p) => mapClip(setVideoEdit(p, clip.id, { speed: next }), clip.id, (c) => ({ ...c, durationLocked: true, duration: c.duration - visible + length })),
-      { kind: 'update', options: { durations: { [clip.id]: Math.round(length * 100) / 100 } } },
-    );
+    const { change: apply, durations } = speedChange(clip, next, visible, sourceDuration);
+    edit(apply, { kind: 'update', options: { durations } });
   };
 
   const applyRamp = (keys: SpeedKey[] | null): void => {
-    const tidy = keys ? tidyRamp(keys) : null;
-    const next = tidy ? meanSpeed(tidy) : (video.speed ?? 1);
-    // Same part of the source on screen, so the scene gets longer or shorter by the change of mean speed (never past the end of the file).
-    const length = visibleAfterSpeedChange(visible, speed, next, sourceDuration, clip.in ?? 0);
-    edit(
-      (p) => mapClip(setVideoEdit(p, clip.id, { ramp: tidy }), clip.id, (c) => ({ ...c, durationLocked: true, duration: c.duration - visible + length })),
-      { kind: 'update', options: { durations: { [clip.id]: Math.round(length * 100) / 100 } } },
-    );
+    const { change: apply, durations } = rampChange(clip, keys, visible, sourceDuration);
+    edit(apply, { kind: 'update', options: { durations } });
   };
 
   const run = async (kind: 'split' | 'freeze' | 'still'): Promise<void> => {

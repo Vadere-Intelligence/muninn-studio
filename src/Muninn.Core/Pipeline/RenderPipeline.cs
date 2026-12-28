@@ -671,16 +671,10 @@ public static class RenderPipeline
         public double Seconds { get; set; }
     }
 
-    private static async Task RunRendererAsync(RendererLocator.Renderer renderer, List<string> args, Action<string> log, CancellationToken ct, RendererStats? stats = null)
+    private static Task RunRendererAsync(RendererLocator.Renderer renderer, List<string> args, Action<string> log, CancellationToken ct, RendererStats? stats = null)
     {
-        string? reason = null;
         void Handle(string line)
         {
-            if (line.StartsWith("ERROR ", StringComparison.Ordinal) || line.StartsWith("renderer process gone", StringComparison.Ordinal))
-            {
-                reason ??= line;
-            }
-
             if (line.StartsWith("RENDER_STATS ", StringComparison.Ordinal) && stats is not null)
             {
                 var doc = System.Text.Json.JsonDocument.Parse(line["RENDER_STATS ".Length..]);
@@ -691,11 +685,7 @@ public static class RenderPipeline
             log("  [renderer] " + line);
         }
 
-        var result = await ProcessRunner.RunAsync(renderer.Executable, args, Handle, Handle, renderer.Environment, cancellationToken: ct).ConfigureAwait(false);
-        if (result.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"The renderer exited with code {result.ExitCode}{(reason is null ? string.Empty : $": {reason}")}.");
-        }
+        return RendererProcess.RunAsync(renderer, args, film: stats is not null, Handle, ct);
     }
 }
 

@@ -80,7 +80,7 @@ public sealed class OpenBdAuthTools
     {
         if (!File.Exists(Path.Combine(TsMuxerDir, "tsMuxeR" + Muninn.Core.Platforms.Platform.ExeSuffix)))
         {
-            throw new FileNotFoundException($"tsMuxeR not found in {TsMuxerDir} (set MUNINN_TSMUXER_DIR or --tsmuxer).");
+            throw new FileNotFoundException($"tsMuxeR not found in {TsMuxerDir} (set MUNINN_TSMUXER_DIR, or --tsmuxer in the muninn command).");
         }
     }
 
@@ -88,12 +88,12 @@ public sealed class OpenBdAuthTools
     {
         if (!File.Exists(Path.Combine(OpenBdAuthDir, "modules", "disc_export.py")))
         {
-            throw new FileNotFoundException($"OpenBDAuth not found in {OpenBdAuthDir} (set MUNINN_OBDA or --obda).");
+            throw new FileNotFoundException($"OpenBDAuth not found in {OpenBdAuthDir} (set MUNINN_OBDA, or --obda in the muninn command).");
         }
 
         if (!File.Exists(Python))
         {
-            throw new FileNotFoundException($"Python for OpenBDAuth not found at {Python} (a venv with only Pillow is enough; set MUNINN_OBDA_PYTHON or --python).");
+            throw new FileNotFoundException($"Python for OpenBDAuth not found at {Python} (a venv with only Pillow is enough; set MUNINN_OBDA_PYTHON, or --python in the muninn command).");
         }
 
         ValidateTsMuxer();

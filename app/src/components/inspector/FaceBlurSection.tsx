@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
-import { hiddenCount, SCOPE_LABELS, setFaceBlur, specOf, STYLE_LABELS, togglePerson, withScope } from '@/lib/faceBlur';
+import { hiddenCount, SCOPE_LABELS, setFaceBlur, specOf, STYLE_LABELS, togglePerson, withoutManual, withScope } from '@/lib/faceBlur';
 import { friendlyError } from '@/lib/errors';
 import { useT } from '@/lib/i18n';
 import { isCancelled, rpc, type CallHandle } from '@/lib/rpc';
@@ -195,7 +195,7 @@ export function FaceBlurSection({ session, clip, visible, playhead }: FaceBlurSe
                     <button
                       type="button"
                       aria-label={t('tools.faceBlur.removeZone', { n: i + 1 })}
-                      onClick={() => edit({ ...spec, manual: spec.manual.filter((x) => x.id !== m.id), removed: spec.removed.filter((id) => id !== m.id) })}
+                      onClick={() => edit(withoutManual(spec, m.id))}
                       className="absolute -right-1 -top-1 grid size-5 place-items-center rounded-full bg-background text-foreground shadow ring-1 ring-border"
                     >
                       <X className="size-3" />

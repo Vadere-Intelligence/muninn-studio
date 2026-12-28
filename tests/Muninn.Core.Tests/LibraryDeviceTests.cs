@@ -76,6 +76,32 @@ public sealed class LibraryDeviceTests : IDisposable
     }
 
     [Fact]
+    public void WhatAClockWouldDoIsToldBeforeAndIsWhatItDoes()
+    {
+        Seed();
+        long[] Dates() => _store.Query(new LibraryFilter { Sort = "date-asc" }).Where(r => Path.GetFileName(r.Path).StartsWith('b')).Select(r => r.TakenAt!.Value).ToArray();
+        var before = Dates();
+        // one that ran a minute a day fast, counted from ten days before, for three of the four photos
+        var clock = new DeviceClockRow("ben", "Ben", At(2026, 7, 14, 0), before[2], 7200, 60, At(2026, 7, 4, 9), false, "manual");
+
+        var told = _store.PreviewDeviceClock("ben", clock)!;
+        Assert.Equal(before, Dates());
+        _store.SetDeviceClocks(new[] { clock });
+        var after = Dates();
+
+        Assert.Equal((3, before[0], before[2]), (told.Items, told.FirstBefore, told.LastBefore));
+        var changed = after.Except(before).ToList();
+        Assert.Equal((changed.Min(), changed.Max()), (told.FirstAfter, told.LastAfter));
+        Assert.Null(_store.PreviewDeviceClock("ben", clock));
+
+        // and back
+        var back = _store.PreviewDeviceClock("ben", null)!;
+        Assert.Equal((3, told.FirstAfter, told.FirstBefore), (back.Items, back.FirstBefore, back.FirstAfter));
+        _store.ClearDeviceClocks(new[] { "ben" });
+        Assert.Equal(before, Dates());
+    }
+
+    [Fact]
     public void AClockMovesThePhotosOfThatDeviceOnlyAndOnlyInItsStretchOfTime()
     {
         Seed();

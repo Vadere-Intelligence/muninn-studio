@@ -22,7 +22,8 @@ public static class RelinkDoubt
 }
 
 /// <summary>What <see cref="MediaRelinker.FindAsync"/> found: old path → new path, and the files with the same name that were not taken (path → <see cref="RelinkDoubt"/>).</summary>
-public sealed record RelinkResult(IReadOnlyDictionary<string, string> Found, IReadOnlyDictionary<string, string> Doubts);
+/// <param name="LeftOut">Files that could not be looked at.</param>
+public sealed record RelinkResult(IReadOnlyDictionary<string, string> Found, IReadOnlyDictionary<string, string> Doubts, int LeftOut = 0);
 
 /// <summary>
 /// Finds missing files of a project inside a folder the person points at. Phones repeat names (<c>IMG_0001.JPG</c>), and a scene that shows another photo
@@ -87,7 +88,8 @@ public static class MediaRelinker
     }
 
     /// <param name="inUse">Files the project already uses: one of them is not taken for another only because of its name.</param>
-    public static async Task<RelinkResult> FindAsync(IReadOnlyCollection<WantedMedia> wanted, string folder, IReadOnlySet<string> inUse, string cacheDir, CancellationToken ct = default)
+    /// <param name="mayLook">Whether a file may be looked at, asked before anything else about it; null for all.</param>
+    public static async Task<RelinkResult> FindAsync(IReadOnlyCollection<WantedMedia> wanted, string folder, IReadOnlySet<string> inUse, string cacheDir, Func<string, bool>? mayLook = null, CancellationToken ct = default)
     {
         var found = new Dictionary<string, string>(StringComparer.Ordinal);
         var doubts = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -102,12 +104,19 @@ public static class MediaRelinker
         var bySize = new Dictionary<long, List<FileInfo>>();
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System, ReturnSpecialDirectories = false };
         var seen = 0;
+        var leftOut = 0;
         foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", options))
         {
             ct.ThrowIfCancellationRequested();
             if (++seen > MaxFiles)
             {
                 break;
+            }
+
+            if (mayLook is not null && !mayLook(file.FullName))
+            {
+                leftOut++;
+                continue;
             }
 
             var sameName = names.Contains(file.Name);
@@ -205,7 +214,7 @@ public static class MediaRelinker
             }
         }
 
-        return new RelinkResult(found, doubts);
+        return new RelinkResult(found, doubts, leftOut);
     }
 
     /// <summary>How many trailing path segments two paths share (the file name counts as one).</summary>

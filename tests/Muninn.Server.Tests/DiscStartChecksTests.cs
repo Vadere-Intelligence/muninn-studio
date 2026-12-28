@@ -52,7 +52,7 @@ public sealed class DiscStartChecksTests : IDisposable
         }
     }
 
-    [UnixFact]
+    [UnixFact(Needs.Modes)]
     public async Task AReadOnlyTargetFolderIsRefusedBeforeAnythingStarts()
     {
         var locked = Directory.CreateDirectory(Path.Combine(_dir, "locked")).FullName;

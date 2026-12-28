@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Muninn.Core.Media;
 using System.Text.RegularExpressions;
 
 namespace Muninn.Core.Library;
@@ -214,7 +215,7 @@ public static class GoogleTakeout
     /// <summary>The sidecar JSON of a media file, or null when the file does not come with one. A symbolic link (a staged selection) is followed to the real file.</summary>
     public static string? FindSidecar(string mediaPath)
     {
-        var real = Resolve(mediaPath);
+        var real = RealFile.PathOf(mediaPath);
         var dir = Path.GetDirectoryName(real);
         if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
         {
@@ -266,23 +267,6 @@ public static class GoogleTakeout
         return null;
     }
 
-    private static string Resolve(string path)
-    {
-        try
-        {
-            var info = new FileInfo(path);
-            if (info.LinkTarget is not null && info.ResolveLinkTarget(true) is { Exists: true } target)
-            {
-                return target.FullName;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-
-        return path;
-    }
-
     /// <summary>The sidecar of a media file, read (null when there is none or it cannot be read).</summary>
     public static TakeoutSidecar? For(string mediaPath)
     {
@@ -296,9 +280,9 @@ public static class GoogleTakeout
     {
         try
         {
-            if (new FileInfo(Resolve(jsonPath)).Length == 0)
+            if (RealFile.Info(jsonPath).Length == 0)
             {
-                // nothing to read; and a pipe called like one, which has no size either, would never end. A link has the size of its own text, or none on Windows
+                // nothing to read; and a pipe called like one, which has no size either, would never end
                 return null;
             }
 

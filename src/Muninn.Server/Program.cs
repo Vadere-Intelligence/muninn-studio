@@ -2,6 +2,11 @@ using Muninn.Core.Localization;
 using System.Text;
 using Muninn.Server;
 
+if (await Muninn.Server.Mcp.McpProgram.RunAsync(args).ConfigureAwait(false) is { } exitCode)
+{
+    return exitCode;
+}
+
 // stdout carries only JSON-RPC lines. Anything else the libraries print goes to stderr.
 var wire = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
 Console.SetOut(Console.Error);
@@ -27,15 +32,7 @@ for (var i = 0; i < args.Length - 1; i++)
     }
 }
 
-Muninn.Core.Looks.PhotoEnhancers.Default = new Muninn.Analysis.Enhance.RealEsrganUpscaler();
-Muninn.Core.Looks.PhotoRestorers.Default = new Muninn.Analysis.Enhance.FaceRestorer();
-Muninn.Core.Looks.PhotoColorizers.Default = new Muninn.Analysis.Enhance.DdColorizer();
-Muninn.Core.Looks.PhotoStylizers.Default = new Muninn.Analysis.Style.OnnxStylizer();
-Muninn.Core.Looks.PhotoErasers.Default = new Muninn.Analysis.Erase.LamaEraser();
-Muninn.Core.Looks.PhotoDetailers.Default = new Muninn.Analysis.Erase.PhotoDetailer();
-Muninn.Core.Looks.PhotoDepth3ds.Default = new Muninn.Analysis.Depth.Depth3dBaker();
-Muninn.Core.Looks.PhotoRetouchers.Default = new Muninn.Analysis.Retouch.PhotoRetoucher();
-Muninn.Core.Media.SoundSeparators.Default = new Muninn.Analysis.Audio.DemucsSeparator();
+Engines.Use();
 ServerLog.Configure(cacheDir);
 var rpc = new RpcDispatcher(line =>
 {
@@ -48,7 +45,6 @@ var rpc = new RpcDispatcher(line =>
         // the client has gone; the shutdown below cancels what is still running
     }
 });
-Muninn.Core.Media.MotionInterpolation.Current = new Muninn.Analysis.Video.RifeInterpolator();
 Muninn.Core.Media.MotionInterpolation.Progress += (clipId, fraction) => rpc.Notify("rife.progress", new { clipId, fraction });
 var methods = new AppMethods(cacheDir, libraryPath);
 methods.Register(rpc);

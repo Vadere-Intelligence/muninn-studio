@@ -7,6 +7,7 @@ import { LookTile } from '@/components/inspector/LookTile';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import type { LookPreviewer } from '@/lib/lookPreview';
+import { chooseEffect } from '@/lib/lookChoices';
 import { importShader, removeShader, useUserShaders } from '@/lib/shaders';
 import { cn } from '@/lib/utils';
 import { useT } from '@/lib/i18n';
@@ -56,9 +57,9 @@ export function FxPicker({ look, scope, previewer, onCommit, onLive }: { look: L
       </div>
       {previewer ? (
         <div className="grid grid-cols-3 gap-1.5" role="group" aria-label={t('inspector.fx.effectsOf', { family: familyName(family) })}>
-          {family !== MINE || mine.length > 0 ? <LookTile label={t('inspector.fx.none')} look={null} previewer={previewer} selected={!current} onPick={() => onCommit({ fx: scope === 'clip' ? 'none' : null, fxAmount: null })} /> : null}
+          {family !== MINE || mine.length > 0 ? <LookTile label={t('inspector.fx.none')} look={null} previewer={previewer} selected={!current} onPick={() => onCommit(chooseEffect(null, scope))} /> : null}
           {items.map((it) => (
-            <LookTile key={it.id} label={it.label} look={{ fx: it.id, fxAmount: it.amount }} previewer={previewer} selected={current === it.id} onPick={() => onCommit({ fx: it.id, fxAmount: it.amount })} testId={`fx-${it.id}`} />
+            <LookTile key={it.id} label={it.label} look={{ fx: it.id, fxAmount: it.amount }} previewer={previewer} selected={current === it.id} onPick={() => onCommit(chooseEffect(it, scope))} testId={`fx-${it.id}`} />
           ))}
         </div>
       ) : null}
@@ -79,7 +80,7 @@ export function FxPicker({ look, scope, previewer, onCommit, onLive }: { look: L
             variant="ghost"
             className="h-9"
             onClick={() => {
-              void removeShader(mineCurrent.id).then(() => onCommit({ fx: scope === 'clip' ? 'none' : null, fxAmount: null }));
+              void removeShader(mineCurrent.id).then(() => onCommit(chooseEffect(null, scope)));
             }}
           >
             <Trash2 /> {t('inspector.fx.removeFromMine')}

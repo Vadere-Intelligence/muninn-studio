@@ -101,6 +101,10 @@ export async function fetchTileBytes(z: number, x: number, y: number, cacheDir: 
   if (cached && Date.now() - statSync(file).mtimeMs < MAX_AGE_MS) {
     return readFileSync(file);
   }
+  if (process.env.MUNINN_OFFLINE) {
+    // the agent server without `--online-maps` (Muninn.Server/Mcp/OnlineMaps): nothing is asked of the internet, whatever the film says
+    return null;
+  }
   const run = async (): Promise<Buffer | null> => {
     while (active >= 2) {
       await new Promise((r) => setTimeout(r, 40));

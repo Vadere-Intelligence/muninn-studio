@@ -77,6 +77,7 @@
   "server.skipped.missing": "is no longer in the folder",
   "server.skipped.songMissing": "can’t find the song",
   "server.skipped.songUnreadable": "the song is damaged or can’t be read",
+  "server.skipped.tooBig": "has too many pixels",
   "server.skipped.tooShort": "is too short",
   "server.skipped.unreadable": "is damaged, or isn’t a photo or video",
   "server.sound.modelMissing": "The sound separation model is missing. Download it in Muninn preferences, under Extras.",

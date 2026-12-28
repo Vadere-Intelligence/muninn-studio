@@ -18,7 +18,7 @@ import { PowerOption } from '@/components/PowerOption';
 import { QueueButtons, QueueEntry, QueueList, QueueSummary } from '@/components/QueuePanel';
 import { ModelOffer } from '@/components/ModelOffer';
 import { sizeRangeText, useSizeRanges } from '@/lib/exportSize';
-import { DEFAULT_CUSTOM, FORMATS, KEEPS_VIDEO, PROFILES, extensionOf, formatHint, profileHint, profileTitle, isVertical, settingsFor, suffixFor, type CustomChoice, type FormatId, type FpsChoice, type ProfileId, type QualityChoice, type SizeChoice } from '@/lib/exportProfiles';
+import { DEFAULT_CUSTOM, FORMATS, KEEPS_VIDEO, PROFILES, changesShape, extensionOf, formatHint, profileHint, profileTitle, isVertical, renderParams, settingsFor, suffixFor, type CustomChoice, type FormatId, type FpsChoice, type ProfileId, type QualityChoice, type SizeChoice } from '@/lib/exportProfiles';
 import { BurnPanel } from '@/components/BurnPanel';
 import { CoversDialog } from '@/components/covers/CoversDialog';
 import { ExportScopePicker, scopedProject, type ExportScope } from '@/components/ExportScope';
@@ -30,7 +30,7 @@ import { ExtrasPanel, filmSeconds, YOUTUBE_UPLOAD_URL, type ExtraView } from '@/
 import { MenuEditor } from '@/components/MenuEditor';
 import { PhotobookPanel } from '@/components/PhotobookPanel';
 import type { DiscImageKind } from '@/lib/burn';
-import { cleanMenu, DEFAULT_MENU, type MenuCustomization } from '@/lib/disc';
+import { cleanMenu, songsOf, startingMenu, type MenuCustomization } from '@/lib/disc';
 import { t, tDynamic, useT } from '@/lib/i18n';
 import { useModelFeature } from '@/lib/modelFeatures';
 import { plainWarnings } from '@/lib/serverInfo';
@@ -146,7 +146,7 @@ function Mp4Panel({ whole, section, profiles, onBack, onClose, setBusy, setHeade
   const project = scopedProject(whole, section, scope);
   // The film is cut for the shape of the export: a vertical export of a wide film follows the people, the centre, or keeps the bars.
   const [reframe, setReframe] = useState<ReframeMode>(project.reframe ?? 'smart');
-  const shapeChanges = isVertical(settings.resolution) !== project.output.height > project.output.width;
+  const shapeChanges = changesShape(settings, project);
   // The size every choice would give, under its name; «Formato a medida» follows the settings live.
   const allSettings = React.useMemo(() => Object.fromEntries(PROFILES.filter((p) => profiles.includes(p.id)).map((p) => [p.id, settingsFor(p.id, custom)])), [custom, profiles]);
   const { ranges: sizes, pending: sizing } = useSizeRanges(project, allSettings);
@@ -209,7 +209,7 @@ function Mp4Panel({ whole, section, profiles, onBack, onClose, setBusy, setHeade
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [heavy, settings.resolution, settings.codec, settings.hdr, settings.format]);
 
-  const renderParams = (out: string, hw: 'auto' | null, film = project): Record<string, unknown> => ({ project: film, out, resolution: settings.resolution, hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true, reframe: shapeChanges ? reframe : undefined, smoothFps: settings.smoothFps === true && canSmooth });
+  const paramsFor = (out: string, hw: 'auto' | null, film = project): Record<string, unknown> => renderParams(film, out, settings, { hw, reframe, canSmooth });
   const fileBase = (): string => (project.name || t('export.defaultFilmName')) + suffixFor(profile);
 
   /** «Un vídeo por sección»: one job each, in the folder the person picks. A video that is already there is never written over. */
@@ -223,7 +223,7 @@ function Mp4Panel({ whole, section, profiles, onBack, onClose, setBusy, setHeade
     const info = await window.muninn.appInfo();
     views.forEach((film, i) => {
       const out = outs[i]!;
-      jobs.enqueue({ kind: 'film', title: `${film.name} · ${profileTitle(profile)}`, detail: baseName(out), method: 'render.start', params: renderParams(out, info.hw, film), allow: [out], input: filmInput(film, settings, filmSeconds(film), info.hw !== null) });
+      jobs.enqueue({ kind: 'film', title: `${film.name} · ${profileTitle(profile)}`, detail: baseName(out), method: 'render.start', params: paramsFor(out, info.hw, film), allow: [out], input: filmInput(film, settings, filmSeconds(film), info.hw !== null) });
     });
     toast.success(t('sections.export.queued', { count: views.length }));
     jobs.setPanelOpen(true);
@@ -246,7 +246,7 @@ function Mp4Panel({ whole, section, profiles, onBack, onClose, setBusy, setHeade
     }
     const info = await window.muninn.appInfo();
     const seconds = sizes[profile]?.seconds ?? 0;
-    jobs.enqueue({ kind: 'film', title: `${project.name || t('export.defaultFilmName')} · ${profileTitle(profile)}`, detail: baseName(out), method: 'render.start', params: renderParams(out, info.hw), allow: [out], input: filmInput(project, settings, seconds, info.hw !== null) });
+    jobs.enqueue({ kind: 'film', title: `${project.name || t('export.defaultFilmName')} · ${profileTitle(profile)}`, detail: baseName(out), method: 'render.start', params: paramsFor(out, info.hw), allow: [out], input: filmInput(project, settings, seconds, info.hw !== null) });
     toast.success(t('export.mp4.addedToQueue'), { action: { label: t('export.mp4.viewQueue'), onClick: () => jobs.setPanelOpen(true) } });
     onClose();
   };
@@ -272,7 +272,7 @@ function Mp4Panel({ whole, section, profiles, onBack, onClose, setBusy, setHeade
     const info = await window.muninn.appInfo();
     const started = Date.now();
     setPhase({ name: 'running', stage: 'preparing', done: 0, total: 0, fps: 0, started });
-    const handle = rpc<{ videoPath: string; seconds: number; warnings?: string[] }>('render.start', renderParams(out, info.hw), (p: ProgressEvent) => {
+    const handle = rpc<{ videoPath: string; seconds: number; warnings?: string[] }>('render.start', paramsFor(out, info.hw), (p: ProgressEvent) => {
       setPhase({ name: 'running', stage: p.stage, done: p.done, total: p.total, fps: p.fps ?? 0, started });
     });
     call.current = handle;
@@ -489,10 +489,6 @@ function mediaName(media: { key: string; name: string }): string {
   return tDynamic(`export.disc.media.${media.key}`, media.name);
 }
 
-function songsOf(project: Project): string[] {
-  return [...new Set(project.films.flatMap((f) => f.tracks.audio.flatMap((t) => t.songs.map((s) => s.file))))];
-}
-
 /** Which blank disc a format needs. */
 function imageKindOf(format: DiscFormatId): DiscImageKind {
   return format === 'dvd' ? 'dvd' : format === 'avchd' ? 'avchd' : 'bluray';
@@ -506,8 +502,7 @@ function DiscPanel({ kind, project, projectPath, onBack, onClose, setBusy, setHe
   const discTitle = title.trim() || project.name || t('export.defaultFilmName');
   const [entries, setEntries] = useState<DiscEntry[]>(() => ownEntries(project));
   const sections = entries.filter((e) => e.section).length;
-  // A Blu-ray menu moves and plays the film's first song, as the film itself would.
-  const [menu, setMenu] = useState<MenuCustomization>({ ...DEFAULT_MENU, animated: kind === 'bluray', musicFile: kind === 'bluray' ? (songsOf(project)[0] ?? null) : null });
+  const [menu, setMenu] = useState<MenuCustomization>(() => startingMenu(project, kind === 'bluray'));
   const themes = useThemes();
   const themeMenu = themes.find((th) => th.id === project.films[0]?.theme)?.menuTemplate;
   const menuTouched = useRef(false);

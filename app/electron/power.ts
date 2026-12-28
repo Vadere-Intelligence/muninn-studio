@@ -1,4 +1,5 @@
 // Shut down or suspend the computer when a long job ends. Free of Electron imports so the unit tests can load it.
+import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
@@ -27,6 +28,14 @@ export function powerCommand(platform: NodeJS.Platform, action: PowerAction): Po
 
 /** Runs a command and resolves when it exits cleanly. Injected so a test never runs the real thing. */
 export type CommandRunner = (command: PowerCommand) => Promise<void>;
+
+export function runPowerCommand(command: PowerCommand): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command.cmd, command.args, { stdio: 'ignore', windowsHide: true });
+    child.once('error', reject);
+    child.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${command.cmd} exited with ${String(code)}`))));
+  });
+}
 
 export interface PowerOptions {
   platform: NodeJS.Platform;

@@ -18,10 +18,16 @@ namespace Muninn.Server;
 /// <param name="Reframe"><c>smart</c>, <c>centre</c> or <c>bands</c>: how media of another shape than the new canvas are fitted (null = the project's own choice).</param>
 public sealed record CanvasParams(Project Project, string Aspect, bool IncludePlan = false, string? Reframe = null);
 
+public sealed record MediaDatesParams(Project Project, List<string> Files);
+
 /// <param name="Scope"><c>all</c> (film and left-out photos, default), <c>film</c> or <c>excluded</c>.</param>
-public sealed record SearchParams(Project Project, string Query, string Scope = "all");
+/// <param name="Places">Without it, the places of the photos are not looked at: the name of one is a word like any other.</param>
+public sealed record SearchParams(Project Project, string Query, string Scope = "all", bool Places = true);
 
 public sealed record PanoDetectParams(Project Project);
+
+/// <param name="ClipIds">Scenes of the first film; the right photo of a diptych is <c>&lt;id&gt;#pair</c>.</param>
+public sealed record PhotoAutoCameraParams(Project Project, List<string> ClipIds);
 
 /// <param name="Fit"><c>cover</c> or <c>contain-blur</c>; the faces come back in the layout space of the film frame (where the camera windows live).</param>
 public sealed record PhotoFacesParams(string Path, int SourceWidth, int SourceHeight, int OutputWidth, int OutputHeight, string Fit = "cover");
@@ -41,8 +47,10 @@ public sealed partial class AppMethods
         rpc.Register("render.limits", RenderLimitsCheck);
         rpc.Register("media.search", SearchMedia);
         rpc.Register("media.people", MediaPeople);
+        rpc.Register("media.dates", MediaDates);
         rpc.Register("media.prepareSearch", PrepareSearch);
         rpc.Register("photo.faces", PhotoFaces);
+        rpc.Register("photo.autoCamera", PhotoAutoCamera);
         rpc.Register("pano.detect", PanoDetect);
         rpc.Register("pano.stitch", PanoStitch);
         rpc.Register("canvas.list", _ => Task.FromResult<object?>(new { aspects = CanvasAspects.All.Select(a => new { id = a.Name, width = a.W, height = a.H }).ToList() }));
@@ -74,6 +82,23 @@ public sealed partial class AppMethods
         }
 
         return new { faces };
+    }
+
+    /// <summary>
+    /// <c>photo.autoCamera</c>: the camera move Muninn gives by itself to these photos (towards their faces or their subject, for the picture shape of the film), also to
+    /// those whose move was chosen by hand or taken away. Any other scene stays as it is.
+    /// </summary>
+    private async Task<object?> PhotoAutoCamera(RpcContext ctx)
+    {
+        var p = ctx.Get<PhotoAutoCameraParams>();
+        var wanted = p.ClipIds.ToHashSet(StringComparer.Ordinal);
+        var photos = FirstFilm(p.Project).Tracks.Visual
+            .Where(c => c.Kind == ClipKind.Photo)
+            .SelectMany(c => c.Pair is null ? new[] { c } : new[] { c, PairLayout.CompanionAsClip(c) })
+            .Where(c => wanted.Contains(c.Id) && File.Exists(c.Source))
+            .Select(c => c.Source).Distinct(StringComparer.Ordinal).ToList();
+        var insights = await Task.Run(() => PhotoFocusService.Analyze(photos, _aiCache, null, ctx.Cancellation, (done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage = "photos", done, total, current }), framingOnly: true), ctx.Cancellation).ConfigureAwait(false);
+        return Reply(OutputReframer.FrameAgain(p.Project, wanted, insights), false);
     }
 
     /// <summary>
@@ -135,7 +160,7 @@ public sealed partial class AppMethods
     /// <c>media.search</c>: photos of the film and the left-out ones by what they show («playa», «un perro al atardecer»), by date («agosto 2024»),
     /// by place («Lisboa») and by person («persona 2»), in Spanish. The content part runs the CLIP text encoder against the stored image embeddings.
     /// </summary>
-    private Task<object?> SearchMedia(RpcContext ctx)
+    private async Task<object?> SearchMedia(RpcContext ctx)
     {
         var p = ctx.Get<SearchParams>();
         if (p.Scope is not ("all" or "film" or "excluded"))
@@ -144,8 +169,12 @@ public sealed partial class AppMethods
         }
 
         var candidates = SearchCandidates(p.Project, p.Scope);
-        var result = Searcher().Search(candidates, p.Query ?? string.Empty, ctx.Cancellation, PlaceFormat.UsualCountry(FirstFilm(p.Project).Tracks.Visual.Select(c => c.Place?.Country)));
-        return Task.FromResult<object?>(new
+        // the film has the dates that the analysis read: without it, and of what was left out, they are in the files
+        var undated = candidates.Where(c => c.TakenAt is null).Select(c => c.Source).Distinct(StringComparer.Ordinal).ToList();
+        var dates = undated.Zip(await CapturedAsync(p.Project, undated, false, ctx.Cancellation).ConfigureAwait(false)).ToDictionary(d => d.First, d => d.Second, StringComparer.Ordinal);
+        candidates = candidates.Select(c => c.TakenAt is null ? c with { TakenAt = dates[c.Source] } : c).ToList();
+        var result = Searcher().Search(candidates, p.Query ?? string.Empty, ctx.Cancellation, PlaceFormat.UsualCountry(FirstFilm(p.Project).Tracks.Visual.Select(c => c.Place?.Country)), p.Places);
+        return new
         {
             hits = result.Hits.Select(h => new { source = h.Source, clipId = h.ClipId, excluded = h.Excluded, score = h.Score, takenAt = h.TakenAt, place = h.Place, people = h.People }).ToList(),
             people = result.People.Select(x => new { number = x.Number, photos = x.Photos, sample = x.Sample }).ToList(),
@@ -154,7 +183,14 @@ public sealed partial class AppMethods
             textModel = result.TextModel,
             filters = result.Filters,
             searched = candidates.Count,
-        });
+        };
+    }
+
+    /// <summary><c>media.dates</c>: when some files of the project were taken, in their order, as their metadata says it and by its clocks. Null for those that do not say it.</summary>
+    private async Task<object?> MediaDates(RpcContext ctx)
+    {
+        var p = ctx.Get<MediaDatesParams>();
+        return new { dates = await CapturedAsync(p.Project, p.Files, false, ctx.Cancellation).ConfigureAwait(false) };
     }
 
     /// <summary>

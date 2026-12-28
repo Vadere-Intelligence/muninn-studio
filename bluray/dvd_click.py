@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Walks a DVD-Video ISO like a person with a remote, using libdvdnav (a software player, nothing is written anywhere).
 
-usage: dvd_click.py DISC.iso '<json>'   where <json> is a list of key sequences, each a list of "up|down|left|right|ok".
+usage: dvd_click.py --check             says with its exit code whether it could walk one here
+       dvd_click.py DISC.iso '<json>'   where <json> is a list of key sequences, each a list of "up|down|left|right|ok".
 
 Every sequence starts from a fresh player (first-play, so the root menu). It prints one JSON object:
   {"titles": N, "chapters": [per title], "outcomes": [{"keys": [...], "outcome": "title 2 chapter 3" | "menu button 4" | "none"}]}
@@ -162,6 +163,9 @@ def walk(path, keys):
 
 def main():
     path = sys.argv[1]
+    if path == "--check":
+        # it got here, so libdvdnav was found
+        return
     sequences = json.loads(sys.argv[2]) if len(sys.argv) > 2 else []
     probe = Player(path)
     titles = i32()

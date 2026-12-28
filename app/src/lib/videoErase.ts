@@ -96,6 +96,14 @@ export function removalLabel(op: VideoEraseOp, index: number): string {
   return t('tools.videoErase.label', { n: index + 1, from: clock(op.start), to: clock(op.end) });
 }
 
+/** Pixels the mask grows before filling, unless the person says another number (same as `VideoEraseSettings.DefaultGrow`). */
+export const DEFAULT_GROW = 18;
+
+/** A removal of what is marked in some frames, over all that the scene shows: a shorter stretch would leave the object in the rest. */
+export function newRemoval(clip: Parameters<typeof clipWindow>[0], keys: VideoEraseKey[], grow: number): VideoEraseOp {
+  return { id: newVideoEraseId(), ...clipWindow(clip), keys, grow: grow === DEFAULT_GROW ? null : grow };
+}
+
 export function newVideoEraseId(): string {
   return Math.random().toString(36).slice(2, 10);
 }

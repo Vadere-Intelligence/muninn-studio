@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { markAt, markIndexAt, type EyeCandidate } from '../src/components/inspector/RedEyeEditor';
+import { markAt, markIndexAt, type EyeCandidate } from '../src/lib/redEye';
 import { tidyLook } from '../src/lib/look';
 
 const eyes: EyeCandidate[] = [

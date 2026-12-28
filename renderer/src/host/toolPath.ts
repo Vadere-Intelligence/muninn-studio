@@ -94,3 +94,12 @@ export function resolveTool(name: string): string {
   }
   return found ?? name;
 }
+
+/**
+ * What goes before every file ffmpeg reads: the limits of the agent server (Muninn.Core/Processing/LocalInputs), nothing in the app. A name that ffmpeg
+ * would take for a series of pictures (`x%d.tif`) loses the only format that reads names this way.
+ */
+export function inputOptions(file: string, env: Record<string, string | undefined> = process.env): string[] {
+  const options = (env.MUNINN_INPUT_OPTIONS ?? '').split(' ').filter(Boolean);
+  return /%(\d*d|[*?[{%])/.test(file) ? options.map((o) => o.split(',').filter((f) => f !== 'image2').join(',')) : options;
+}

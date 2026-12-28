@@ -160,6 +160,22 @@ describe('lot 6g on the GPU', () => {
     expect(near(px(custom!, 160, 90), [255 - base[0], 255 - base[1], 255 - base[2]], 5)).toBe(true);
   });
 
+  it('says what the compiler of the film says about an imported shader', () => {
+    if (!glOk) {
+      return;
+    }
+    const check = (shader: object): string | undefined => {
+      const file = path.join(work, 'check.json');
+      writeFileSync(file, JSON.stringify({ id: 'user:check', label: 'x', ...shader }));
+      const run = spawnSync(process.execPath, [path.join(root, 'bin', 'muninn-renderer.mjs'), '--check-shader', file], { cwd: root, timeout: 90000, encoding: 'utf8' });
+      return /^SHADER_PROBLEM (.*)$/m.exec(run.stdout)?.[1];
+    };
+    expect(check({ kind: 'effect', glsl: 'uniform float x; // = 0.5\nvec4 effect(vec2 uv) { return getColor(uv) * x * amount; }' })).toBe('null');
+    expect(check({ kind: 'transition', glsl: 'vec4 transition(vec2 uv) { return mix(getFromColor(uv), getToColor(uv), progress); }' })).toBe('null');
+    expect(check({ kind: 'effect', glsl: 'vec4 effect(vec2 uv) { return missing_name; }' })).toContain('missing_name');
+    expect(check({ kind: 'transition', glsl: 'float f(float x); vec4 transition(vec2 uv) { return vec4(f(uv.x)); }' })).toMatch(/^".+"$/);
+  }, 120_000);
+
   it('particles: same seed gives the same frame, another seed another frame, density 0 draws nothing', () => {
     if (!glOk) {
       return;

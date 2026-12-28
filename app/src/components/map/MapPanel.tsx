@@ -12,7 +12,8 @@ import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
 import { Switch } from '@/components/ui/switch';
 import { setMapSettings } from '@/lib/text';
-import { mapClip, visibleSeconds } from '@/lib/edit';
+import { holdLength, visibleSeconds } from '@/lib/edit';
+import { addableStops, changeMap, withLeg, withStops } from '@/lib/mapEdit';
 import { dataLabel } from '@/lib/dataLabels';
 import { t, useT } from '@/lib/i18n';
 import { rpc } from '@/lib/rpc';
@@ -87,21 +88,11 @@ export function MapPanel({ session, clipId, onClose, onRemove }: { session: Sess
     return null;
   }
   const change = (next: Partial<MapSpec>): void => {
-    // A map the user changes is theirs: Muninn stops refreshing it with the film's places.
-    edit((p: Project) => mapClip(p, clip.id, (c) => ({ ...c, map: { ...(c.map as MapSpec), ...next, auto: false } })), { kind: 'update' });
+    edit((p: Project) => changeMap(p, clip.id, next), { kind: 'update' });
   };
   const stops = spec.stops;
-  const legVehicles = (count: number): (string | null)[] | null => {
-    const own = spec.vehicles ?? [];
-    const list = Array.from({ length: Math.max(0, count - 1) }, (_, i) => own[i] ?? null);
-    return list.some((v) => v) ? list : null;
-  };
-  const setStops = (next: MapStop[]): void => change({ stops: next.map((s, i) => ({ ...s, id: `s${i + 1}` })), vehicles: legVehicles(next.length) });
-  const setLeg = (leg: number, vehicle: string | null): void => {
-    const list = Array.from({ length: Math.max(0, stops.length - 1) }, (_, i) => spec.vehicles?.[i] ?? null);
-    list[leg] = vehicle;
-    change({ vehicles: list.some((v) => v) ? list : null });
-  };
+  const setStops = (next: MapStop[]): void => change(withStops(spec, next));
+  const setLeg = (leg: number, vehicle: string | null): void => change(withLeg(spec, leg, vehicle));
   const swap = (i: number, j: number): void => {
     if (j < 0 || j >= stops.length) {
       return;
@@ -110,7 +101,7 @@ export function MapPanel({ session, clipId, onClose, onRemove }: { session: Sess
     [next[i], next[j]] = [next[j]!, next[i]!];
     setStops(next);
   };
-  const addable = places.filter((p) => !stops.some((s) => Math.abs(s.lat - p.lat) < 0.2 && Math.abs(s.lon - p.lon) < 0.2));
+  const addable = addableStops(spec, places);
   const visible = visibleSeconds(film, index);
 
   return (
@@ -182,8 +173,8 @@ export function MapPanel({ session, clipId, onClose, onRemove }: { session: Sess
           min={4}
           max={25}
           step={0.5}
-          onCommit={(s) => edit((p) => mapClip(p, clip.id, (c) => ({ ...c, durationLocked: true })), { kind: 'update', options: { durations: { [clip.id]: s } } })}
-          onUnlock={() => edit((p) => mapClip(p, clip.id, (c) => ({ ...c, durationLocked: false })), { kind: 'update', options: { durations: { [clip.id]: null } } })}
+          onCommit={(s) => edit((p) => holdLength(p, clip.id, s), { kind: 'update', options: { durations: { [clip.id]: s } } })}
+          onUnlock={() => edit((p) => holdLength(p, clip.id, null), { kind: 'update', options: { durations: { [clip.id]: null } } })}
         />
       </Section>
 

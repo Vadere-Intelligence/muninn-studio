@@ -132,6 +132,11 @@ export function togglePerson(spec: FaceBlurSpec, personId: string): FaceBlurSpec
   return { ...spec, people };
 }
 
+/** Without a face the person added by hand. */
+export function withoutManual(spec: FaceBlurSpec, trackId: string): FaceBlurSpec {
+  return { ...spec, manual: spec.manual.filter((t) => t.id !== trackId), removed: spec.removed.filter((id) => id !== trackId) };
+}
+
 /** Changing the scope keeps the list but starts it with everybody when it was empty, so «solo estas» does not begin by hiding nobody. */
 export function withScope(spec: FaceBlurSpec, scope: FaceBlurScope): FaceBlurSpec {
   if (scope === spec.scope) {

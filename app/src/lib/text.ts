@@ -174,6 +174,33 @@ export function anchorAt(film: Film, clipStarts: Map<string, number>, time: numb
   return { anchor: 'clip', clipId: best.id, start: Math.max(0, Math.round((time - (clipStarts.get(best.id) ?? 0)) * 10) / 10) };
 }
 
+/** How long after the scene begins a text put on it comes in. */
+export const NEW_TEXT_START = 0.5;
+
+/** A text for the film with the look and the words of a template. */
+export function newText(film: Film, templateId: string, where: Pick<TextItem, 'anchor' | 'clipId' | 'start'>): TextItem {
+  const clip = where.clipId ? film.tracks.visual.find((c) => c.id === where.clipId) : null;
+  return itemFromTemplate(templateId, nextTextId(textItems(film)), where, startingText(templateId, clip));
+}
+
+/** Another font keeps the weight when it has it. */
+export function withFont(item: Pick<TextItem, 'weight'>, font: { family: string; weights: readonly number[] }): Pick<TextItem, 'font' | 'weight'> {
+  return { font: font.family, weight: font.weights.includes(item.weight) ? item.weight : font.weights.includes(700) ? 700 : (font.weights[font.weights.length - 1] as number) };
+}
+
+/** Another template for a text of the film. An automatic one is the person's from then on, as in `patchText`. */
+export function restyleText(project: Project, id: string, templateId: string): Project {
+  return withFilm(project, (f) => ({ ...f, textItems: textItems(f).map((t) => (t.id === id ? { ...restyle(t, templateId), locked: t.auto ? true : t.locked } : t)) }));
+}
+
+/** The templates of the automatic texts: those for a chapter and those for the credits. */
+export const CAPTION_TEMPLATES = TEMPLATES.filter((t) => t.kind === 'lower-third' || t.kind === 'caption');
+export const CREDIT_TEMPLATES = TEMPLATES.filter((t) => t.kind === 'credits');
+
+export function autoTextOf(film: Film): NonNullable<Film['autoText']> {
+  return film.autoText ?? { chapterCaptions: false, captionTemplate: 'lower-third-classic', credits: { enabled: false, template: 'credits-end', closing: t('text.auto.closingDefault'), showMusic: true, lines: [], duration: 0 } };
+}
+
 export function setAutoText(project: Project, change: Partial<NonNullable<Film['autoText']>>): Project {
   return withFilm(project, (f) => ({
     ...f,

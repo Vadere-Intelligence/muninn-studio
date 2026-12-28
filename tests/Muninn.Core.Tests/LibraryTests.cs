@@ -199,6 +199,53 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public void WhatIsPendingCanBeThatOfOneFolder()
+    {
+        var one = Photo("a", "one.jpg");
+        Photo("ab", "two.jpg");
+        var folder = Path.GetDirectoryName(one)!;
+        Folder("a");
+        Folder("ab");
+
+        Assert.Equal(2, _store.PendingMetadata(10).Count);
+        Assert.Equal(one, Assert.Single(_store.PendingMetadata(10, folder)).Path);
+        Assert.Equal((1, 1), _store.CountPending(folder));
+        Assert.Equal((2, 2), _store.CountPending());
+        Assert.Equal(new[] { 1, 1 }, _store.Folders().Select(f => f.Pending));
+
+        _store.SetMetadata(_store.PendingMetadata(10).Select(p => new LibraryStore.Metadata(p.Id, null, null, 0, 0, 0, null, null, null, null)));
+
+        Assert.Equal((0, 1), _store.CountPending(folder));
+        Assert.Equal(one, Assert.Single(_store.PendingAi(10, folder: folder)).Path);
+        Assert.Equal(new[] { 1, 1 }, _store.Folders().Select(f => f.PendingAi));
+    }
+
+    [Fact]
+    public void ANameSomebodyHasIsNotGivenWhenTheTwoAreNotToBeJoined()
+    {
+        var gone = Photo("a", "one.jpg");
+        Photo("a", "two.jpg");
+        Folder("a");
+        foreach (var row in _store.Query(new LibraryFilter()))
+        {
+            _store.SetAnalysis(row.Id, row.Path, null, new[] { new FaceInput(0.1f, 0.1f, 0.2f, 0.2f, new float[] { 1, 0 }) });
+        }
+
+        var people = _store.UnassignedFaces().Select(f => (f.ItemId, Person: _store.AssignFaces(null, new[] { f.Id }, new float[] { 1, 0 }, 1))).ToList();
+        var missing = people.Single(p => p.ItemId == _store.Query(new LibraryFilter()).Single(r => r.Path == gone).Id).Person;
+        var other = people.Single(p => p.Person != missing).Person;
+        Assert.Equal(missing, _store.NamePerson(missing, "Marta", join: false));
+        File.Delete(gone);
+        Folder("a");
+        Assert.Single(_store.People());
+
+        Assert.Null(_store.NamePerson(other, " marta ", join: false));
+
+        Assert.Equal(2, _store.Centroids().Count);
+        Assert.Null(_store.People().Single().Name);
+    }
+
+    [Fact]
     public void HiddenPeopleLeaveTheListButKeepTheirFaces()
     {
         Photo("a", "one.jpg");

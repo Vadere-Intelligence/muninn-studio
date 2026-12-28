@@ -48,6 +48,26 @@ public static class PlatformPaths
     }
 
     /// <summary>
+    /// Where the app keeps its settings and its recent films (Electron's <c>userData</c>): <c>MUNINN_USER_DATA</c>, else the folder of the settings of the
+    /// programs with the name in <c>app/package.json</c>. The app writes there and nobody else does.
+    /// </summary>
+    public static string AppSettings()
+    {
+        return AppSettings(Platform.Current, Env, Home);
+    }
+
+    public static string AppSettings(OsKind os, Func<string, string?> env, string home)
+    {
+        const string name = "muninn-app";
+        return NonEmpty(env("MUNINN_USER_DATA")) ?? os switch
+        {
+            OsKind.Windows => Path.Combine(NonEmpty(env("APPDATA")) ?? Path.Combine(home, "AppData", "Roaming"), name),
+            OsKind.MacOS => Path.Combine(home, "Library", "Application Support", name),
+            _ => Path.Combine(NonEmpty(env("XDG_CONFIG_HOME")) ?? Path.Combine(home, ".config"), name),
+        };
+    }
+
+    /// <summary>
     /// Root of the big downloads (models, optional packs). Linux and macOS use <see cref="DataRoot(OsKind, Func{string, string?}, string)"/>;
     /// Windows uses <c>%LOCALAPPDATA%\Muninn</c> so gigabytes of models do not roam with the profile.
     /// </summary>

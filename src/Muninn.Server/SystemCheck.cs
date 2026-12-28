@@ -1,6 +1,7 @@
 using Muninn.Analysis.Runtime;
 using Muninn.Core.Localization;
 using Muninn.Core.Pipeline;
+using Muninn.Core.Platforms;
 using Muninn.Core.Processing;
 using Muninn.Disc;
 using Muninn.Disc.Burning;
@@ -59,8 +60,8 @@ public static class SystemCheck
         var encoder = Task.Run(() => probe.HardwareEncoder());
 
         var items = new List<CheckItem>();
-        items.Add(Command("ffmpeg", T("ffmpeg.label"), true, "sudo pacman -S ffmpeg", ffmpeg.GetAwaiter().GetResult()));
-        items.Add(Command("ffprobe", T("ffprobe.label"), true, "sudo pacman -S ffmpeg", ffprobe.GetAwaiter().GetResult()));
+        items.Add(Command("ffmpeg", T("ffmpeg.label"), true, InstallCommand.For("ffmpeg", "ffmpeg", "ffmpeg"), ffmpeg.GetAwaiter().GetResult()));
+        items.Add(Command("ffprobe", T("ffprobe.label"), true, InstallCommand.For("ffmpeg", "ffmpeg", "ffmpeg"), ffprobe.GetAwaiter().GetResult()));
 
         var rendererProblem = probe.RendererProblem();
         items.Add(new CheckItem("renderer", T("renderer.label"), true, rendererProblem is null, rendererProblem ?? T("renderer.ready"), rendererProblem is null ? null : T("renderer.hint")));
@@ -77,7 +78,7 @@ public static class SystemCheck
         items.Add(new CheckItem("gpu-ai", T("gpuAi.label"), false, cuda, cuda ? T("gpuAi.found") : T("gpuAi.none"), cuda ? null : T("gpuAi.hint")));
         var geo = probe.GeoNamesFound();
         items.Add(new CheckItem("places", T("places.label"), false, geo, geo ? T("places.found") : T("places.none"), geo ? null : T("places.hint")));
-        items.Add(Command("heif-convert", T("heif.label"), false, "sudo pacman -S libheif", heif.GetAwaiter().GetResult()));
+        items.Add(Command("heif-convert", T("heif.label"), false, InstallCommand.For("libheif", "libheif-examples", "libheif-tools"), heif.GetAwaiter().GetResult()));
 
         var disc = probe.DiscToolsProblem();
         items.Add(new CheckItem("disc-tools", T("disc.label"), false, disc is null, disc ?? T("ready"), disc is null ? null : T("disc.hint")));

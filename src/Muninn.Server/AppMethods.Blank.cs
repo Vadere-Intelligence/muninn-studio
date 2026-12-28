@@ -54,11 +54,7 @@ public sealed partial class AppMethods
                 skipUnusable: true,
                 (stage, done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage, done, total, current }),
                 ctx.Cancellation).ConfigureAwait(false);
-            foreach (var s in skipped)
-            {
-                ServerLog.Write($"project.blank skipped [{s.Reason}] {s.File}", s.Detail);
-            }
-
+            LogSkipped(ctx, "project.blank", skipped);
             var leftOut = skipped.Where(u => u.Kind is not null).Select(u => new ExcludedMedia(u.File, u.Kind!.Value, new List<string> { u.Reason })).ToList();
             if (leftOut.Count > 0)
             {
@@ -80,6 +76,16 @@ public sealed partial class AppMethods
         // songs of Muninn's own music keep their credit, as in a film made by the director
         project = AutoMontage.AttachLibraryCredits(project, new Muninn.Core.Audio.AudioLibrary());
         return new { project, plan = PreviewBuilder.SourcePlan(FirstFilm(project), project.Output), skipped = SkippedReply(skipped) };
+    }
+
+    /// <summary>Why each file was left out, which the answer says in a word: in the log of the server and to whoever called, that may have one of its own (a job of an agent).</summary>
+    private static void LogSkipped(RpcContext ctx, string method, IEnumerable<SkippedMedia> skipped)
+    {
+        foreach (var s in skipped)
+        {
+            ServerLog.Write($"{method} skipped [{s.Reason}] {s.File}", s.Detail);
+            ctx.Notify("log", new { requestId = ctx.Id, line = $"skipped {s.File}: {s.Detail}" });
+        }
     }
 
     /// <summary>A film with no scenes cannot be exported: the person is told so instead of getting an empty video.</summary>

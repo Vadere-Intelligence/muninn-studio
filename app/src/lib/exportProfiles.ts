@@ -1,5 +1,6 @@
 import { t } from './i18n';
 import type { TKey } from '../locales';
+import type { Project, ReframeMode } from './types';
 
 /** Ready-made settings for the MP4 export. `crf` is the x264-equivalent quality (lower = better); HEVC reaches it with a smaller file. */
 /** Containers of the "Personalizado" export (see OutputFormats in Muninn.Core). MP4 keeps the video as it is; ProRes, WebM, MPEG-2 and AVI re-encode it. */
@@ -124,6 +125,16 @@ export function dimensions(resolution: string): { width: number; height: number 
 export function isVertical(resolution: string): boolean {
   const { width, height } = dimensions(resolution);
   return height > width;
+}
+
+/** The file has another shape than the film (a vertical video of a wide film): the picture has to be cut. */
+export function changesShape(settings: ExportSettings, film: Project): boolean {
+  return isVertical(settings.resolution) !== film.output.height > film.output.width;
+}
+
+/** The export as `render.start` takes it. `canSmooth`: the model that draws the missing frames is there. */
+export function renderParams(film: Project, out: string, settings: ExportSettings, with_: { hw: 'auto' | null; reframe: ReframeMode; canSmooth: boolean }): Record<string, unknown> {
+  return { project: film, out, resolution: settings.resolution, hw: with_.hw, codec: settings.codec, crf: settings.crf, fps: settings.fps, loudness: settings.loudness, format: settings.format, hdr: settings.hdr === true, reframe: changesShape(settings, film) ? with_.reframe : undefined, smoothFps: settings.smoothFps === true && with_.canSmooth };
 }
 
 /** Name the exported file suggests: "Mi película (vertical)", "Mi película (pequeño)". Never a codec name. */

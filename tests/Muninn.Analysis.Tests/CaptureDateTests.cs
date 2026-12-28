@@ -67,6 +67,29 @@ public class CaptureDateTests : IDisposable
         Assert.Equal(stale.TakenAt, LibraryAnalyzer.ResolveTakenAt(stale, Path.Combine(_dir, "gone.jpg")));
     }
 
+    /// <summary>The photos of a new film are read through links made a moment ago, and all of them looked taken then.</summary>
+    [Fact]
+    public void The_file_time_behind_a_link_is_the_one_of_the_photo()
+    {
+        var photo = Path.Combine(_dir, "photo.jpg");
+        File.WriteAllBytes(photo, new byte[] { 1 });
+        var mtime = new DateTime(2024, 3, 2, 12, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(photo, mtime);
+        var link = Path.Combine(_dir, "link.jpg");
+        try
+        {
+            File.CreateSymbolicLink(link, photo);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return; // links not allowed here (Windows without developer mode)
+        }
+
+        var expected = Muninn.Core.Media.CaptureClock.FromUtc(new DateTimeOffset(mtime));
+        Assert.Equal((expected, TakenAtSources.Mtime), (MediaMetadata.ReadPhoto(link).TakenAt, MediaMetadata.ReadPhoto(link).TakenAtSource));
+        Assert.Equal(expected, LibraryAnalyzer.ResolveTakenAt(new PhotoRaw { TakenAtSource = TakenAtSources.Mtime }, link));
+    }
+
     [Fact]
     public void The_library_indexer_marks_a_photo_failed_only_for_a_decode_error_on_a_file_that_is_still_there()
     {

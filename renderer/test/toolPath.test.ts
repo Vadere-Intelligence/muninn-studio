@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultToolsRoot, locateTool, resolveTool, toolEnvName, type ToolEnv } from '../src/host/toolPath.js';
+import { defaultToolsRoot, inputOptions, locateTool, resolveTool, toolEnvName, type ToolEnv } from '../src/host/toolPath.js';
 
 const env = (platform: NodeJS.Platform, vars: Record<string, string>, files: string[], home = platform === 'win32' ? 'C:\\Users\\ana' : '/home/ana'): ToolEnv => ({
   platform,
@@ -54,5 +54,15 @@ describe('the exporter finds ffmpeg like the server does (ToolLocator)', () => {
   it('keeps a path and returns the bare name when nothing is found', () => {
     expect(resolveTool('/usr/local/bin/ffmpeg')).toBe('/usr/local/bin/ffmpeg');
     expect(resolveTool('muninn-tool-that-does-not-exist')).toBe('muninn-tool-that-does-not-exist');
+  });
+});
+
+describe('the limits of the agent server', () => {
+  it('go before each input, and there are none in the app', () => {
+    expect(inputOptions('a.mp4', { MUNINN_INPUT_OPTIONS: '-protocol_whitelist file,pipe' })).toEqual(['-protocol_whitelist', 'file,pipe']);
+    expect(inputOptions('a.mp4', {})).toEqual([]);
+    const limits = { MUNINN_INPUT_OPTIONS: '-format_whitelist mov,image2,image2pipe' };
+    expect(inputOptions('50%.tif', limits)).toEqual(['-format_whitelist', 'mov,image2,image2pipe']);
+    expect(inputOptions('x%03d.tif', limits)).toEqual(['-format_whitelist', 'mov,image2pipe']);
   });
 });

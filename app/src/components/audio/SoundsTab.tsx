@@ -14,7 +14,7 @@ import { useSlow } from '@/lib/slow';
 import { Segmented } from '@/components/ui/segmented';
 import { Spinner } from '@/components/ui/spinner';
 import { Tip } from '@/components/ui/tooltip';
-import { addClip, nextClipId, trackOf } from '@/lib/audio';
+import { addClip, newEffect, trackOf } from '@/lib/audio';
 import { clock } from '@/lib/format';
 import { withAdded } from '@/lib/musicEdit';
 import { useMusicSuggest, type MatchSong } from '@/lib/musicMatch';
@@ -149,10 +149,9 @@ export function SoundsTab({ session, transport, onSelect, onSongs, onAddSongs, o
         toast.success(t('audio.sounds.songAdded'));
       } else if (used.clip) {
         const film = session.project.films[0]!;
-        const id = nextClipId(film, 'e');
-        const clip = { ...used.clip, id, start: Math.round(transport.time() * 100) / 100 };
+        const clip = newEffect(film, used.clip, transport.time());
         session.edit((p) => addClip(p, 'effects', clip), { kind: 'none' });
-        onSelect(id);
+        onSelect(clip.id);
         toast.success(t('audio.sounds.soundPlaced'));
       }
     } catch (e) {

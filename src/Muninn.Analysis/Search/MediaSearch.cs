@@ -41,12 +41,18 @@ public sealed class MediaSearch : IDisposable
         _tags = new Lazy<TagClassifier?>(() => ModelLocator.HasModel("clip_tags.json") ? new TagClassifier() : null);
     }
 
-    public SearchResult Search(IReadOnlyList<SearchCandidate> items, string query, CancellationToken ct = default, string? usualCountry = null)
+    /// <param name="places">Without it, no answer depends on where the photos were taken.</param>
+    public SearchResult Search(IReadOnlyList<SearchCandidate> items, string query, CancellationToken ct = default, string? usualCountry = null, bool places = true)
     {
         var loaded = items.Select(i =>
         {
             ct.ThrowIfCancellationRequested();
             var raw = Load(i.Source);
+            if (!places)
+            {
+                return (Item: i with { Place = null }, Raw: raw);
+            }
+
             // photos that are not in the film have no place yet: take it from their GPS
             if (string.IsNullOrWhiteSpace(i.Place) && raw?.Gps is { } gps && _geocoder.Value?.Find(gps.Lat, gps.Lon) is { } near)
             {
@@ -74,6 +80,7 @@ public sealed class MediaSearch : IDisposable
             filters.AddRange(parsed.Years.Select(y => y.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         }
 
+        filters.AddRange(parsed.Days.Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         filters.AddRange(parsed.Months.Count is > 0 and < 12 && parsed.Months.Count <= 3 ? parsed.Months.Select(SpanishQuery.MonthName) : Array.Empty<string>());
         filters.AddRange(parsed.Places);
         filters.AddRange(parsed.People.Select(p => $"persona {p}"));
@@ -88,6 +95,11 @@ public sealed class MediaSearch : IDisposable
             }
 
             if (parsed.Months.Count > 0 && (taken is null || !parsed.Months.Contains(taken.Value.Month)))
+            {
+                continue;
+            }
+
+            if (parsed.Days.Count > 0 && (taken is null || !parsed.Days.Contains(taken.Value.Day)))
             {
                 continue;
             }

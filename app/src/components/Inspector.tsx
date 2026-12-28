@@ -51,7 +51,9 @@ import { Switch } from '@/components/ui/switch';
 import { musicUnderVideoOf, sceneMusicLevel, setSceneMusicLevel } from '@/lib/audio';
 import { friendlyError } from '@/lib/errors';
 import { changeProject } from '@/lib/projectWork';
-import { coverFallbackTitle, friendlyWhy, transitionLabel, mapClip, sameKenBurns, setIntro, setKenBurns, setTiming, setTransition, visibleSeconds } from '@/lib/edit';
+import { coverFallbackTitle, friendlyWhy, transitionLabel, mapClip, sameKenBurns, setIntro, setKenBurns, setLength as lengthOf, setTiming, setTransition, visibleSeconds } from '@/lib/edit';
+import { DEFAULT_MOVE } from '@/lib/camera';
+import { trimScene } from '@/lib/timeline';
 import { useMediaInfo } from '@/lib/hooks';
 import { hasLook } from '@/lib/look';
 import { markTheme, useThemes } from '@/lib/themes';
@@ -106,8 +108,6 @@ interface Props {
 /** A video must be longer than this for «Mejores momentos» to be offered (a few seconds are not worth searching). */
 const MIN_BEST_MOMENTS_SOURCE = 10;
 
-const DEFAULT_MOVE: KenBurns = { from: { x: 0, y: 0, w: 1, h: 1 }, to: { x: 0.15, y: 0.15, w: 0.7, h: 0.7 }, easing: 'ease-in-out' };
-
 function Thumb({ src, className }: { src: string | null; className?: string }): React.JSX.Element {
   return <div className={cn('relative aspect-video w-full overflow-hidden rounded-xl bg-raised ring-1 ring-border', className)}>{src ? <img src={fileUrl(src)} alt="" className="size-full object-cover" draggable={false} /> : null}</div>;
 }
@@ -137,13 +137,7 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
   const index = clips.indexOf(first);
   const thumb = preview.thumbnails[first.id] ?? null;
 
-  const setLength = (targets: string[], seconds: number | null): void => {
-    const durations = Object.fromEntries(targets.map((id) => [id, seconds]));
-    edit(
-      (p) => targets.reduce((acc, id) => mapClip(acc, id, (c) => ({ ...c, durationLocked: seconds !== null })), p),
-      { kind: 'update', options: { durations } },
-    );
-  };
+  const setLength = (targets: string[], seconds: number | null): void => edit((p) => lengthOf(p, targets, seconds).project, { kind: 'update', options: { durations: lengthOf(project, targets, seconds).durations } });
 
   if (ids.length > 1) {
     // Sets and indexes: with thousands of scenes selected, includes / indexOf in a loop made this quadratic.
@@ -236,10 +230,8 @@ function ClipPanel({ session, ids, autoKenBurns, time, clipStarts, onClose, onRe
             length={isFrozen(first) ? Math.min(visible, 1) : visible * speedOf(first)}
             marks={first.chapterMarks ?? undefined}
             onCommit={(start, length) => {
-              edit(
-                (p) => mapClip(p, first.id, (c) => ({ ...c, in: start, durationLocked: true })),
-                { kind: 'update', options: { durations: { [first.id]: isFrozen(first) ? visible : length / speedOf(first) } } },
-              );
+              const seconds = isFrozen(first) ? visible : length / speedOf(first);
+              edit((p) => trimScene(p, first.id, seconds, start).project, { kind: 'update', options: { durations: { [first.id]: seconds } } });
             }}
           />
         ) : (

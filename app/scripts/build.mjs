@@ -12,6 +12,23 @@ export async function buildElectron() {
   await esbuild({ ...common, entryPoints: [path.join(root, 'electron/main.ts')], outfile: path.join(root, 'dist-electron/app.cjs') });
   await esbuild({ ...common, entryPoints: [path.join(root, 'electron/entry.ts')], outfile: path.join(root, 'dist-electron/main.cjs') });
   await esbuild({ ...common, entryPoints: [path.join(root, 'electron/preload.ts')], outfile: path.join(root, 'dist-electron/preload.cjs') });
+  await buildAgentRules();
+}
+
+/** The editing rules for the agent server (`src/agent/host.ts`), as one file that plain Node, or Electron as Node, runs. */
+export async function buildAgentRules(outfile = path.join(root, 'dist-electron/agent-rules.cjs')) {
+  await esbuild({
+    entryPoints: [path.join(root, 'src/agent/host.ts')],
+    outfile,
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node22',
+    alias: { '@': path.join(root, 'src'), '@shared': path.join(root, 'shared') },
+    define: { 'process.env.NODE_ENV': '"production"' },
+    logLevel: 'warning',
+  });
+  return outfile;
 }
 
 /**

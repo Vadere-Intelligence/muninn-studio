@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { creditLines, DUCK_LEVELS, duckLevel, musicUnderVideoOf, setDucking, setMusicUnderVideo, setTrack, trackOf, updateSong, type DuckLevel } from '@/lib/audio';
+import { creditLines, DUCK_LEVELS, duckLevel, musicUnderVideoOf, setDucking, setMusicUnderVideo, setTrack, songFrom, songLasting, songLoop, trackOf, updateSong, type DuckLevel } from '@/lib/audio';
 import { withoutRepeats } from '@/lib/edit';
 import { songTitle } from '@/lib/format';
 import { useT } from '@/lib/i18n';
@@ -78,15 +78,15 @@ function SongTools({ session }: { session: Session }): React.JSX.Element | null 
         min={0}
         max={Math.max(1, length - 5)}
         step={0.5}
-        onCommit={(v) => edit({ in: v, duration: Math.max(1, Math.min(song.duration, length - v)), loop: loop && loop.start < v ? null : loop })}
+        onCommit={(v) => edit(songFrom(song, v, length))}
         format={secs}
       />
-      <CommitSlider label={t('audio.mix.howLong')} value={song.duration} min={5} max={Math.max(6, length - start)} step={0.5} onCommit={(v) => edit({ duration: v, whole: true })} format={secs} />
+      <CommitSlider label={t('audio.mix.howLong')} value={song.duration} min={5} max={Math.max(6, length - start)} step={0.5} onCommit={(v) => edit(songLasting(v))} format={secs} />
       <Row
         title={t('audio.mix.loop')}
         hint={t('audio.mix.loopHint')}
         checked={!!loop}
-        onChange={(v) => edit(v ? { loop: { start: Math.round((start + song.duration * 0.25) * 10) / 10, end: Math.round((start + song.duration * 0.75) * 10) / 10 }, duration: Math.round(song.duration * 1.6 * 10) / 10 } : { loop: null })}
+        onChange={(v) => edit(songLoop(song, v))}
       />
       {loop ? (
         <div className="grid grid-cols-2 gap-4">

@@ -5,20 +5,10 @@ import { Section } from '@/components/inspector/parts';
 import { SliderRow } from '@/components/text/TextPanel';
 import { TrackDialog } from '@/components/track/TrackDialog';
 import { Button } from '@/components/ui/button';
-import { visibleSeconds } from '@/lib/edit';
 import type { Session } from '@/lib/session';
-import { describeTrack, trackIsValid, withManualKeyframe, type TrackSpec } from '@/lib/track';
+import { describeTrack, type Pinned, pinnedTo, type TrackedItem, trackIsValid, type TrackSpec, withManualKeyframe } from '@/lib/track';
 import { useT } from '@/lib/i18n';
 import type { Clip } from '@/lib/types';
-
-/** What the section needs to know about the item it pins (a text or an overlay). */
-export interface TrackedItem {
-  anchor: 'clip' | 'time' | 'end';
-  clipId?: string | null;
-  start: number;
-  duration: number;
-  track?: TrackSpec | null;
-}
 
 export interface TrackSectionProps {
   session: Session;
@@ -29,7 +19,7 @@ export interface TrackSectionProps {
   /** Playhead, in film seconds. */
   time: number;
   /** Writes the changes to the item (saved, undoable). */
-  onPatch: (change: { track?: TrackSpec | null; anchor?: 'clip' | 'time'; clipId?: string | null; start?: number; duration?: number }) => void;
+  onPatch: (change: Pinned) => void;
 }
 
 /** "Pegar a un objeto": follow something that moves in a video so the text, the sticker or the picture stays on it. */
@@ -58,13 +48,7 @@ export function TrackSection({ session, item, isText, clipStarts, time, onPatch 
   }
 
   const applyTracked = (next: TrackSpec, clip: Clip): void => {
-    const index = clips.indexOf(clip);
-    const visible = Math.max(0.5, Math.round(visibleSeconds(film, index) * 10) / 10);
-    // A text goes just above the object; a sticker or a picture covers it.
-    const offsetY = isText ? -Math.min(0.2, next.boxH / 2 + 0.06) : 0;
-    const placed: TrackSpec = { ...next, offsetX: 0, offsetY };
-    const sameScene = item.anchor === 'clip' && item.clipId === clip.id;
-    onPatch(sameScene ? { track: placed } : { track: placed, anchor: 'clip', clipId: clip.id, start: 0, duration: visible });
+    onPatch(pinnedTo(film, item, next, clip, isText));
   };
 
   return (

@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Spinner } from '@/components/ui/spinner';
 import { visibleSeconds } from '@/lib/edit';
-import { addOverlay, overlayLabel, patchOverlay, removeOverlay } from '@/lib/overlay';
+import { addOverlay, blurOnTrack, blurShape, overlayLabel, patchOverlay, removeOverlay, wholeFilm } from '@/lib/overlay';
 import { friendlyError } from '@/lib/errors';
 import { f, t, useT } from '@/lib/i18n';
 import { isCancelled, rpc } from '@/lib/rpc';
@@ -29,14 +29,6 @@ function shapes(): { value: string; label: string; icon: React.ReactNode }[] {
   { value: 'rounded', label: t('overlay.blur.shapeRounded'), icon: <SquareDashed /> },
   { value: 'none', label: t('overlay.blur.shapeSquare'), icon: <Square /> },
   ];
-}
-
-/** Width of a tracked box as a fraction of the frame, with a margin around the object (the picture may be cropped by the frame). */
-function frameWidthOf(boxW: number, clip: { sourceWidth: number; sourceHeight: number; fit: string }, frame: { width: number; height: number }): number {
-  const sx = frame.width / Math.max(1, clip.sourceWidth);
-  const sy = frame.height / Math.max(1, clip.sourceHeight);
-  const scale = clip.fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
-  return Math.min(1, Math.max(0.03, (boxW * 1.4 * clip.sourceWidth * scale) / frame.width));
 }
 
 export interface BlurPanelProps {
@@ -117,7 +109,7 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
               key={s.value}
               type="button"
               aria-pressed={item.mask.shape === s.value}
-              onClick={() => edit({ mask: { ...item.mask, shape: s.value }, radius: s.value === 'none' ? 0.1 : item.radius })}
+              onClick={() => edit(blurShape(item, s.value))}
               className={cn('flex h-14 flex-col items-center justify-center gap-1 rounded-lg text-[11px] [&_svg]:size-4', choiceClass(item.mask.shape === s.value))}
             >
               {s.icon}
@@ -152,7 +144,7 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
           <>
             {item.anchor === 'clip' ? <SliderRow label={t('overlay.when.startsAfter')} value={item.start} min={0} max={20} step={0.1} format={secs} onCommit={(v) => edit({ start: v })} /> : null}
             <SliderRow label={t('overlay.when.length')} value={item.duration} min={0.5} max={Math.max(30, Math.ceil(item.duration))} step={0.5} format={secs} onLive={(v) => live({ duration: v })} onCommit={(v) => edit({ duration: v })} />
-            <Button variant="secondary" className="w-full" onClick={() => edit({ anchor: 'time', clipId: null, start: 0, duration: Math.max(0.5, Math.round(filmSeconds * 10) / 10) })}>
+            <Button variant="secondary" className="w-full" onClick={() => edit(wholeFilm(filmSeconds))}>
               {t('overlay.when.wholeFilm')}
             </Button>
           </>
@@ -175,9 +167,7 @@ export function BlurPanel({ session, item, clipStarts, filmSeconds, time, onSele
         clipStarts={clipStarts}
         time={time}
         onPatch={(change) => {
-          const tracked = change.track && change.track !== item.track && change.track.boxW !== item.track?.boxW ? film.tracks.visual.find((c) => c.id === change.track!.clipId) : undefined;
-          const size = tracked && change.track ? { width: frameWidthOf(change.track.boxW, tracked, session.project.output) } : {};
-          edit({ ...(change as Partial<OverlayItem>), ...size });
+          edit(blurOnTrack(item, change as Partial<OverlayItem>, film, session.project.output));
         }}
       />
 

@@ -90,6 +90,27 @@ public static class OutputReframer
         return Reframe(clip, project.Output, FilmThemes.For(project), project.Seed, insights, ReframeModes.Normalize(project.Reframe), null);
     }
 
+    /// <summary>
+    /// The automatic camera move of some photos of the first film, worked out again for the project's own frame, also of those whose move the person chose or took away.
+    /// The right photo of a diptych is <c>&lt;id&gt;#pair</c>. A photo shown as a panorama keeps crossing it.
+    /// </summary>
+    public static Project FrameAgain(Project project, IReadOnlyCollection<string> clipIds, IReadOnlyDictionary<string, PhotoInsight>? insights = null)
+    {
+        var wanted = clipIds.ToHashSet(StringComparer.Ordinal);
+        var half = PairLayout.HalfOutput(project.Output);
+        var style = FilmThemes.For(project);
+        Clip Half(Clip photo) => wanted.Contains(photo.Id) ? FrameForHalf(photo with { Locked = false }, half, style, project.Seed, insights) with { Locked = true } : photo;
+        Clip Again(Clip clip)
+        {
+            return clip.Kind != ClipKind.Photo ? clip
+                : clip.Pair is not null ? Half(clip with { Pair = null }) with { Pair = PairLayout.ToSpec(Half(PairLayout.CompanionAsClip(clip))) }
+                : wanted.Contains(clip.Id) ? ReframeClip(project, clip with { Locked = false }, insights) with { Locked = true }
+                : clip;
+        }
+
+        return project with { Films = project.Films.Select((f, i) => i == 0 ? f with { Tracks = f.Tracks with { Visual = f.Tracks.Visual.Select(Again).ToList() } } : f).ToList() };
+    }
+
     private static Clip Reframe(Clip clip, OutputSettings target, StyleProfile style, long seed, IReadOnlyDictionary<string, PhotoInsight>? insights, string mode, IReadOnlyDictionary<string, ReframeSpec>? videoPaths)
     {
         var (shownWidth, shownHeight) = Media.VideoFx.DisplaySize(clip);

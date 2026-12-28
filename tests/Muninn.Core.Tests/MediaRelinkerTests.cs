@@ -144,6 +144,6 @@ public sealed class MediaRelinkerTests : IDisposable
     {
         Put("new/IMG_0001.JPG", "one");
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            MediaRelinker.FindAsync([OldProject("trip/IMG_0001.JPG")], Path.Combine(_root, "new"), NoneInUse, Path.Combine(_root, "cache"), new CancellationToken(true)));
+            MediaRelinker.FindAsync([OldProject("trip/IMG_0001.JPG")], Path.Combine(_root, "new"), NoneInUse, Path.Combine(_root, "cache"), ct: new CancellationToken(true)));
     }
 }

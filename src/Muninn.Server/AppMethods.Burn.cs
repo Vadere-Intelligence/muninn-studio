@@ -9,7 +9,7 @@ public sealed record BurnStartParams(string Iso, string Device, int Speed = 0, b
 
 /// <summary>
 /// Burning a disc from the app. Drives are read from the udev database (nothing is sent to the hardware). Setting <c>MUNINN_BURN_DRYRUN=1</c> makes
-/// every burn a simulation whatever the client asks, <c>MUNINN_FAKE_DRIVE=1</c> lists a pretend blank BD-R (and implies the simulation) and <c>MUNINN_NO_BURN_TOOLS=1</c> pretends no burning program is installed: that is how the app is developed and reviewed.
+/// every burn a simulation whatever the client asks, <c>MUNINN_FAKE_DRIVE=1</c> lists a pretend blank BD-R and <c>empty</c> one with nothing in it (both imply the simulation) and <c>MUNINN_NO_BURN_TOOLS=1</c> pretends no burning program is installed: that is how the app is developed and reviewed.
 /// </summary>
 public sealed class BurnService
 {
@@ -39,10 +39,12 @@ public sealed class BurnService
 
     public static BurnService FromEnvironment()
     {
-        var fake = Environment.GetEnvironmentVariable("MUNINN_FAKE_DRIVE") == "1";
+        var pretend = Environment.GetEnvironmentVariable("MUNINN_FAKE_DRIVE");
+        var fake = pretend is "1" or "empty";
+        var drive = FakeDriveProbe.BlankBluRay();
         var dry = Environment.GetEnvironmentVariable("MUNINN_BURN_DRYRUN") == "1" || fake;
         var os = DiscPlatform.Create();
-        return new BurnService(fake ? new FakeDriveProbe(FakeDriveProbe.BlankBluRay()) : os.Drives, () => Environment.GetEnvironmentVariable("MUNINN_NO_BURN_TOOLS") == "1" ? new BurnTools(false, false, false) : os.DetectTools(), dry, null, fake ? null : os.OpenForVerify, fake ? null : os.ReadMediaInfo, fake ? null : os.EjectAsync) { Platform = os };
+        return new BurnService(fake ? new FakeDriveProbe(pretend == "empty" ? drive with { Media = null } : drive) : os.Drives, () => Environment.GetEnvironmentVariable("MUNINN_NO_BURN_TOOLS") == "1" ? new BurnTools(false, false, false) : os.DetectTools(), dry, null, fake ? null : os.OpenForVerify, fake ? null : os.ReadMediaInfo, fake ? null : os.EjectAsync) { Platform = os };
     }
 
     /// <summary>A Blu-ray in the drive gets its real capacity when the tool can tell (BD-25, 50, 66 and 100 look the same to udev); otherwise it keeps the nominal one.</summary>
@@ -137,7 +139,9 @@ public sealed class BurnService
             // Verifying a simulation reads the image itself: no device is ever opened.
             var verify = dry ? ((_, _) => (Stream)File.OpenRead(p.Iso)) : _verifyStream;
             var burner = new DiscBurner(runner, tools, verify, dry ? null : _eject);
-            return await burner.BurnAsync(new BurnRequest(p.Iso, drive, p.Speed, p.Verify, DiscImage.Resolve(p.Iso, p.Format)), progress, cts.Token).ConfigureAwait(false);
+            var result = await burner.BurnAsync(new BurnRequest(p.Iso, drive, p.Speed, p.Verify, DiscImage.Resolve(p.Iso, p.Format)), progress, cts.Token).ConfigureAwait(false);
+            // the image was compared with itself: that says nothing of a disc
+            return dry ? result with { Verified = false } : result;
         }
         catch (DiscBurningUnavailableException ex)
         {

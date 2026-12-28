@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { handPersonAt, insideOutline, isChosen, markedByHand, parseOutline, PEOPLE_GROW, personAt, personFromBox, togglePerson, type FoundPerson } from '../src/components/inspector/erasePeople';
-import { DEFAULT_GROW } from '../src/components/inspector/EraseEditor';
+import { DEFAULT_GROW } from '../src/lib/erase';
 
 const square = (x0: number, y0: number, x1: number, y1: number): string => `M${x0},${y0}L${x1},${y0}L${x1},${y1}L${x0},${y1}Z`;
 

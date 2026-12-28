@@ -8,7 +8,7 @@ import { useAudioTools } from '@/components/audio/useVoices';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
-import { addClip, nextClipId, updateClip } from '@/lib/audio';
+import { addClip, newVoice, updateClip, VOICE_GAP } from '@/lib/audio';
 import { clock } from '@/lib/format';
 import { toastError } from '@/lib/errors';
 import { f, t, useT } from '@/lib/i18n';
@@ -18,8 +18,6 @@ import type { Session } from '@/lib/session';
 import type { AudioClip } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { callWorking } from '@/lib/workingCall';
-
-const NEW_VOICE: Partial<AudioClip> = { fadeIn: 0.03, fadeOut: 0.12 };
 
 function LevelMeter({ levelRef, active }: { levelRef: React.RefObject<number>; active: boolean }): React.JSX.Element {
   const bar = useRef<HTMLDivElement>(null);
@@ -69,9 +67,9 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
   const place = (file: string, duration: number, extra: Partial<AudioClip>, at: number): void => {
     const s = sessionRef.current;
     const film = s.project.films[0]!;
-    const id = nextClipId(film, 'v');
-    s.edit((p) => addClip(p, 'voice', { id, file, start: Math.round(Math.max(0, at) * 100) / 100, duration, volume: 1, ...NEW_VOICE, ...extra }), { kind: 'none' });
-    onSelect(id);
+    const clip = newVoice(film, { file, duration, ...extra }, at);
+    s.edit((p) => addClip(p, 'voice', clip), { kind: 'none' });
+    onSelect(clip.id);
   };
 
   const recorder = useRecorder({
@@ -132,7 +130,7 @@ export function VoiceTab({ session, transport, replace, onDone, onSelect }: { se
       let at = transport.time();
       for (const item of items) {
         place(item.file, item.duration, { origin: 'import', label: item.title }, at);
-        at += item.duration + 0.5;
+        at += item.duration + VOICE_GAP;
       }
     } catch (e) {
       toastError(t('audio.voice.addFailed'), e);
