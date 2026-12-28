@@ -5,6 +5,7 @@ using Muninn.Server;
 namespace Muninn.Server.Tests;
 
 /// <summary><c>disc.start</c> checks its target before hours of work, and a disk that is too small is named (review 02 I-9, review 03 #15).</summary>
+[Collection("Language")]
 public sealed class DiscStartChecksTests : IDisposable
 {
     private readonly List<string> _lines = new();
@@ -59,6 +60,36 @@ public sealed class DiscStartChecksTests : IDisposable
         var project = new JsonObject { ["name"] = "Verano", ["films"] = new JsonArray(new JsonObject { ["id"] = "f1", ["name"] = "Uno" }) };
         var reply = await Call("disc.start", new JsonObject { ["films"] = new JsonArray(new JsonObject { ["project"] = project }), ["out"] = Path.Combine(locked, "disc.iso"), ["format"] = "dvd" });
         Assert.Equal(ErrorCatalog.CannotWrite, reply["error"]!["data"]!["code"]!.GetValue<string>());
+    }
+
+    /// <summary>A file that is not a font stands for a computer without one. The preview blamed the photos of the film, and making the disc a missing file.</summary>
+    [Fact]
+    public async Task WithoutAFontForTheMenusThePhotosAreNotBlamed()
+    {
+        var photo = Path.Combine(_dir, "a.png");
+        using (var picture = new SkiaSharp.SKBitmap(320, 180))
+        using (var data = picture.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100))
+        {
+            File.WriteAllBytes(photo, data.ToArray());
+        }
+
+        var font = Path.Combine(_dir, "broken.ttf");
+        File.WriteAllText(font, "not a font");
+        var clip = new JsonObject { ["id"] = "c001", ["kind"] = "photo", ["source"] = photo, ["sourceWidth"] = 320, ["sourceHeight"] = 180, ["duration"] = 4 };
+        var film = new JsonObject { ["id"] = "f1", ["name"] = "Uno", ["tracks"] = new JsonObject { ["visual"] = new JsonArray(clip) } };
+        var before = Environment.GetEnvironmentVariable("MUNINN_FONT");
+        Environment.SetEnvironmentVariable("MUNINN_FONT", font);
+        try
+        {
+            var reply = await Call("disc.menuPreview", new JsonObject { ["films"] = new JsonArray(new JsonObject { ["project"] = new JsonObject { ["name"] = "Verano", ["films"] = new JsonArray(film) } }) });
+
+            Assert.Contains("MUNINN_FONT", reply["error"]!["message"]!.GetValue<string>(), StringComparison.Ordinal);
+            Assert.NotEqual(ErrorCatalog.MissingFile, reply["error"]!["data"]!["code"]!.GetValue<string>());
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("MUNINN_FONT", before);
+        }
     }
 
     [Fact]

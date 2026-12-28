@@ -126,6 +126,8 @@ public static partial class ErrorCatalog
                 code = ModelMissing;
                 file = model.ModelFile;
                 break;
+            case Muninn.Disc.MenuFontMissingException:
+                return new RpcException(-32000, Loc.T("server.disc.noMenuFont"), new ErrorData(Failed, detail, null, null));
             case FileNotFoundException f:
                 code = MissingFile;
                 file = f.FileName ?? QuotedPath(f.Message);
