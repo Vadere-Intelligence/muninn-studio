@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Muninn.Core.Timeline;
@@ -10,9 +11,10 @@ public sealed record UserShader(string Id, string Kind, string Label, string Gls
 
 /// <summary>
 /// The folder of imported shaders (<c>~/.local/share/muninn/shaders</c>, or <c>MUNINN_SHADERS</c>). Code is checked here before it is stored
-/// (no preprocessor directives, no samplers of its own, no unbounded loops, a size cap); the app also compiles it in WebGL before saving.
+/// (no preprocessor directives, no samplers of its own, no unbounded loops, a size cap); the app also compiles it in WebGL before saving. What an agent brings goes
+/// through a stricter check: its loops are followed to their end (<see cref="ShaderCode"/>), for nobody has written them with care and looked at what they draw.
 /// </summary>
-public static class UserShaders
+public static partial class UserShaders
 {
     public const string Prefix = "user:";
     public const int MaxChars = 24000;
@@ -34,8 +36,16 @@ public static class UserShaders
         new(@"\bgl_\w+", RegexOptions.Compiled),
     };
 
+    /// <summary>The same for an agent: any directive and any character that is not GLSL too, so that its loops are what they seem.</summary>
+    private static readonly Regex[] ForbiddenToAgents =
+    {
+        new(@"#\s*\w*|[^\t\n\v\f -~]|[\\$@`'""]", RegexOptions.Compiled),
+        new(@"\bdo\b", RegexOptions.Compiled),
+    };
+
     /// <summary>Problems that stop a shader from being imported (empty = fine). <c>kind</c> is <c>transition</c> or <c>effect</c>.</summary>
-    public static List<string> Check(string kind, string glsl)
+    /// <param name="strict">For what an agent writes or brings in. What a person writes in the app has the rules it has always had.</param>
+    public static List<string> Check(string kind, string glsl, bool strict = false)
     {
         var problems = new List<string>();
         if (kind is not ("transition" or "effect"))
@@ -61,21 +71,38 @@ public static class UserShaders
             return problems;
         }
 
-        foreach (var re in Forbidden)
+        if (strict && kind == "effect")
+        {
+            plain = Parameter().Replace(plain, " ");
+        }
+
+        foreach (var re in strict ? Forbidden.Concat(ForbiddenToAgents) : Forbidden)
         {
             if (re.Match(plain) is { Success: true } m)
             {
-                problems.Add(Loc.T("core.shader.notAllowed", ("token", m.Value)));
+                var problem = Loc.T("core.shader.notAllowed", ("token", m.Value));
+                if (!problems.Contains(problem))
+                {
+                    problems.Add(problem);
+                }
             }
         }
 
-        foreach (Match loop in Regex.Matches(plain, @"\bfor\s*\([^)]*\)"))
+        if (!strict && Loop().Matches(plain).Any(l => !BoundedLoop().IsMatch(l.Value)))
         {
-            if (!Regex.IsMatch(loop.Value, @"[<>]=?\s*(\d+|[A-Z][A-Z0-9_]*)\s*;"))
+            problems.Add(Loc.T("core.shader.loops"));
+        }
+
+        // with something else that cannot be there, the loops may not be what they seem
+        if (strict && problems.Count == 0 && ShaderCode.WhyItMayNotEnd(plain, kind == "effect" ? Constants(glsl) : null) is { } endless)
+        {
+            problems.Add(endless switch
             {
-                problems.Add(Loc.T("core.shader.loops"));
-                break;
-            }
+                ShaderCodeProblem.LoopWithoutLimit => Loc.T("core.shader.loopWithoutLimit"),
+                ShaderCodeProblem.LoopTooLong => Loc.T("core.shader.loopTooLong", ("max", ShaderCode.MaxTurns)),
+                ShaderCodeProblem.TooMuchWork => Loc.T("core.shader.tooMuchWork"),
+                _ => Loc.T("core.shader.notUnderstood"),
+            });
         }
 
         var entry = kind == "transition" ? @"vec4\s+transition\s*\(\s*vec2\s+\w+\s*\)" : @"vec4\s+effect\s*\(\s*vec2\s+\w+\s*\)";
@@ -86,6 +113,50 @@ public static class UserShaders
 
         return problems;
     }
+
+    /// <summary>
+    /// The parameters of an effect, which the renderer turns into constants with the value of their comment (<c>parseShaderParams</c> and <c>customEffectSource</c>
+    /// in <c>renderer/src/effects.ts</c>). One whose value is not read here for certain is left out: a loop cannot count on it.
+    /// </summary>
+    private static List<ShaderConstant> Constants(string glsl)
+    {
+        var found = new List<ShaderConstant>();
+        foreach (Match parameter in ParameterWithValue().Matches(glsl))
+        {
+            var said = parameter.Groups["value"].Value;
+            if (string.IsNullOrWhiteSpace(said))
+            {
+                found.Add(new ShaderConstant(parameter.Groups["type"].Value, parameter.Groups["name"].Value, 0));
+            }
+            else if (FirstNumber().Match(said) is { Success: true } number)
+            {
+                // the renderer rounds halves up
+                var value = double.Parse(number.Value, NumberStyles.Float, CultureInfo.InvariantCulture);
+                found.Add(new ShaderConstant(parameter.Groups["type"].Value, parameter.Groups["name"].Value, parameter.Groups["type"].Value == "int" ? Math.Floor(value + 0.5) : value));
+            }
+            else
+            {
+                found.Add(new ShaderConstant("unknown", parameter.Groups["name"].Value, 0));
+            }
+        }
+
+        return found;
+    }
+
+    [GeneratedRegex(@"\bfor\s*\([^)]*\)")]
+    private static partial Regex Loop();
+
+    [GeneratedRegex(@"[<>]=?\s*(\d+|[A-Z][A-Z0-9_]*)\s*;")]
+    private static partial Regex BoundedLoop();
+
+    [GeneratedRegex(@"uniform\s+(?:float|int|bool|vec2|vec3|vec4)\s+\w+\s*;")]
+    private static partial Regex Parameter();
+
+    [GeneratedRegex(@"uniform\s+(?<type>float|int|bool|vec2|vec3|vec4)\s+(?<name>\w+)\s*;\s*(?://\s*=\s*(?<value>[^\n]*))?")]
+    private static partial Regex ParameterWithValue();
+
+    [GeneratedRegex(@"^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?(?=[\s,()]|$)")]
+    private static partial Regex FirstNumber();
 
     /// <summary><c>transition</c> or <c>effect</c> from the entry function the code defines; null when it defines neither.</summary>
     public static string? DetectKind(string glsl)
@@ -170,9 +241,10 @@ public static class UserShaders
     }
 
     /// <summary>Stores a shader (replacing one with the same name). Throws <see cref="ArgumentException"/> with the problems when the code is not accepted.</summary>
-    public static UserShader Save(string kind, string label, string glsl)
+    /// <param name="strict">See <see cref="Check"/>.</param>
+    public static UserShader Save(string kind, string label, string glsl, bool strict = false)
     {
-        var problems = Check(kind, glsl);
+        var problems = Check(kind, glsl, strict);
         if (problems.Count > 0)
         {
             throw new ArgumentException(string.Join(" ", problems));
@@ -214,6 +286,7 @@ public static class UserShaders
 
     public const int MaxMaskWidth = 960;
     public const int MaxMaskHeight = 540;
+    private const long MaxMaskPixels = 100_000_000;
     public static readonly string[] ImageExtensions = { ".png", ".jpg", ".jpeg" };
 
     public static bool IsImage(string path)
@@ -227,7 +300,8 @@ public static class UserShaders
     /// </summary>
     public static UserShader SaveMask(string path, string label)
     {
-        if (new FileInfo(path).Length > 40_000_000)
+        // the file may be small and the picture enormous
+        if (new FileInfo(path).Length > 40_000_000 || Muninn.Core.Media.PictureSize.PixelsOf(path) > MaxMaskPixels)
         {
             throw new ArgumentException(Loc.T("core.shader.image.tooBig"));
         }
