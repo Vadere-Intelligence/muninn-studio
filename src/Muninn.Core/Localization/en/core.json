@@ -71,6 +71,7 @@
   "core.reason.removed": "You took it out",
   "core.reason.screenshot": "It is a screenshot",
   "core.reason.stitched": "Joined into a panorama",
+  "core.reason.tooBig": "It has too many pixels: a smaller copy of it can be used",
   "core.reason.tooShort": "It is too short",
   "core.reason.unreadable": "Can't be read: it is damaged or isn't a photo or video",
   "core.scanner.fileName": "Scan",

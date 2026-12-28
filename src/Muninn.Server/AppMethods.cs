@@ -338,6 +338,7 @@ public sealed partial class AppMethods
             UnusableMediaException.Empty => Loc.T("server.skipped.empty"),
             UnusableMediaException.AudioOnly => Loc.T("server.skipped.audioOnly"),
             UnusableMediaException.TooShort => Loc.T("server.skipped.tooShort"),
+            UnusableMediaException.TooBig => Loc.T("server.skipped.tooBig"),
             SkippedMedia.Missing => Loc.T("server.skipped.missing"),
             SkippedMedia.UnreadableSong => Loc.T("server.skipped.songUnreadable"),
             SkippedMedia.MissingSong => Loc.T("server.skipped.songMissing"),

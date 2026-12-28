@@ -25,6 +25,8 @@ public static class SkiaPhotoResizer
     /// </summary>
     public static bool TryWrite(string source, IReadOnlyList<(int MaxSide, string Output)> targets, bool jpeg, int jpegQuality = 86)
     {
+        // outside the try: false would send it to ffmpeg, which would open it
+        PictureSize.Require(source);
         try
         {
             // Read the bytes up front: SKCodec.Create(path) can keep the file open on Windows, which blocks deleting it.

@@ -71,6 +71,7 @@
   "core.reason.removed": "La quitaste tú",
   "core.reason.screenshot": "Es una captura de pantalla",
   "core.reason.stitched": "Unida en una panorámica",
+  "core.reason.tooBig": "Tiene demasiados píxeles: se puede usar una copia más pequeña",
   "core.reason.tooShort": "Dura demasiado poco",
   "core.reason.unreadable": "No se puede leer: está dañado o no es una foto ni un vídeo",
   "core.scanner.fileName": "Escaneo",
