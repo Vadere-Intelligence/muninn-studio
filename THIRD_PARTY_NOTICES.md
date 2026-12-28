@@ -28,6 +28,8 @@ detailed, authoritative list for that folder.
 | MetadataExtractor | Apache-2.0 |
 | Microsoft.Data.Sqlite | MIT |
 | System.CommandLine | MIT |
+| ModelContextProtocol.Core (official MCP SDK for C#, the agent server) | Apache-2.0 |
+| Microsoft.Extensions.AI.Abstractions, Microsoft.Extensions.Logging.Abstractions, Microsoft.Extensions.DependencyInjection.Abstractions, System.Diagnostics.DiagnosticSource (used by it) | MIT |
 | Electron | MIT |
 | React, React DOM | MIT |
 | Radix UI, motion, sonner, clsx, tailwind-merge, tw-animate-css | MIT |

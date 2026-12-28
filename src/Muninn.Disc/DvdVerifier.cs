@@ -94,6 +94,20 @@ public static class DvdVerifier
     /// <summary>What the check found. <paramref name="NotRun"/>: why the menus could not be walked (technical text), null when they were.</summary>
     public sealed record Outcome(IReadOnlyList<string> Problems, string? NotRun = null);
 
+    /// <summary>Whether the menus of a DVD could be walked on this computer: it takes a Python that finds libdvdnav.</summary>
+    public static async Task<bool> CanRunAsync(CancellationToken ct)
+    {
+        var script = Path.Combine(Pipeline.RepoRoot(), "bluray", "dvd_click.py");
+        try
+        {
+            return File.Exists(script) && (await ProcessRunner.RunAsync(OpenBdAuthTools.BundledPython() ?? "python3", new[] { "-I", script, "--check" }, cancellationToken: ct).ConfigureAwait(false)).ExitCode == 0;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or ToolFailedException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Walks the menus of a finished image. The disc is already made, so nothing that stops the check throws: it comes back as <see cref="Outcome.NotRun"/>.</summary>
     public static Task<Outcome> RunAsync(string iso, DiscSpec disc, MenuSet menus, Action<string> log, CancellationToken ct)
     {

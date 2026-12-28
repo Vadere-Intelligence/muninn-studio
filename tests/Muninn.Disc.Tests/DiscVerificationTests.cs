@@ -110,6 +110,22 @@ public sealed class DiscVerificationTests
         Assert.Contains("libdvdnav: noise", await error, StringComparison.Ordinal);
     }
 
+    /// <summary>A Python alone does not walk the menus of a DVD: it is told before the hours that making it takes.</summary>
+    [Fact]
+    public async Task ThatADvdCanBeCheckedIsKnownBeforehand()
+    {
+        if (!OperatingSystem.IsLinux() || Muninn.Core.Platforms.ToolLocator.Find("python3") is null)
+        {
+            return;
+        }
+
+        using var process = Process.Start(new ProcessStartInfo("python3", new[] { "-c", "import ctypes; ctypes.CDLL('libdvdnav.so.4')" }) { RedirectStandardError = true })!;
+        await process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+
+        Assert.Equal(process.ExitCode == 0, await DvdVerifier.CanRunAsync(CancellationToken.None));
+    }
+
     private static DiscResult Result(bool walked, LatePictures? late = null, params string[] problems)
     {
         return new DiscResult("/d.iso", 1, new List<DiscFilm>(), null, null, new List<ClickResult>(), problems, new DiscTimings(0, 0, 0, 0, 0, 0), MenusWalked: walked, Late: late);

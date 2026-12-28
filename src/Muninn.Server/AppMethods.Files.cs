@@ -7,7 +7,8 @@ using Muninn.Core.Pipeline;
 namespace Muninn.Server;
 
 /// <param name="Path">The project file the film is open from: a <c>.muninn</c> remembers what each file was like, so another one with the same name is not taken for it.</param>
-public sealed record RelinkParams(Project Project, string Folder, bool IncludePlan = true, string? Path = null);
+/// <param name="Within">Real folders: a file that a link takes out of them is not looked at. Without it every link is followed.</param>
+public sealed record RelinkParams(Project Project, string Folder, bool IncludePlan = true, string? Path = null, List<string>? Within = null);
 
 /// <summary>
 /// Project files and the files they point at: one window per project (a lock file next to it), finding moved photos again («Buscar archivos») and checking
@@ -77,6 +78,12 @@ public sealed partial class AppMethods
             ReleaseCurrentLock();
             _lockedProject = full;
         }
+    }
+
+    /// <summary>Whether a Muninn that is running has the project open.</summary>
+    internal static bool IsProjectLocked(string project)
+    {
+        return ReadLock(LockPathFor(project)) is { } owner && IsAlive(owner);
     }
 
     /// <summary>Lets go of every project lock of this server (it is closing).</summary>
@@ -217,7 +224,7 @@ public sealed partial class AppMethods
 
         var remembered = p.Path is { Length: > 0 } path ? ProjectPackage.Remembered(path) : new Dictionary<string, PackageFile>();
         var inUse = p.Project.Films.SelectMany(MediaGuard.Files).Where(File.Exists).ToHashSet(StringComparer.Ordinal);
-        var result = await MediaRelinker.FindAsync(MediaRelinker.Wanted(p.Project, remembered), p.Folder, inUse, _cacheDir, ctx.Cancellation).ConfigureAwait(false);
+        var result = await MediaRelinker.FindAsync(MediaRelinker.Wanted(p.Project, remembered), p.Folder, inUse, _cacheDir, p.Within is { } roots ? file => Mcp.PathGate.LeadsInto(file, roots) : null, ctx.Cancellation).ConfigureAwait(false);
         var project = result.Found.Count == 0 ? p.Project : ProjectStore.MapPaths(p.Project, old => result.Found.TryGetValue(old, out var moved) ? moved : old);
         return new
         {
@@ -228,6 +235,7 @@ public sealed partial class AppMethods
             missing = MediaGuard.Missing(project),
             mediaTotal = MediaGuard.Count(project),
             doubts = result.Doubts,
+            leftOut = result.LeftOut,
         };
     }
 
