@@ -11,6 +11,8 @@ import { FrameRenderer, type MediaProvider } from '../renderer.js';
 import { RawVideoStream } from './ffmpegVideo.js';
 import { encoderArgs } from './encoder.js';
 import { resolveTool } from './toolPath.js';
+import type { CustomShader } from '../customShaders.js';
+import { shaderCompileError } from '../shaderCheck.js';
 import { listTransitions } from '../transitionLibrary.js';
 import { setTileProvider } from '../map/tiles.js';
 import { fetchTileBytes } from '../map/tileFetch.js';
@@ -242,6 +244,8 @@ async function exportVideo(plan: RenderPlan, out: string, hw: string | undefined
     enc.kill('SIGKILL');
     throw e;
   }
+  // who started this counts how long it goes without a frame: from here on it is the encoder that has to finish
+  log('FRAMES_DRAWN');
   enc.stdin.end();
   const code = await encDone;
   if (encSpawnError) {
@@ -298,6 +302,14 @@ async function checkTransitions(dir: string, a: string, b: string): Promise<void
   }
 }
 
+/** Compiles an imported transition or effect as the film would, and says what is wrong with it (null = nothing). Without a graphics context there is no answer. */
+function checkShader(file: string): void {
+  if (!document.createElement('canvas').getContext('webgl2')) {
+    throw new Error('WebGL2 is not available in this Electron instance');
+  }
+  log(`SHADER_PROBLEM ${JSON.stringify(shaderCompileError(JSON.parse(readFileSync(file, 'utf8')) as CustomShader))}`);
+}
+
 /** Online map tiles are only asked for by plans whose maps say `online` (the project's opt-in). */
 setTileProvider({
   async get(z, x, y) {
@@ -310,6 +322,11 @@ async function main(): Promise<void> {
   const checkDir = arg('check-transitions');
   if (checkDir) {
     await checkTransitions(checkDir, arg('a') ?? '', arg('b') ?? '');
+    return;
+  }
+  const shader = arg('check-shader');
+  if (shader) {
+    checkShader(shader);
     return;
   }
   const planPath = arg('plan');

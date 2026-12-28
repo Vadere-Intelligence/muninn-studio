@@ -152,7 +152,7 @@ public sealed class BurnTests : IDisposable
     {
         var service = Service(FakeDriveProbe.BlankBluRay(), tools: new BurnTools(false, false, false), dry: false);
         var ex = await Assert.ThrowsAsync<RpcException>(() => service.BurnAsync(new BurnStartParams(Iso(), "/dev/sr0"), (_, _) => { }, CancellationToken.None));
-        Assert.Contains("sudo pacman -S dvd+rw-tools", ex.Message);
+        Assert.Contains(BurnTools.InstallHint, ex.Message);
         var info = service.Devices().ToString();
         Assert.NotNull(info);
     }
@@ -256,7 +256,7 @@ public sealed class BurnTests : IDisposable
         Assert.Same(drive.Media, UdevParser.WithRealCapacity(drive.Media!, "nothing useful"));
     }
 
-    [UnixFact]
+    [UnixFact(Needs.BigFile)]
     public void ServiceReadsTheRealCapacityThroughTheMediaInfoReader()
     {
         var iso = Path.Combine(_dir, "big.iso");

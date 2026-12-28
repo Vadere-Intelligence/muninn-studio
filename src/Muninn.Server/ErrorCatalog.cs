@@ -100,6 +100,8 @@ public static partial class ErrorCatalog
                 return new RpcException(-32000, Message(NoSongs), new ErrorData(NoSongs, detail, null, n.Skipped.Select(s => s.File).ToList()));
             case Muninn.Disc.DiscDoesNotFitException big:
                 return new RpcException(-32000, big.PersonMessage, new ErrorData(DiscTooBig, detail, null, null));
+            case Muninn.Core.Pipeline.RendererStalledException:
+                return new RpcException(-32000, ex.Message, new ErrorData(ProcessingFailed, detail, null, null));
             case Muninn.Core.Pipeline.OutputKeptException kept:
                 code = OutputKept;
                 file = kept.KeptAt;

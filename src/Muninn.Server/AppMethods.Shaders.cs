@@ -1,9 +1,12 @@
 using Muninn.Core.Localization;
 using Muninn.Core.Directing;
+using Muninn.Core.Pipeline;
 
 namespace Muninn.Server;
 
-public sealed record ShaderSaveParams(string Kind, string Label, string Glsl);
+public sealed record ShaderSaveParams(string Kind, string Label, string Glsl, bool Strict = false);
+
+public sealed record ShaderCompileParams(string Kind, string Glsl, bool Strict = false);
 
 public sealed record ShaderImportParams(string Path);
 
@@ -15,12 +18,19 @@ public sealed partial class AppMethods
     private void RegisterShaders(RpcDispatcher rpc)
     {
         rpc.Register("shaders.list", _ => Task.FromResult<object?>(new { shaders = UserShaders.List(), folder = UserShaders.Directory }));
+        rpc.Register("shaders.compile", async ctx =>
+        {
+            // for who has no graphics card at hand: the app compiles in its own window
+            var p = ctx.Get<ShaderCompileParams>();
+            var problems = UserShaders.Check(p.Kind, p.Glsl, p.Strict);
+            return new { problem = problems.Count > 0 ? string.Join(" ", problems) : await RendererProcess.CompileAsync(new UserShader(UserShaders.Prefix + "check", p.Kind, string.Empty, p.Glsl), Path.Combine(_cacheDir, "shaders"), ctx.Cancellation).ConfigureAwait(false) };
+        });
         rpc.Register("shaders.save", ctx =>
         {
             var p = ctx.Get<ShaderSaveParams>();
             try
             {
-                return Task.FromResult<object?>(new { shader = UserShaders.Save(p.Kind, p.Label, p.Glsl) });
+                return Task.FromResult<object?>(new { shader = UserShaders.Save(p.Kind, p.Label, p.Glsl, p.Strict) });
             }
             catch (ArgumentException ex)
             {

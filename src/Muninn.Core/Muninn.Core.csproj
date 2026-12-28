@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Muninn.Core.Tests" />
+    <InternalsVisibleTo Include="Muninn.Server.Tests" />
   </ItemGroup>
 
   <ItemGroup>

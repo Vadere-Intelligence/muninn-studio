@@ -74,6 +74,7 @@
   "core.reason.tooBig": "It has too many pixels: a smaller copy of it can be used",
   "core.reason.tooShort": "It is too short",
   "core.reason.unreadable": "Can't be read: it is damaged or isn't a photo or video",
+  "core.render.stalled": "The film stopped being drawn: a single frame was taking more than {time}. An effect or a transition of the film is too heavy for this computer, or never ends: try without those added to Muninn.",
   "core.scanner.fileName": "Scan",
   "core.scanner.folder": "Scans",
   "core.scanner.nothing": "The scanner returned nothing. Check that it is switched on and that no other program is using it.",

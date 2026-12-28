@@ -74,6 +74,7 @@
   "core.reason.tooBig": "Tiene demasiados píxeles: se puede usar una copia más pequeña",
   "core.reason.tooShort": "Dura demasiado poco",
   "core.reason.unreadable": "No se puede leer: está dañado o no es una foto ni un vídeo",
+  "core.render.stalled": "Se ha parado de dibujar la película: un solo fotograma tardaba más de {time}. Algún efecto o transición de la película es demasiado pesado para este ordenador, o no acaba nunca: prueba sin los que se han añadido a Muninn.",
   "core.scanner.fileName": "Escaneo",
   "core.scanner.folder": "Escaneos",
   "core.scanner.nothing": "El escáner no ha devuelto nada. Comprueba que está encendido y que no lo usa otro programa.",
