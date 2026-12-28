@@ -9,6 +9,9 @@ public sealed record DeviceItem(long Id, string Path, string Kind, string? Devic
 /// <summary>The clock of one device, valid for the photos it took between <see cref="From"/> and <see cref="To"/> (Unix seconds, on the capture clock): a phone is wrong on one trip and right again on the next.</summary>
 public sealed record DeviceClockRow(string Device, string Name, long From, long To, long OffsetSeconds, double DriftSecondsPerDay, long Anchor, bool Reference, string Origin);
 
+/// <summary>What a clock does to the dates of a device: how many photos and videos get another one, and the first and the last of those before and after (Unix seconds).</summary>
+public sealed record ClockChange(int Items, long FirstBefore, long LastBefore, long FirstAfter, long LastAfter);
+
 public sealed partial class LibraryStore
 {
     /// <summary>The items with what the clock estimate needs. Missing files are left out.</summary>
@@ -132,6 +135,35 @@ public sealed partial class LibraryStore
         }
 
         tx.Commit();
+    }
+
+    /// <summary>
+    /// What <see cref="SetDeviceClocks"/> would do to the dates of one device with this clock, or <see cref="ClearDeviceClocks"/> without one, in the whole library.
+    /// Nothing is written.
+    /// </summary>
+    /// <returns>Null when no date changes.</returns>
+    public ClockChange? PreviewDeviceClock(string device, DeviceClockRow? row)
+    {
+        var kept = row is null ? new List<DeviceClockRow>() : DeviceClocks().Where(k => k.Device == device && (k.From > row.To || k.To < row.From)).Append(row).OrderByDescending(k => k.From).ToList();
+        var changed = new List<(long Before, long After)>();
+        using var c = Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT taken_at, COALESCE(taken_adj, taken_at) FROM items WHERE device=@d AND taken_at IS NOT NULL";
+        cmd.Parameters.AddWithValue("@d", device);
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            var (taken, before) = (r.GetInt64(0), r.GetInt64(1));
+            var clock = kept.FirstOrDefault(k => taken >= k.From && taken <= k.To);
+            // as RecomputeAdjusted
+            var after = clock is null ? taken : taken + clock.OffsetSeconds + (long)Math.Round(clock.DriftSecondsPerDay * (taken - clock.Anchor) / 86400.0, MidpointRounding.AwayFromZero);
+            if (after != before)
+            {
+                changed.Add((before, after));
+            }
+        }
+
+        return changed.Count == 0 ? null : new ClockChange(changed.Count, changed.Min(x => x.Before), changed.Max(x => x.Before), changed.Min(x => x.After), changed.Max(x => x.After));
     }
 
     /// <summary>Takes the clocks of these devices away (their photos go back to the times the files have).</summary>

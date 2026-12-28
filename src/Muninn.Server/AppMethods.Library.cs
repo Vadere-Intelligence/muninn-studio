@@ -8,7 +8,9 @@ namespace Muninn.Server;
 
 public sealed record LibraryPathParams(string Path);
 
-public sealed record LibraryScanParams(string? Folder = null, bool Index = true);
+/// <param name="Index">Whether what is pending is indexed after looking, wherever it is.</param>
+/// <param name="IndexOnlyFolder">Index only what is in <paramref name="Folder"/>: no file of another folder is read.</param>
+public sealed record LibraryScanParams(string? Folder = null, bool Index = true, bool IndexOnlyFolder = false);
 
 public sealed record LibraryQueryParams(LibraryFilter? Filter = null);
 
@@ -18,7 +20,10 @@ public sealed record LibraryRateParams(List<long> Ids, int Rating);
 
 public sealed record LibraryTagParams(List<long> Ids, List<string>? Add = null, List<string>? Remove = null);
 
-public sealed record LibraryNameParams(long Id, string? Name);
+/// <param name="Join">Whether a name that somebody already has joins the two, which cannot be undone. Without it that name is not given.</param>
+public sealed record LibraryNameParams(long Id, string? Name, bool Join = true);
+
+public sealed record LibraryJoinParams(long Id, long Into);
 
 /// <param name="Kind"><c>manual</c> (a list of photos) or <c>smart</c> (a saved filter).</param>
 public sealed record LibraryAlbumCreateParams(string Name, string Kind = "manual", List<long>? Ids = null, LibraryFilter? Filter = null);
@@ -26,7 +31,8 @@ public sealed record LibraryAlbumCreateParams(string Name, string Kind = "manual
 public sealed record LibraryAlbumUpdateParams(long Id, string? Name = null, LibraryFilter? Filter = null, List<long>? Add = null, List<long>? Remove = null);
 
 /// <param name="Ids">The photos, or leave it out and give <paramref name="AlbumId"/> or a <paramref name="Filter"/>.</param>
-public sealed record LibraryStageParams(List<long>? Ids = null, long? AlbumId = null, LibraryFilter? Filter = null, string? Name = null);
+/// <param name="AlignClocks">Whether the clocks of several phones that nobody has looked at yet are lined up, and stored in the library.</param>
+public sealed record LibraryStageParams(List<long>? Ids = null, long? AlbumId = null, LibraryFilter? Filter = null, string? Name = null, bool AlignClocks = true);
 
 public sealed record ImportDevicesParams(bool Files = true);
 
@@ -94,6 +100,7 @@ public sealed partial class AppMethods
         rpc.Register("library.rate", LibraryRate);
         rpc.Register("library.tag", LibraryTag);
         rpc.Register("library.namePerson", LibraryNamePerson);
+        rpc.Register("library.joinPeople", LibraryJoinPeople);
         rpc.Register("library.hidePerson", LibraryHidePerson);
         rpc.Register("library.albumCreate", LibraryAlbumCreate);
         rpc.Register("library.albumUpdate", LibraryAlbumUpdate);
@@ -219,7 +226,7 @@ public sealed partial class AppMethods
             if (p.Index)
             {
                 FreeIdleModels();
-                using var indexer = new LibraryIndexer(store, _aiCache);
+                using var indexer = new LibraryIndexer(store, _aiCache) { Folder = p.IndexOnlyFolder ? p.Folder : null };
                 var result = await Task.Run(() => indexer.Run(pr => Report(pr.Stage, pr.Done, pr.Total, pr.Current), cts.Token), cts.Token).ConfigureAwait(false);
                 indexed = result.Metadata + result.Analysed;
             }
@@ -305,12 +312,13 @@ public sealed partial class AppMethods
 
     /// <summary>
     /// <c>library.namePerson</c>: gives a face cluster a name. From then on every photo of that face, already in the library or added later, is that
-    /// person. A name that already belongs to somebody joins the two (the surviving id is returned).
+    /// person. A name that already belongs to somebody joins the two (the surviving id is returned); with <c>join: false</c> nothing changes and
+    /// the error is <c>name-taken</c>.
     /// </summary>
     private Task<object?> LibraryNamePerson(RpcContext ctx)
     {
         var p = ctx.Get<LibraryNameParams>();
-        var id = Library.NamePerson(p.Id, p.Name);
+        var id = Library.NamePerson(p.Id, p.Name, p.Join) ?? throw ErrorCatalog.Error(ErrorCatalog.NameTaken);
         if (!string.IsNullOrWhiteSpace(p.Name))
         {
             // faces that were waiting for somebody to look like (the unassigned ones) may now be recognised
@@ -318,6 +326,15 @@ public sealed partial class AppMethods
         }
 
         return Task.FromResult<object?>(new { id, people = Library.People() });
+    }
+
+    /// <summary><c>library.joinPeople</c>: two people are the same one. <c>id</c> goes away and its photos are those of <c>into</c>; there is no way back.</summary>
+    private Task<object?> LibraryJoinPeople(RpcContext ctx)
+    {
+        var p = ctx.Get<LibraryJoinParams>();
+        Library.MergePeople(p.Id, p.Into);
+        Muninn.Analysis.Library.PeopleMatcher.MatchKnown(Library);
+        return Task.FromResult<object?>(new { id = p.Into, people = Library.People() });
     }
 
     private Task<object?> LibraryHidePerson(RpcContext ctx)
@@ -399,8 +416,11 @@ public sealed partial class AppMethods
 
         var root = Path.Combine(Path.GetDirectoryName(LibraryFile)!, "selections");
         var folder = Stage(Path.Combine(root, Slug(name)), rows);
-        var (deviceCount, aligned) = WriteDeviceClocks(store, folder, rows, ctx.Cancellation);
-        return Task.FromResult<object?>(new { folder, count = rows.Count, photos = rows.Count(r => r.Kind == "photo"), videos = rows.Count(r => r.Kind == "video"), name, devices = deviceCount, aligned });
+        var (deviceCount, aligned) = WriteDeviceClocks(store, folder, rows, ctx.Cancellation, p.AlignClocks);
+        // where the links cannot be made these are copies, and only this tells whose
+        var paths = rows.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.First().Path);
+        var files = StagedNames(rows).Select(s => new { name = s.Name, source = paths[s.Id] }).ToList();
+        return Task.FromResult<object?>(new { folder, files, count = rows.Count, photos = rows.Count(r => r.Kind == "photo"), videos = rows.Count(r => r.Kind == "video"), name, devices = deviceCount, aligned });
     }
 
     private static string Slug(string name)
@@ -465,8 +485,12 @@ public sealed partial class AppMethods
     {
         try
         {
-            File.CreateSymbolicLink(link, source);
-            return;
+            // MUNINN_NO_SYMLINKS=1 stands for a computer where they cannot be made, to try the other two
+            if (Environment.GetEnvironmentVariable("MUNINN_NO_SYMLINKS") != "1")
+            {
+                File.CreateSymbolicLink(link, source);
+                return;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

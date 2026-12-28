@@ -9,6 +9,9 @@ public sealed record MemoriesKeyParams(string Key, string? Theme = null);
 
 public sealed record MemoriesDismissParams(string Key);
 
+/// <param name="Items">Also the ids of everything in each suggestion.</param>
+public sealed record MemoriesListParams(bool Items = false);
+
 /// <summary>
 /// «Recuerdos» (<c>memories.*</c>): ready-made films proposed from the library index. Computed in Core (<see cref="MemoryEngine"/>), cached until the
 /// library, the person's names or the language change (and thrown away when a scan ends). Nothing leaves the machine. Documented in docs/APP_API.md.
@@ -139,7 +142,7 @@ public sealed partial class AppMethods
         });
     }
 
-    private static object MemoryDto(Memory m) => new
+    private static object MemoryDto(Memory m, bool items) => new
     {
         key = m.Key,
         kind = m.Kind,
@@ -154,13 +157,15 @@ public sealed partial class AppMethods
         score = m.Score,
         cover = m.Cover,
         thumbs = m.Thumbs,
+        itemIds = items ? m.ItemIds : null,
     };
 
     private Task<object?> MemoriesList(RpcContext ctx)
     {
         var store = LibraryIfAny;
         IReadOnlyList<Memory> items = store is null ? Array.Empty<Memory>() : CurrentMemories(store);
-        return Task.FromResult<object?>(new { items = items.Select(MemoryDto).ToList() });
+        var ids = ctx.Params.ValueKind is System.Text.Json.JsonValueKind.Object && ctx.Get<MemoriesListParams>().Items;
+        return Task.FromResult<object?>(new { items = items.Select(m => MemoryDto(m, ids)).ToList() });
     }
 
     private Task<object?> MemoriesDismiss(RpcContext ctx)
@@ -175,7 +180,7 @@ public sealed partial class AppMethods
         store.DismissMemory(dismissal);
         InvalidateMemories();
         // the list again, so the next suggestion can take the place of the hidden one
-        return Task.FromResult<object?>(new { dismissed = p.Key, items = CurrentMemories(store).Select(MemoryDto).ToList() });
+        return Task.FromResult<object?>(new { dismissed = p.Key, items = CurrentMemories(store).Select(m => MemoryDto(m, false)).ToList() });
     }
 
     /// <summary>

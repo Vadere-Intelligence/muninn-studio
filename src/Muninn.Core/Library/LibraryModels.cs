@@ -3,7 +3,9 @@ using System.Text.Json.Serialization;
 
 namespace Muninn.Core.Library;
 
-public sealed record LibraryFolder(long Id, string Path, long AddedAt, long? ScannedAt, int Items, bool Exists);
+/// <param name="Pending">Items whose dates, size and place are still to be read.</param>
+/// <param name="PendingAi">Photos that are still to be analysed.</param>
+public sealed record LibraryFolder(long Id, string Path, long AddedAt, long? ScannedAt, int Items, bool Exists, int Pending = 0, int PendingAi = 0);
 
 /// <summary>What the grid needs of a photo or video (lean: thousands of these travel in one reply).</summary>
 public sealed record LibraryRow(long Id, string Path, string Kind, long? TakenAt, int Width, int Height, double Duration, int Rating, bool HasPlace, double? Score = null, bool Motion = false);
@@ -45,6 +47,9 @@ public sealed record LibraryFilter
 {
     public string? Text { get; init; }
 
+    /// <summary>Whether the words of <see cref="Text"/> may stand for the people, tags and places of the library. Without it they are only dates and what the photos show.</summary>
+    public bool NamesInText { get; init; } = true;
+
     /// <summary>First and last day included, as <c>yyyy-MM-dd</c>.</summary>
     public string? From { get; init; }
 
@@ -53,6 +58,9 @@ public sealed record LibraryFilter
     public List<int> Years { get; init; } = new();
 
     public List<int> Months { get; init; } = new();
+
+    /// <summary>Days of the month, 1 to 31.</summary>
+    public List<int> Days { get; init; } = new();
 
     public string? Place { get; init; }
 
@@ -73,7 +81,7 @@ public sealed record LibraryFilter
     public string Sort { get; init; } = "date-desc";
 
     [JsonIgnore]
-    public bool IsEmpty => string.IsNullOrWhiteSpace(Text) && From is null && To is null && Years.Count == 0 && Months.Count == 0 && string.IsNullOrWhiteSpace(Place)
+    public bool IsEmpty => string.IsNullOrWhiteSpace(Text) && From is null && To is null && Years.Count == 0 && Months.Count == 0 && Days.Count == 0 && string.IsNullOrWhiteSpace(Place)
         && People.Count == 0 && Tags.Count == 0 && MinRating == 0 && Kind is null && AlbumId is null && FolderId is null;
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };

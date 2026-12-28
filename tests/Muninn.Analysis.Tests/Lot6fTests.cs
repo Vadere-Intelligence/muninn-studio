@@ -26,6 +26,64 @@ public class Lot6fTests
         Assert.Equal(77, tokenizer.Encode(string.Join(' ', Enumerable.Repeat("beach", 200))).Length);
     }
 
+    [Theory]
+    [InlineData("10 june 2026", 10, 6, 2026, "")]
+    [InlineData("June 10th, 2026", 10, 6, 2026, "")]
+    [InlineData("10 de junio de 2026", 10, 6, 2026, "")]
+    [InlineData("2026-06-10", 10, 6, 2026, "")]
+    [InlineData("perros el 3 de mayo", 3, 5, null, "perros")]
+    [InlineData("2 perros en mayo", null, 5, null, "2 perros")]
+    [InlineData("june 2026", null, 6, 2026, "")]
+    [InlineData("2026", null, null, 2026, "")]
+    [InlineData("40 june", null, 6, null, "40")]
+    [InlineData("the 10th of june", 10, 6, null, "")]
+    [InlineData("junio 10 de 2026", 10, 6, 2026, "")]
+    [InlineData("persona 2 el 10 de junio", 10, 6, null, "")]
+    [InlineData("junio 2 perros", null, 6, null, "2 perros")]
+    [InlineData("2 perros el 10 de junio", 10, 6, null, "2 perros")]
+    public void ADayIsUnderstoodBesideItsMonth(string text, int? day, int? month, int? year, string words)
+    {
+        var q = SpanishQuery.Parse(text, Array.Empty<string>());
+
+        Assert.Equal((day, month, year), (q.Days.Cast<int?>().SingleOrDefault(), q.Months.Cast<int?>().SingleOrDefault(), q.Years.Cast<int?>().SingleOrDefault()));
+        Assert.Equal(words, string.Join(' ', q.Words));
+    }
+
+    /// <summary>One of them would hide the photos of the others: the month has them all, and the numbers are words again.</summary>
+    [Theory]
+    [InlineData("del 10 al 11 de junio", "6", "10 11")]
+    [InlineData("10 y 11 de junio de 2024", "6", "10 11")]
+    [InlineData("10 to 11 june 2024", "6", "10 11")]
+    [InlineData("june 10-11", "6", "10 11")]
+    [InlineData("10-11 june", "6", "10 11")]
+    [InlineData("10, 11 y 12 de junio", "6", "10 11 12")]
+    [InlineData("desde el 10 hasta el 12 de junio", "6", "10 12")]
+    [InlineData("june 10 to 12", "6", "10 12")]
+    [InlineData("june 10 to june 12", "6", "10 12")]
+    [InlineData("june 10, 2024 to 12", "6", "10 12")]
+    [InlineData("10 de junio al 12", "6", "10 12")]
+    [InlineData("10 de junio a 12 de junio", "6", "10 12")]
+    [InlineData("june 28 - july 3", "6 7", "28 3")]
+    [InlineData("2024-06-10 2024-06-12", "6", "10 12")]
+    [InlineData("2024-06-10/12", "6", "10 12")]
+    public void SeveralDaysAreTheirWholeMonth(string text, string months, string words)
+    {
+        var q = SpanishQuery.Parse(text, Array.Empty<string>());
+
+        Assert.Empty(q.Days);
+        Assert.Equal(months, string.Join(' ', q.Months));
+        Assert.Equal(words, string.Join(' ', q.Words.Where(w => w.All(char.IsDigit))));
+    }
+
+    [Fact]
+    public void TheSameDayOfTwoYearsIsOneDay()
+    {
+        var q = SpanishQuery.Parse("10 june 2023 and 10 june 2024", Array.Empty<string>());
+
+        Assert.Equal(new[] { 10 }, q.Days);
+        Assert.Equal(new[] { 2023, 2024 }, q.Years);
+    }
+
     [Fact]
     public void Query_words_are_translated_and_filters_are_taken_out()
     {

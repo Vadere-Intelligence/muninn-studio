@@ -33,6 +33,9 @@ public sealed class LibraryIndexer : IDisposable
 
     public static bool AiAvailable => AiModels.All(ModelLocator.HasModel);
 
+    /// <summary>The only folder whose files are read. Without it, everything the library watches.</summary>
+    public string? Folder { get; init; }
+
     public IndexResult Run(Action<IndexProgress>? progress, CancellationToken ct)
     {
         var meta = IndexMetadata(progress, ct);
@@ -51,13 +54,13 @@ public sealed class LibraryIndexer : IDisposable
 
     public int IndexMetadata(Action<IndexProgress>? progress, CancellationToken ct)
     {
-        var total = _store.Counts().Pending;
+        var total = _store.CountPending(Folder).Metadata;
         var done = 0;
         progress?.Invoke(new IndexProgress("metadata", 0, total, null));
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var batch = _store.PendingMetadata(256);
+            var batch = _store.PendingMetadata(256, Folder);
             if (batch.Count == 0)
             {
                 break;
@@ -156,7 +159,7 @@ public sealed class LibraryIndexer : IDisposable
     {
         var cache = new AnalysisCache(_aiCache);
         var hashes = new FileHashIndex(cache.Directory_);
-        var total = _store.Counts().PendingAi;
+        var total = _store.CountPending(Folder).Ai;
         var done = 0;
         var failed = 0;
         progress?.Invoke(new IndexProgress("analysis", 0, total, null));
@@ -170,7 +173,7 @@ public sealed class LibraryIndexer : IDisposable
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var batch = _store.PendingAi(32, retryLater);
+            var batch = _store.PendingAi(32, retryLater, Folder);
             if (batch.Count == 0)
             {
                 break;

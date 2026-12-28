@@ -14,13 +14,16 @@ public sealed record ParsedQuery
     /// <summary>1..12.</summary>
     public List<int> Months { get; init; } = new();
 
+    /// <summary>Days of the month, 1 to 31: only those written beside a month («10 de junio», «june 10», «2026-06-10»).</summary>
+    public List<int> Days { get; init; } = new();
+
     /// <summary>Normalised place names found in the sentence.</summary>
     public List<string> Places { get; init; } = new();
 
     /// <summary>1-based numbers of the "Persona N" the sentence asks for.</summary>
     public List<int> People { get; init; } = new();
 
-    public bool HasFilters => Years.Count > 0 || Months.Count > 0 || Places.Count > 0 || People.Count > 0;
+    public bool HasFilters => Years.Count > 0 || Months.Count > 0 || Days.Count > 0 || Places.Count > 0 || People.Count > 0;
 }
 
 /// <summary>
@@ -114,6 +117,7 @@ public static class SpanishQuery
 
         var words = new List<string>();
         var tokens = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var day = DayIn(tokens);
         for (var i = 0; i < tokens.Length; i++)
         {
             var t = tokens[i];
@@ -127,18 +131,23 @@ public static class SpanishQuery
             if (t.Length == 4 && int.TryParse(t, out var year) && year is >= 1990 and <= 2100)
             {
                 years.Add(year);
+                if (IsWholeDate(tokens, i))
+                {
+                    months.Add(int.Parse(tokens[++i], CultureInfo.InvariantCulture));
+                }
+
                 continue;
             }
 
-            var month = Array.IndexOf(MonthNames, t);
-            if (month < 0)
+            // with the words of «the 10th of june»
+            if (i == day || (i == day - 1 && t == "the") || (i == day + 1 && t == "of"))
             {
-                month = Array.IndexOf(EnglishMonthNames, t);
+                continue;
             }
 
-            if (month >= 0)
+            if (MonthOf(t) is { } month)
             {
-                months.Add(month + 1);
+                months.Add(month);
                 continue;
             }
 
@@ -156,7 +165,120 @@ public static class SpanishQuery
             words.Add(t);
         }
 
-        return new ParsedQuery { Words = words, Years = years, Months = months.Distinct().ToList(), Places = places, People = people };
+        return new ParsedQuery { Words = words, Years = years, Months = months.Distinct().ToList(), Days = day is { } at ? new List<int> { DayOf(tokens[at])!.Value } : new List<int>(), Places = places, People = people };
+    }
+
+    /// <summary>January is 1.</summary>
+    private static int? MonthOf(string token)
+    {
+        var month = Math.Max(Array.IndexOf(MonthNames, token), Array.IndexOf(EnglishMonthNames, token));
+        return month >= 0 ? month + 1 : null;
+    }
+
+    private static bool IsYear(string token)
+    {
+        return token.Length == 4 && int.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out var year) && year is >= 1990 and <= 2100;
+    }
+
+    /// <summary>2026-06-10, from its year.</summary>
+    private static bool IsWholeDate(string[] tokens, int year)
+    {
+        return year + 2 < tokens.Length && IsYear(tokens[year]) && tokens[year + 1].Length == 2 && DayOf(tokens[year + 1]) is <= 12 && tokens[year + 2].Length == 2 && DayOf(tokens[year + 2]) is not null;
+    }
+
+    /// <summary>
+    /// Where the day of the sentence is: beside its month («10 de junio») or, after it, only when nothing or a year follows («june 10, 2026»), for a number there may count
+    /// something else («junio 2 perros»). With another day beside it («del 10 al 11 de junio») there is none: one of the two would hide the photos of the others, and the
+    /// month has them all.
+    /// </summary>
+    private static int? DayIn(string[] tokens)
+    {
+        int? found = null;
+        for (var i = 0; i < tokens.Length; i++)
+        {
+            int at;
+            var from = i;
+            if (IsWholeDate(tokens, i))
+            {
+                at = i + 2;
+            }
+            else if (MonthOf(tokens[i]) is null)
+            {
+                continue;
+            }
+            else
+            {
+                var before = i > 0 && tokens[i - 1] is "de" or "of" ? i - 2 : i - 1;
+                at = IsDay(tokens, before) ? before : i + 1;
+                if (!IsDay(tokens, at))
+                {
+                    continue;
+                }
+
+                from = at;
+                var next = at + 1;
+                while (at > i && next < tokens.Length && tokens[next] is "de" or "del" or "of")
+                {
+                    next++;
+                }
+
+                if (at > i && next < tokens.Length && !IsYear(tokens[next]))
+                {
+                    if (OtherDayBeside(tokens, from, at))
+                    {
+                        return null;
+                    }
+
+                    continue;
+                }
+            }
+
+            if (OtherDayBeside(tokens, from, at) || (found is { } first && DayOf(tokens[first]) != DayOf(tokens[at])))
+            {
+                return null;
+            }
+
+            found = at;
+            i = Math.Max(i, at);
+        }
+
+        return found;
+    }
+
+    /// <summary>Whether another day goes with this one, past the words that join them, the month and the year.</summary>
+    /// <param name="from">Where the date begins: before the day in 2026-06-10.</param>
+    private static bool OtherDayBeside(string[] tokens, int from, int day)
+    {
+        foreach (var step in new[] { -1, 1 })
+        {
+            var i = step < 0 ? from - 1 : day + 1;
+            while (i >= 0 && i < tokens.Length && (Array.IndexOf(Joins, tokens[i]) >= 0 || MonthOf(tokens[i]) is not null || IsYear(tokens[i])))
+            {
+                i += step;
+            }
+
+            if (IsDay(tokens, i) && DayOf(tokens[i]) != DayOf(tokens[day]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static readonly string[] Joins = { "a", "al", "y", "e", "o", "u", "de", "del", "el", "hasta", "dia", "to", "and", "or", "of", "the", "until", "till", "through", "day" };
+
+    /// <summary>The number of a person («persona 2») is no day.</summary>
+    private static bool IsDay(string[] tokens, int at)
+    {
+        return at >= 0 && at < tokens.Length && DayOf(tokens[at]) is not null && !(at > 0 && tokens[at - 1] is "persona" or "personas" or "person");
+    }
+
+    /// <summary>10, or 10th.</summary>
+    private static int? DayOf(string token)
+    {
+        var digits = token.Length > 2 && token[^2..] is "st" or "nd" or "rd" or "th" ? token[..^2] : token;
+        return digits.Length <= 2 && int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var day) && day is >= 1 and <= 31 ? day : null;
     }
 
     /// <summary>The English sentence CLIP reads for the content words, or null when there are none.</summary>

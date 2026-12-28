@@ -225,13 +225,16 @@ public sealed partial class LibraryStore : IDisposable
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = "SELECT f.id, f.path, f.added_at, f.scanned_at, (SELECT COUNT(*) FROM items i WHERE i.folder_id=f.id AND i.missing=0) FROM folders f ORDER BY f.path";
+        cmd.CommandText = """
+            SELECT f.id, f.path, f.added_at, f.scanned_at, COUNT(i.id), COALESCE(SUM(i.meta=0), 0), COALESCE(SUM(i.kind='photo' AND i.ai=0), 0)
+            FROM folders f LEFT JOIN items i ON i.folder_id=f.id AND i.missing=0 GROUP BY f.id ORDER BY f.path
+            """;
         using var r = cmd.ExecuteReader();
         var list = new List<LibraryFolder>();
         while (r.Read())
         {
             var path = r.GetString(1);
-            list.Add(new LibraryFolder(r.GetInt64(0), path, r.GetInt64(2), r.IsDBNull(3) ? null : r.GetInt64(3), r.GetInt32(4), Directory.Exists(path)));
+            list.Add(new LibraryFolder(r.GetInt64(0), path, r.GetInt64(2), r.IsDBNull(3) ? null : r.GetInt64(3), r.GetInt32(4), Directory.Exists(path), r.GetInt32(5), r.GetInt32(6)));
         }
 
         return list;
@@ -390,14 +393,32 @@ public sealed partial class LibraryStore : IDisposable
 
     // ---------- work queue of the indexer ----------
 
-    public IReadOnlyList<PendingItem> PendingMetadata(int limit)
+    /// <param name="folder">Only what is in this folder. Without it, everything.</param>
+    public IReadOnlyList<PendingItem> PendingMetadata(int limit, string? folder = null)
     {
-        return Pending("meta=0", limit);
+        return Pending("meta=0", limit, folder);
     }
+
+    /// <summary>How many items still need their metadata, and how many photos their analysis.</summary>
+    public (int Metadata, int Ai) CountPending(string? folder = null)
+    {
+        using var c = Open();
+        int Count(string where)
+        {
+            return (int)ToLong(Scalar(c, $"SELECT COUNT(*) FROM items WHERE missing=0 AND {where} AND {InFolder}", ("@pre", Prefix(folder))));
+        }
+
+        return (Count("meta=0"), Count("kind='photo' AND ai=0"));
+    }
+
+    private const string InFolder = "substr(path, 1, length(@pre))=@pre";
+
+    private static string Prefix(string? folder) => folder is null ? string.Empty : WithSeparator(NormalisePath(folder));
 
     /// <summary>Photos that still need their CLIP embedding and faces (<c>ai=0</c>).</summary>
     /// <param name="skip">Items to leave out (those that failed for a passing reason earlier in this run; they stay pending for the next one).</param>
-    public IReadOnlyList<PendingItem> PendingAi(int limit, IReadOnlyCollection<long>? skip = null)
+    /// <param name="folder">Only what is in this folder. Without it, everything.</param>
+    public IReadOnlyList<PendingItem> PendingAi(int limit, IReadOnlyCollection<long>? skip = null, string? folder = null)
     {
         var where = "meta=1 AND ai=0 AND kind='photo'";
         if (skip is { Count: > 0 })
@@ -405,14 +426,15 @@ public sealed partial class LibraryStore : IDisposable
             where += " AND id NOT IN (" + string.Join(',', skip.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture))) + ")";
         }
 
-        return Pending(where, limit);
+        return Pending(where, limit, folder);
     }
 
-    private IReadOnlyList<PendingItem> Pending(string where, int limit)
+    private IReadOnlyList<PendingItem> Pending(string where, int limit, string? folder)
     {
         using var c = Open();
         using var cmd = c.CreateCommand();
-        cmd.CommandText = $"SELECT id, path, kind, size, mtime FROM items WHERE missing=0 AND {where} ORDER BY COALESCE(taken_adj, taken_at, mtime) DESC, id LIMIT @l";
+        cmd.CommandText = $"SELECT id, path, kind, size, mtime FROM items WHERE missing=0 AND {where} AND {InFolder} ORDER BY COALESCE(taken_adj, taken_at, mtime) DESC, id LIMIT @l";
+        cmd.Parameters.AddWithValue("@pre", Prefix(folder));
         cmd.Parameters.AddWithValue("@l", limit);
         using var r = cmd.ExecuteReader();
         var list = new List<PendingItem>();
@@ -543,6 +565,11 @@ public sealed partial class LibraryStore : IDisposable
         if (f.Months.Count > 0)
         {
             sb.Append(" AND CAST(strftime('%m', COALESCE(i.taken_adj, i.taken_at, i.mtime), 'unixepoch') AS INTEGER) IN (").Append(string.Join(",", f.Months.Select(m => P(m)))).Append(')');
+        }
+
+        if (f.Days.Count > 0)
+        {
+            sb.Append(" AND CAST(strftime('%d', COALESCE(i.taken_adj, i.taken_at, i.mtime), 'unixepoch') AS INTEGER) IN (").Append(string.Join(",", f.Days.Select(d => P(d)))).Append(')');
         }
 
         if (!string.IsNullOrWhiteSpace(f.Place))
@@ -747,7 +774,8 @@ public sealed partial class LibraryStore : IDisposable
         tx.Commit();
     }
 
-    private static string CleanTag(string t) => string.Join(' ', t.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).TrimStart('#');
+    /// <summary>A tag as it is kept.</summary>
+    public static string CleanTag(string t) => string.Join(' ', t.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).TrimStart('#');
 
     public IReadOnlyList<LibraryCount> TagCounts()
     {
@@ -882,7 +910,20 @@ public sealed partial class LibraryStore : IDisposable
     /// </summary>
     public long NamePerson(long personId, string? name)
     {
-        var clean = string.IsNullOrWhiteSpace(name) ? null : string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return NamePerson(personId, name, join: true)!.Value;
+    }
+
+    /// <summary>The name as it is kept: without the spaces that are not needed.</summary>
+    public static string? PersonName(string? name)
+    {
+        return string.IsNullOrWhiteSpace(name) ? null : string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    /// <param name="join">Without it nothing changes, and the answer is null, when somebody else already has that name: also somebody hidden, or whose photos are missing.</param>
+    /// <inheritdoc cref="NamePerson(long, string)"/>
+    public long? NamePerson(long personId, string? name, bool join)
+    {
+        var clean = PersonName(name);
         using var c = Open();
         using var tx = c.BeginTransaction();
         long survivor = personId;
@@ -891,6 +932,11 @@ public sealed partial class LibraryStore : IDisposable
             var other = Scalar(c, "SELECT id FROM people WHERE name=@n COLLATE NOCASE AND id<>@i ORDER BY count DESC LIMIT 1", ("@n", clean), ("@i", personId));
             if (other is not null)
             {
+                if (!join)
+                {
+                    return null;
+                }
+
                 survivor = ToLong(other);
                 MergeInto(c, personId, survivor);
                 Run(c, "UPDATE people SET hidden=0 WHERE id=@i", ("@i", survivor));

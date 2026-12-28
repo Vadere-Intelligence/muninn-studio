@@ -24,10 +24,19 @@ public sealed class LibrarySearch : IDisposable
 
     public LibrarySearchResult Run(LibraryStore store, LibraryFilter filter, CancellationToken ct = default)
     {
+        return Run(store, Understand(store, filter), ct);
+    }
+
+    /// <param name="Filter">What the sentence says of people, tags, places and dates, with what the filter already had.</param>
+    /// <param name="Words">What is left of it.</param>
+    private sealed record Sentence(LibraryFilter Filter, IReadOnlyList<string> Words, IReadOnlyList<string> Understood);
+
+    private static Sentence Understand(LibraryStore store, LibraryFilter filter)
+    {
         var text = filter.Text?.Trim();
         if (string.IsNullOrEmpty(text))
         {
-            return new LibrarySearchResult(Resolve(store, filter), null, false, TextModel, 0, Array.Empty<string>());
+            return new Sentence(filter, Array.Empty<string>(), Array.Empty<string>());
         }
 
         var understood = new List<string>();
@@ -35,7 +44,7 @@ public sealed class LibrarySearch : IDisposable
 
         // the names the user gave (people, tags) are exact filters
         var people = new List<long>(filter.People);
-        foreach (var person in store.People().Where(p => p.Name is not null).OrderByDescending(p => p.Name!.Length))
+        foreach (var person in (filter.NamesInText ? store.People() : Array.Empty<LibraryPerson>()).Where(p => p.Name is not null).OrderByDescending(p => p.Name!.Length))
         {
             var needle = " " + TextFold.Fold(person.Name) + " ";
             if (folded.Contains(needle, StringComparison.Ordinal))
@@ -47,7 +56,7 @@ public sealed class LibrarySearch : IDisposable
         }
 
         var tags = new List<string>(filter.Tags);
-        foreach (var tag in store.TagCounts().OrderByDescending(t => t.Name.Length))
+        foreach (var tag in (filter.NamesInText ? store.TagCounts() : Array.Empty<LibraryCount>()).OrderByDescending(t => t.Name.Length))
         {
             var needle = " " + TextFold.Fold(tag.Name) + " ";
             if (folded.Contains(needle, StringComparison.Ordinal))
@@ -58,9 +67,10 @@ public sealed class LibrarySearch : IDisposable
             }
         }
 
-        var knownPlaces = store.PlaceCounts(500).SelectMany(p => p.Name.Split(',', '·', '/')).Select(p => p.Trim()).Where(p => p.Length > 0);
+        var knownPlaces = (filter.NamesInText ? store.PlaceCounts(500) : Array.Empty<LibraryCount>()).SelectMany(p => p.Name.Split(',', '·', '/')).Select(p => p.Trim()).Where(p => p.Length > 0);
         var parsed = SpanishQuery.Parse(folded.Trim(), knownPlaces);
         understood.AddRange(parsed.Years.Select(y => y.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        understood.AddRange(parsed.Days.Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         if (parsed.Months.Count is > 0 and <= 3)
         {
             understood.AddRange(parsed.Months.Select(SpanishQuery.MonthName));
@@ -75,17 +85,24 @@ public sealed class LibrarySearch : IDisposable
             Tags = tags.Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             Years = filter.Years.Concat(parsed.Years).Distinct().ToList(),
             Months = filter.Months.Concat(parsed.Months).Distinct().ToList(),
+            Days = filter.Days.Concat(parsed.Days).Distinct().ToList(),
             Place = filter.Place ?? parsed.Places.FirstOrDefault(),
         };
-        var rows = Resolve(store, effective);
+        return new Sentence(effective, parsed.Words, understood);
+    }
 
-        var english = SpanishQuery.ToEnglish(parsed.Words);
+    private LibrarySearchResult Run(LibraryStore store, Sentence sentence, CancellationToken ct)
+    {
+        var (filter, words, understood) = sentence;
+        var rows = Resolve(store, filter);
+
+        var english = SpanishQuery.ToEnglish(words);
         if (english is null)
         {
             return new LibrarySearchResult(rows, null, false, TextModel, 0, understood);
         }
 
-        float[]? vector = TagEmbedding(parsed.Words);
+        float[]? vector = TagEmbedding(words);
         if (vector is null && _encoder.Value is { } encoder)
         {
             vector = encoder.Encode(english);
@@ -129,16 +146,16 @@ public sealed class LibrarySearch : IDisposable
     {
         if (album.Kind == "smart" && album.Filter is { } saved)
         {
-            // the saved filter and the filters of the screen both apply; the screen's sentence and the saved sentence are joined
-            var text = string.Join(' ', new[] { saved.Text, extra.Text }.Where(t => !string.IsNullOrWhiteSpace(t)));
-            var merged = saved with
+            // the saved filter and the filters of the screen both apply, and so do the words the two sentences leave
+            var (own, more) = (Understand(store, saved), Understand(store, extra));
+            var merged = own.Filter with
             {
-                Text = text,
-                Years = saved.Years.Concat(extra.Years).Distinct().ToList(),
-                Months = saved.Months.Concat(extra.Months).Distinct().ToList(),
-                People = saved.People.Concat(extra.People).Distinct().ToList(),
-                Tags = saved.Tags.Concat(extra.Tags).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-                Place = extra.Place ?? saved.Place,
+                Years = own.Filter.Years.Concat(more.Filter.Years).Distinct().ToList(),
+                Months = own.Filter.Months.Concat(more.Filter.Months).Distinct().ToList(),
+                Days = own.Filter.Days.Concat(more.Filter.Days).Distinct().ToList(),
+                People = own.Filter.People.Concat(more.Filter.People).Distinct().ToList(),
+                Tags = own.Filter.Tags.Concat(more.Filter.Tags).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                Place = extra.Place ?? own.Filter.Place ?? more.Filter.Place,
                 From = extra.From ?? saved.From,
                 To = extra.To ?? saved.To,
                 MinRating = Math.Max(saved.MinRating, extra.MinRating),
@@ -146,7 +163,7 @@ public sealed class LibrarySearch : IDisposable
                 Sort = extra.Sort,
                 AlbumId = null,
             };
-            return Run(store, merged, ct);
+            return Run(store, new Sentence(merged, own.Words.Concat(more.Words).ToList(), own.Understood.Concat(more.Understood).ToList()), ct);
         }
 
         return Run(store, extra with { AlbumId = album.Id }, ct);

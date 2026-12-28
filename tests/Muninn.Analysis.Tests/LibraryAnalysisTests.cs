@@ -172,6 +172,34 @@ public sealed class LibraryAnalysisTests : IDisposable
     }
 
     [Fact]
+    public void ASentenceMayBeToldNotToStandForNames()
+    {
+        var rows = Seed(("a.jpg", new DateTime(2024, 8, 3, 0, 0, 0, DateTimeKind.Utc)), ("b.jpg", new DateTime(2024, 8, 9, 0, 0, 0, DateTimeKind.Utc)), ("c.jpg", new DateTime(2025, 2, 1, 0, 0, 0, DateTimeKind.Utc)));
+        _store.SetMetadata(new[] { new LibraryStore.Metadata(rows[0].Id, new DateTimeOffset(2024, 8, 3, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(), "exif", 0, 0, 0, 38.7, -9.1, "Lisboa, Lisboa, Portugal", "Portugal") });
+        _store.ChangeTags(new[] { rows[1].Id }, new[] { "zarpa" }, Array.Empty<string>());
+        using var search = new LibrarySearch();
+        var known = search.Run(_store, new LibraryFilter { Text = "lisboa" });
+        var unknown = search.Run(_store, new LibraryFilter { Text = "qwerty", NamesInText = false });
+
+        foreach (var name in new[] { "lisboa", "zarpa" })
+        {
+            Assert.Single(search.Run(_store, new LibraryFilter { Text = name }).Rows);
+            var plain = search.Run(_store, new LibraryFilter { Text = name, NamesInText = false });
+            Assert.Empty(plain.Understood);
+            Assert.True(plain.ContentSearch || plain.Rows.Count == unknown.Rows.Count);
+        }
+
+        // dates are not names of anybody
+        Assert.Equal(2, search.Run(_store, new LibraryFilter { Text = "agosto 2024", NamesInText = false }).Rows.Count);
+        // each sentence of an album and the search in it is read as it was written
+        var album = _store.Album(_store.CreateAlbum("Lisboa", "smart", new LibraryFilter { Text = "lisboa" }, null))!;
+        Assert.Equal(known.Rows.Count, search.RunAlbum(_store, album, new LibraryFilter { Text = "agosto", NamesInText = false }).Rows.Count);
+        var plainAlbum = _store.Album(_store.CreateAlbum("Agosto", "smart", new LibraryFilter { Text = "agosto", NamesInText = false }, null))!;
+        Assert.False(plainAlbum.Filter!.NamesInText);
+        Assert.Single(search.RunAlbum(_store, plainAlbum, new LibraryFilter { Text = "lisboa" }).Rows);
+    }
+
+    [Fact]
     public void WithoutTheTextModelWordsAreIgnoredButFiltersStillWork()
     {
         var rows = Seed(("a.jpg", new DateTime(2024, 8, 3, 0, 0, 0, DateTimeKind.Utc)));
