@@ -51,9 +51,10 @@ export interface LookEditorProps {
   luts: Record<string, PlanLut> | null | undefined;
   /** The picture's pixel aspect (width / height) before rotating; used by the crop editor. */
   aspect?: number;
-  onCommit: (next: Look | null) => void;
+  /** The look with what was chosen, and the choice by itself (`look` may have it already, and other photos of the selection not). */
+  onCommit: (next: Look | null, chosen: Partial<Look>) => void;
   /** While a slider is being dragged. */
-  onLive: (next: Look | null) => void;
+  onLive: (next: Look | null, chosen: Partial<Look>) => void;
   onCompare: (on: boolean) => void;
   /** Editor-only view helpers: red overlay over a local mask (its id) and the before / after divider (0..1, null = off). */
   onView?: (v: { maskOverlay?: string | null; split?: number | null }) => void;
@@ -318,12 +319,12 @@ export function LookEditor({ scope, part = 'all', video = false, onMatch, look, 
   const commit = (patch: Partial<Look>): void => {
     const next = patchLook(draft, patch);
     setDraft(next);
-    onCommit(next);
+    onCommit(next, patch);
   };
   const live = (patch: Partial<Look>): void => {
     const next = patchLook(draft, patch);
     setDraft(next);
-    onLive(next);
+    onLive(next, patch);
   };
   const num = (k: keyof Look): number => (typeof draft?.[k] === 'number' ? (draft[k] as number) : 0);
   const preset = draft?.preset && draft.preset !== 'none' ? draft.preset : null;

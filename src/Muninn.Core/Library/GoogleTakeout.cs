@@ -296,6 +296,12 @@ public static class GoogleTakeout
     {
         try
         {
+            if (new FileInfo(Resolve(jsonPath)).Length == 0)
+            {
+                // nothing to read; and a pipe called like one, which has no size either, would never end. A link has the size of its own text, or none on Windows
+                return null;
+            }
+
             using var stream = File.OpenRead(jsonPath);
             using var doc = JsonDocument.Parse(stream);
             return Parse(doc.RootElement);

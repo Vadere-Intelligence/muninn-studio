@@ -2,6 +2,9 @@ using SkiaSharp;
 
 namespace Muninn.Disc;
 
+/// <summary>There is nothing to write the menus with. It is a file of the computer that is missing, and not one of the person's.</summary>
+public sealed class MenuFontMissingException(string message) : FileNotFoundException(message);
+
 /// <summary>
 /// Draws the menu pictures with Skia: the template's backdrop (a still of the film, a blurred still, a collage or a gradient), its own artwork,
 /// the texts and the thumbnails. <see cref="PaintOverlay"/> draws the same page on a transparent canvas, to lay over a moving background.
@@ -24,7 +27,7 @@ public sealed class MenuPainter : IDisposable
     public static string FindFont(string? overridePath, bool bold, string? openBdAuthDir)
     {
         return FindFont(overridePath, bold, openBdAuthDir, MenuFont.Sans)
-            ?? throw new FileNotFoundException("No menu font found. Set MUNINN_FONT to a .ttf file.");
+            ?? throw new MenuFontMissingException("No menu font found. Set MUNINN_FONT to a .ttf file.");
     }
 
     /// <summary>Path of a menu font, or null when a serif family is not installed (the sans one is used instead).</summary>
@@ -100,8 +103,8 @@ public sealed class MenuPainter : IDisposable
             }
             else
             {
-                var regular = FindFont(_fontOverride, false, _openBdAuthDir, MenuFont.Sans) ?? throw new FileNotFoundException("No menu font found. Set MUNINN_FONT to a .ttf file.");
-                face = SKTypeface.FromFile(regular) ?? throw new FileNotFoundException("Cannot load the menu font.", regular);
+                var regular = FindFont(_fontOverride, false, _openBdAuthDir, MenuFont.Sans) ?? throw new MenuFontMissingException("No menu font found. Set MUNINN_FONT to a .ttf file.");
+                face = SKTypeface.FromFile(regular) ?? throw new MenuFontMissingException($"Cannot load the menu font {regular}.");
             }
         }
 

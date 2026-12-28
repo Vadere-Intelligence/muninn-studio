@@ -17,6 +17,9 @@ public static class AvchdBuilder
 {
     public const int MaxRateKbps = 17000;
 
+    /// <summary>What the format allows the whole stream. Without it tsMuxeR writes each picture in one go, several times faster (see <c>bluray/openbdauth/read_rate.py</c>).</summary>
+    private const int TsRateKbps = 24000;
+
     private static string TsMuxerPath(OpenBdAuthTools tools)
     {
         return Path.Combine(tools.TsMuxerDir, "tsMuxeR" + Muninn.Core.Platforms.Platform.ExeSuffix);
@@ -26,7 +29,7 @@ public static class AvchdBuilder
     public static string Meta(IReadOnlyList<DiscFilm> films, double fps, IReadOnlyList<double> chapterTimes)
     {
         var sb = new StringBuilder();
-        sb.Append("MUXOPT --no-pcr-on-video-pid --new-audio-pes --avchd --vbr");
+        sb.Append(CultureInfo.InvariantCulture, $"MUXOPT --no-pcr-on-video-pid --new-audio-pes --avchd --vbr --maxbitrate={TsRateKbps}");
         if (chapterTimes.Count > 1)
         {
             sb.Append(" --custom-chapters=").Append(string.Join(';', chapterTimes.Select(ObdaProject.Timecode)));
@@ -112,10 +115,22 @@ public static class AvchdBuilder
 
         var meta = Path.Combine(work, "avchd.meta");
         File.WriteAllText(meta, Meta(films, films[0].Format.FpsValue, ChapterTimes(films)), new UTF8Encoding(false));
-        var mux = await ProcessRunner.RunAsync(TsMuxerPath(tools), new[] { meta, folder }, l => log("  [tsmuxer] " + l.Trim()), null, cancellationToken: ct).ConfigureAwait(false);
+        LatePictures? late = null;
+        void MuxLog(string line)
+        {
+            log("  [tsmuxer] " + line.Trim());
+            late = LatePictures.Worse(late, LatePictures.Parse(line));
+        }
+
+        var mux = await ProcessRunner.RunAsync(TsMuxerPath(tools), new[] { meta, folder }, MuxLog, null, cancellationToken: ct).ConfigureAwait(false);
         if (mux.ExitCode != 0 || !Directory.Exists(Path.Combine(folder, "BDMV")))
         {
             throw new InvalidOperationException($"tsMuxeR failed with code {mux.ExitCode}:\n{mux.StdOut}\n{mux.StdErr}");
+        }
+
+        if (late is not null)
+        {
+            warnings.Add(late.Warning());
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(isoPath)!);
@@ -176,7 +191,7 @@ public static class AvchdBuilder
         var media = DiscSizing.Choose(DiscFormat.Avchd, estimate) ?? DiscSizing.MediaFor(DiscFormat.Avchd)[^1];
         DiscBuilder.CleanUp(options.CleanWork ? new[] { work } : new[] { folder }, log);
 
-        return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, null, null, new List<ClickResult>(), problems, new DiscTimings(renderSeconds, encodeSeconds, 0, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), DiscFormat.Avchd, media, warnings);
+        return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, null, null, new List<ClickResult>(), problems, new DiscTimings(renderSeconds, encodeSeconds, 0, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), DiscFormat.Avchd, media, warnings, Late: late) { StreamChecked = options.Verify };
     }
 
     /// <summary>ISO arguments for an AVCHD folder. UDF and ISO level 3 let one .m2ts go past 4 GiB; genisoimage also needs <c>-allow-limited-size</c> for that (cdrtools mkisofs does not know the flag and xorriso has no UDF).</summary>
@@ -255,9 +270,9 @@ public static class AvchdBuilder
             problems.Add($"the AVCHD stream lasts {seconds:F1} s, expected {expectedSeconds:F1} s");
         }
 
-        if (rate > 24000)
+        if (rate > TsRateKbps)
         {
-            problems.Add($"the AVCHD stream averages {rate:F0} kbit/s, over the 24 Mbit/s AVCHD allows");
+            problems.Add($"the AVCHD stream averages {rate:F0} kbit/s, over the {TsRateKbps / 1000} Mbit/s AVCHD allows");
         }
 
         return problems;

@@ -1,4 +1,4 @@
-import { t } from './i18n';
+import { getLocale, t } from './i18n';
 import { mapClip } from './edit';
 import type { AudioClip, AudioTrack, AudioTrackKind, Clip, Ducking, Film, Project, Song, SubtitleCue, SubtitleTrack, VolumePoint } from './types';
 
@@ -184,8 +184,14 @@ export function addPoint(points: VolumePoint[] | undefined, time: number, gain: 
 
 // ---- subtitles ----
 
+/** A film without subtitles gets a track in the language of the window: its first lines are written by hand. */
 export function setSubtitles(project: Project, change: (s: SubtitleTrack) => SubtitleTrack): Project {
-  return withFilm(project, (f) => ({ ...f, subtitles: change(f.subtitles ?? { enabled: true, language: 'es', cues: [] }) }));
+  return withFilm(project, (f) => ({ ...f, subtitles: change(f.subtitles ?? { enabled: true, language: getLocale(), cues: [] }) }));
+}
+
+/** What was heard takes the place of the subtitles there were, with the language it was heard in: the track may have had another one. */
+export function heardSubtitles(project: Project, language: string, cues: SubtitleCue[]): Project {
+  return setSubtitles(project, (s) => ({ ...s, enabled: true, language, cues }));
 }
 
 export function updateCue(project: Project, id: string, patch: Partial<SubtitleCue>): Project {

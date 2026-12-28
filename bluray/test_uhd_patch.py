@@ -58,6 +58,7 @@ class UhdPatchTests(unittest.TestCase):
         meta = uhd_patch.menu_meta("bg.hevc", "bg.ac3", 25.0, uhd_patch.disc_language(english))
         self.assertIn('A_AC3, "bg.ac3", lang=eng', meta)
         self.assertNotIn("spa", meta)
+        self.assertIn(" --blu-ray-v3 --maxbitrate=81700\n", meta)
 
 
 if __name__ == "__main__":

@@ -90,6 +90,7 @@
   "core.shader.missingEffect": "The function \"vec4 effect(vec2 uv)\" is missing.",
   "core.shader.missingTransition": "The function \"vec4 transition(vec2 uv)\" is missing.",
   "core.shader.notAllowed": "\"{token}\" isn't allowed.",
+  "core.shader.notUnderstood": "The code can't be followed: a bracket or a comment isn't closed, or something is out of place.",
   "core.shader.tooBig": "The file is too large.",
   "core.shader.unknownKind": "Unknown type.",
   "core.silent.title": "No music",

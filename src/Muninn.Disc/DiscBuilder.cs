@@ -67,6 +67,42 @@ public sealed record DiscOptions
     public MenuCustomization? Menu { get; init; }
 }
 
+/// <summary>The muxer held a stream to the rate a player has to read it at, and some pictures no longer arrive in time.</summary>
+/// <param name="Pictures">How many of them, in the stream where they are the latest.</param>
+/// <param name="Total">The pictures of that stream.</param>
+/// <param name="Seconds">How late the latest one is.</param>
+/// <param name="LimitMbps">The rate the stream was held to.</param>
+public sealed record LatePictures(int Pictures, int Total, double Seconds, double LimitMbps)
+{
+    private static readonly Regex Notice = new(@"with --maxbitrate=(\d+), (\d+) of (\d+) video pictures arrive after they are due, up to ([\d.]+) (ms|s) late", RegexOptions.Compiled);
+
+    /// <summary>The figures of tsMuxeR's warning, or null when the line is another one.</summary>
+    public static LatePictures? Parse(string line)
+    {
+        var m = Notice.Match(line);
+        return m.Success
+            ? new LatePictures((int)Number(m.Groups[2].Value), (int)Number(m.Groups[3].Value), Number(m.Groups[4].Value) / (m.Groups[5].Value == "ms" ? 1000 : 1), Number(m.Groups[1].Value) / 1000)
+            : null;
+    }
+
+    /// <summary>The one of the two whose pictures are later.</summary>
+    public static LatePictures? Worse(LatePictures? one, LatePictures? other)
+    {
+        return one is null || other?.Seconds > one.Seconds ? other : one;
+    }
+
+    /// <summary>What the person is told.</summary>
+    public string Warning()
+    {
+        return Loc.T("disc.readRate.late", ("limit", LimitMbps), ("seconds", Math.Max(0.1, Math.Round(Seconds, 1))));
+    }
+
+    private static double Number(string text)
+    {
+        return double.Parse(text, CultureInfo.InvariantCulture);
+    }
+}
+
 public sealed record DiscTimings(double RenderSeconds, double EncodeSeconds, double MenuSeconds, double AuthoringSeconds, double VerifySeconds, double TotalSeconds);
 
 public sealed record DiscResult(
@@ -80,9 +116,20 @@ public sealed record DiscResult(
     DiscTimings Timings,
     DiscFormat Format = DiscFormat.Bd,
     DiscMedia? Media = null,
-    IReadOnlyList<string>? Warnings = null)
+    IReadOnlyList<string>? Warnings = null,
+    bool MenusWalked = false,
+    LatePictures? Late = null)
 {
     public bool Ok => Problems.Count == 0;
+
+    /// <summary>An AVCHD disc: it has no menus to walk, and its stream was checked before the image was made.</summary>
+    public bool StreamChecked { get; init; }
+
+    /// <summary>
+    /// How far the finished image was checked: <c>yes</c> (its menus were walked and nothing was found), <c>partial</c> (the same, but a player may not
+    /// read it in time, <see cref="Late"/>; or <see cref="StreamChecked"/>), <c>not-checked</c> (the check could not run: <see cref="Warnings"/> say why) or <c>no</c> (it found faults: <see cref="Problems"/>).
+    /// </summary>
+    public string Verified => !Ok ? "no" : !(MenusWalked || StreamChecked) ? "not-checked" : Late is not null || !MenusWalked ? "partial" : "yes";
 }
 
 /// <summary>
@@ -271,7 +318,14 @@ public sealed class DiscBuilder
         var isoDir = Path.Combine(obdaDir, "iso");
         var uhdReport = uhd ? Path.Combine(obdaDir, "uhd-report.json") : null;
         var uhdRate = uhd ? UhdTsRateKbps(media) : 0;
-        await tools.ExportAsync(projectJson, isoDir, "iso", tempDir, m => log("  [obda] " + m.Trim()), ct, uhd ? new UhdExport(uhdRate, uhdReport!) : null).ConfigureAwait(false);
+        LatePictures? late = null;
+        void ExportLog(string line)
+        {
+            log("  [obda] " + line.Trim());
+            late = LatePictures.Worse(late, LatePictures.Parse(line));
+        }
+
+        await tools.ExportAsync(projectJson, isoDir, "iso", tempDir, ExportLog, ct, uhd ? new UhdExport(uhdRate, uhdReport!) : null).ConfigureAwait(false);
         var produced = Directory.GetFiles(isoDir, "*.iso").FirstOrDefault() ?? throw new InvalidOperationException("OpenBDAuth reported success but wrote no ISO.");
         Directory.CreateDirectory(Path.GetDirectoryName(isoPath)!);
         OutputFiles.PublishFrom(produced, isoPath);
@@ -289,6 +343,11 @@ public sealed class DiscBuilder
         if (uhdReport is not null)
         {
             problems.AddRange(UhdVerification.Read(uhdReport, log));
+        }
+
+        if (late is not null)
+        {
+            warnings.Add(late.Warning());
         }
 
         // ---- verification ----
@@ -339,7 +398,7 @@ public sealed class DiscBuilder
         // The disc is finished: a work file that cannot be removed now (held by a scanner on Windows) is a warning in the log, not a failure.
         CleanUp(options.CleanWork ? new[] { work } : new[] { tempDir, obdaDir }, log);
 
-        return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painted, simulation, clicks, problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), options.Format, media, warnings);
+        return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painted, simulation, clicks, problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), options.Format, media, warnings, simulation is not null, late);
     }
 
     /// <summary>

@@ -313,4 +313,42 @@ public sealed class GoogleTakeoutTests : IDisposable
 
         Assert.Equal(json, GoogleTakeout.FindSidecar(link));
     }
+
+    /// <summary>Reading a pipe nobody writes in waits for ever, and the library never ended looking at that folder.</summary>
+    [UnixFact]
+    public async Task A_pipe_called_like_the_json_of_a_photo_is_not_waited_for()
+    {
+        var pipe = Path.Combine(_dir, "IMG_6.jpg.json");
+        using (var made = System.Diagnostics.Process.Start("mkfifo", new[] { pipe })!)
+        {
+            await made.WaitForExitAsync();
+        }
+
+        File.CreateSymbolicLink(Path.Combine(_dir, "IMG_7.jpg.json"), pipe);
+        foreach (var name in new[] { "IMG_6.jpg", "IMG_7.jpg" })
+        {
+            var photo = Path.Combine(_dir, name);
+            File.WriteAllText(photo, "x");
+            Assert.Null(await Task.Run(() => GoogleTakeout.For(photo)).WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+    }
+
+    [Fact]
+    public void The_json_of_a_photo_can_be_a_link()
+    {
+        var photo = Path.Combine(_dir, "IMG_8.jpg");
+        File.WriteAllText(photo, "x");
+        var kept = Path.Combine(_dir, "kept.txt");
+        File.WriteAllText(kept, Json(1_600_000_000));
+        try
+        {
+            File.CreateSymbolicLink(photo + ".json", kept);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return; // links not allowed here (Windows without developer mode)
+        }
+
+        Assert.NotNull(GoogleTakeout.For(photo));
+    }
 }

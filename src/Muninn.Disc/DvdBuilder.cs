@@ -341,15 +341,23 @@ public static class DvdBuilder
         // ---- verification: a software player (libdvdnav) walks the menus ----
         watch.Restart();
         var problems = new List<string>();
+        var menusWalked = false;
         if (options.Verify)
         {
-            problems.AddRange(await DvdVerifier.RunAsync(isoPath, spec, painters, log, ct).ConfigureAwait(false));
+            var walked = await DvdVerifier.RunAsync(isoPath, spec, painters, log, ct).ConfigureAwait(false);
+            problems.AddRange(walked.Problems);
+            menusWalked = walked.NotRun is null;
+            if (!menusWalked && DvdVerifier.NotWalkedWarning(Muninn.Core.Platforms.Platform.Current) is { } warning)
+            {
+                // the disc is made; only walking its menus was not possible
+                warnings.Add(warning);
+            }
         }
 
         var verifySeconds = watch.Elapsed.TotalSeconds;
         DiscBuilder.CleanUp(options.CleanWork ? new[] { work } : new[] { folder, menuDir }, log);
 
-        return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painters, null, new List<ClickResult>(), problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), DiscFormat.Dvd, media, warnings);
+        return new DiscResult(isoPath, new FileInfo(isoPath).Length, films, painters, null, new List<ClickResult>(), problems, new DiscTimings(renderSeconds, encodeSeconds, menuSeconds, authoringSeconds, verifySeconds, total.Elapsed.TotalSeconds), DiscFormat.Dvd, media, warnings, menusWalked);
     }
 
     private static async Task RunSpumuxAsync(DvdTools tools, string xml, string input, string output, Dictionary<string, string> env, CancellationToken ct)

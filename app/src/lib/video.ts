@@ -34,11 +34,13 @@ export function isDefaultEdit(edit: VideoEdit | null | undefined): boolean {
 
 /** Merges a change into the clip's video edit; a clip that goes back to all defaults carries no `video` at all. */
 export function setVideoEdit(project: Project, clipId: string, change: Partial<VideoEdit>): Project {
-  return mapClip(project, clipId, (c) => {
-    const next = { ...editOf(c), ...change };
-    // The legacy flat fields of lot 6d move into `video` with the first edit.
-    return { ...c, speed: undefined, stabilize: undefined, freeze: undefined, video: isDefaultEdit(next) ? null : next };
-  });
+  return mapClip(project, clipId, (c) => withVideoEdit(c, change));
+}
+
+export function withVideoEdit(clip: Clip, change: Partial<VideoEdit>): Clip {
+  const next = { ...editOf(clip), ...change };
+  // The legacy flat fields of lot 6d move into `video` with the first edit.
+  return { ...clip, speed: undefined, stabilize: undefined, freeze: undefined, video: isDefaultEdit(next) ? null : next };
 }
 
 /** Seconds on screen after a speed change: the same part of the source stays in, as far as the source allows (mirror of `VideoFx.VisibleAfterSpeedChange`). */

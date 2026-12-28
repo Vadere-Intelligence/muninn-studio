@@ -117,7 +117,9 @@ public static class AudioCommands
             var film = loaded.Films[0];
             var plan = PreviewBuilder.SourcePlan(film, loaded.Output);
             var work = Path.Combine(Path.GetTempPath(), "muninn-subtitles");
-            var cues = await SubtitleService.GenerateAsync(film, plan, new WhisperCppRecognizer(), work, parse.GetValue(language)!, parse.GetValue(model)!, ct, Console.Error.WriteLine).ConfigureAwait(false);
+            var spoken = parse.GetValue(language)!;
+            var heard = spoken == "auto" ? "und" : spoken;
+            var cues = await SubtitleService.GenerateAsync(film, plan, new WhisperCppRecognizer(), work, spoken, parse.GetValue(model)!, ct, Console.Error.WriteLine, l => heard = spoken == "auto" ? l : spoken).ConfigureAwait(false);
             Console.WriteLine(cues.Count == 0 ? "No speech found." : SubtitleService.Plain(cues));
             if (parse.GetValue(srt) is { } srtPath)
             {
@@ -126,7 +128,7 @@ public static class AudioCommands
 
             if (parse.GetValue(write))
             {
-                var track = new SubtitleTrack { Language = parse.GetValue(language) == "auto" ? "es" : parse.GetValue(language)!, Burn = parse.GetValue(burn), Style = new SubtitleStyle { Highlight = parse.GetValue(highlight) }, Cues = cues };
+                var track = new SubtitleTrack { Language = heard, Burn = parse.GetValue(burn), Style = new SubtitleStyle { Highlight = parse.GetValue(highlight) }, Cues = cues };
                 var result = loaded with { Films = loaded.Films.Select((f, i) => i == 0 ? f with { Subtitles = track } : f).ToList() };
                 result.Save(path);
             }

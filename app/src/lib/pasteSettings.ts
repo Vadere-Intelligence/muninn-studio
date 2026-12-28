@@ -2,7 +2,8 @@ import { RASTER_KINDS, type LocalMask, type Look, type PortraitRetouch } from 'm
 import { mapClip } from './edit';
 import { tidyLook } from './look';
 import { t } from './i18n';
-import type { Clip, KenBurns, Project, Transition } from './types';
+import type { Clip, KenBurns, Project, Transition, VideoEdit } from './types';
+import { editOf, withVideoEdit } from './video';
 
 /** What "Pegar ajustes" can carry from one scene to many. */
 export type PastePart = 'look' | 'frame' | 'effects' | 'transition';
@@ -79,9 +80,12 @@ export interface SettingsSnapshot {
   kenBurns: KenBurns | null;
   fit: Clip['fit'];
   panorama: Clip['panorama'] | null;
-  stabilize: boolean | null;
+  /** Of a video: what the panel of the video says («off» too, so that pasting it takes it away). */
+  stabilize: NonNullable<VideoEdit['stabilize']> | null;
   transition: Transition | null;
 }
+
+const stabilizeOf = (clip: Clip): NonNullable<VideoEdit['stabilize']> => editOf(clip).stabilize ?? 'off';
 
 export function copySettings(clip: Clip): SettingsSnapshot {
   return structuredClone({
@@ -93,7 +97,7 @@ export function copySettings(clip: Clip): SettingsSnapshot {
     kenBurns: clip.kenBurns ?? null,
     fit: clip.fit,
     panorama: clip.panorama ?? null,
-    stabilize: clip.kind === 'video' ? (clip.stabilize ?? false) : null,
+    stabilize: clip.kind === 'video' ? stabilizeOf(clip) : null,
     transition: clip.transition ?? null,
   });
 }
@@ -156,8 +160,8 @@ function applyTo(clip: Clip, s: SettingsSnapshot, parts: PastePart[]): Clip {
       next = { ...next, panorama: s.panorama };
     }
   }
-  if (parts.includes('effects') && clip.kind === 'video' && s.stabilize !== null) {
-    next = { ...next, stabilize: s.stabilize };
+  if (parts.includes('effects') && clip.kind === 'video' && s.stabilize !== null && s.stabilize !== stabilizeOf(next)) {
+    next = withVideoEdit(next, { stabilize: s.stabilize });
   }
   if (parts.includes('transition') && s.transition) {
     next = { ...next, transition: { ...structuredClone(s.transition), locked: true } };

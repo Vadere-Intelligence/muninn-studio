@@ -9,7 +9,11 @@ using Muninn.Core.Timeline;
 
 namespace Muninn.Core.Audio;
 
-public sealed record RecognizedWord(string Text, double Start, double End);
+public sealed record RecognizedWord(string Text, double Start, double End)
+{
+    /// <summary>ISO code of the language it was said in, when the recognizer tells it.</summary>
+    public string? Language { get; init; }
+}
 
 /// <summary>Speech to words with times. The real one is whisper.cpp; tests use a fake.</summary>
 public interface ISpeechRecognizer
@@ -102,6 +106,7 @@ public static class WhisperJson
             return words;
         }
 
+        var language = doc.RootElement.TryGetProperty("result", out var result) && result.TryGetProperty("language", out var said) ? said.GetString() : null;
         foreach (var entry in entries.EnumerateArray())
         {
             var text = entry.GetProperty("text").GetString() ?? string.Empty;
@@ -130,7 +135,7 @@ public static class WhisperJson
                 continue;
             }
 
-            words.Add(new RecognizedWord(trimmed, start, Math.Max(end, start + 0.05)));
+            words.Add(new RecognizedWord(trimmed, start, Math.Max(end, start + 0.05)) { Language = language });
         }
 
         // Over noise or music Whisper likes to "hear" the credit of a subtitling community: a stretch that says only that is dropped.
@@ -424,7 +429,7 @@ public static class SpeechRegions
 /// <summary>Automatic subtitles of a film: mixes its speech (video sound and voice-over), listens to it and builds the cues.</summary>
 public static class SubtitleService
 {
-    public static async Task<List<SubtitleCue>> GenerateAsync(Film film, RenderPlan plan, ISpeechRecognizer recognizer, string workDir, string language, string model, CancellationToken cancellationToken, Action<string>? log = null)
+    public static async Task<List<SubtitleCue>> GenerateAsync(Film film, RenderPlan plan, ISpeechRecognizer recognizer, string workDir, string language, string model, CancellationToken cancellationToken, Action<string>? log = null, Action<string>? heardIn = null)
     {
         Directory.CreateDirectory(workDir);
         var id = Guid.NewGuid().ToString("N")[..10];
@@ -462,6 +467,12 @@ public static class SubtitleService
                         File.Delete(piece);
                     }
                 }
+            }
+
+            // each stretch is listened to alone, and a short one may be taken for another language: the one of most words is that of the film
+            if (words.Where(w => w.Language is not null).GroupBy(w => w.Language!).MaxBy(g => g.Count()) is { } most)
+            {
+                heardIn?.Invoke(most.Key);
             }
 
             return SubtitleBuilder.Build(words);

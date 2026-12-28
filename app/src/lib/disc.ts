@@ -185,7 +185,8 @@ export function unreachable(pages: MenuPage[]): string[] {
     const reached = new Set<string>([page.defaultButton ?? page.buttons[0]!.id]);
     const todo = [...reached];
     while (todo.length > 0) {
-      const b = page.buttons.find((x) => x.id === todo.pop());
+      const at = todo.pop();
+      const b = page.buttons.find((x) => x.id === at);
       for (const next of [b?.up, b?.down, b?.left, b?.right]) {
         if (next && !reached.has(next)) {
           reached.add(next);

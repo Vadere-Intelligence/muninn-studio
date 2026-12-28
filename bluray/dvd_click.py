@@ -9,9 +9,31 @@ Only libdvdnav's public C API is used; the button structures are never parsed.
 """
 import ctypes
 import json
+import os
 import sys
 
-LIB = ctypes.CDLL("libdvdnav.so.4")
+# libdvdnav and libdvdread print notices of their own to the standard output, with no line end: they would break the line of the result. The result keeps
+# the real output for itself, and whatever the libraries write there goes to the error output instead.
+RESULT = os.fdopen(os.dup(1), "w", encoding="utf-8")
+os.dup2(2, 1)
+
+# Homebrew and MacPorts are not where the loader looks. Nothing usual installs it on Windows, but a copy on the PATH serves.
+LIBRARIES = {
+    "darwin": ["libdvdnav.4.dylib", "/opt/homebrew/lib/libdvdnav.4.dylib", "/usr/local/lib/libdvdnav.4.dylib", "/opt/local/lib/libdvdnav.4.dylib"],
+    "win32": ["libdvdnav-4.dll", "libdvdnav.dll"],
+}
+
+
+def library(names):
+    for name in names[:-1]:
+        try:
+            return ctypes.CDLL(name)
+        except OSError:
+            pass
+    return ctypes.CDLL(names[-1])
+
+
+LIB = library(LIBRARIES.get(sys.platform, ["libdvdnav.so.4"]))
 c_void_pp = ctypes.POINTER(ctypes.c_void_p)
 c_u8pp = ctypes.POINTER(ctypes.POINTER(ctypes.c_uint8))
 i32 = ctypes.c_int32
@@ -43,7 +65,7 @@ class Player:
     def __init__(self, path):
         self.nav = ctypes.c_void_p()
         if LIB.dvdnav_open(ctypes.byref(self.nav), path.encode()) != 1:
-            raise SystemExit("cannot open " + path)
+            raise SystemExit("MUNINN_CANNOT_OPEN " + path)
         LIB.dvdnav_set_PGC_positioning_flag(self.nav, 1)
 
     def close(self):
@@ -151,7 +173,7 @@ def main():
         chapters.append(n.value)
     probe.close()
     outcomes = [{"keys": keys, "outcome": walk(path, keys)} for keys in sequences]
-    print("MUNINN_JSON " + json.dumps({"titles": titles.value, "chapters": chapters, "outcomes": outcomes}))
+    print("MUNINN_JSON " + json.dumps({"titles": titles.value, "chapters": chapters, "outcomes": outcomes}), file=RESULT, flush=True)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Muninn.Core.Localization;
 using Muninn.Core.Pipeline;
+using Muninn.Core.Platforms;
 using Muninn.Core.Processing;
 
 namespace Muninn.Disc;
@@ -89,53 +91,119 @@ public static class DvdVerifier
         return paths;
     }
 
-    public static async Task<List<string>> RunAsync(string iso, DiscSpec disc, MenuSet menus, Action<string> log, CancellationToken ct)
+    /// <summary>What the check found. <paramref name="NotRun"/>: why the menus could not be walked (technical text), null when they were.</summary>
+    public sealed record Outcome(IReadOnlyList<string> Problems, string? NotRun = null);
+
+    /// <summary>Walks the menus of a finished image. The disc is already made, so nothing that stops the check throws: it comes back as <see cref="Outcome.NotRun"/>.</summary>
+    public static Task<Outcome> RunAsync(string iso, DiscSpec disc, MenuSet menus, Action<string> log, CancellationToken ct)
     {
-        var problems = new List<string>();
+        return RunAsync(OpenBdAuthTools.BundledPython() ?? "python3", iso, Plan(disc, menus), disc.Films.Count, log, ct);
+    }
+
+    internal static async Task<Outcome> RunAsync(string python, string iso, IReadOnlyList<Step> plan, int films, Action<string> log, CancellationToken ct)
+    {
+        Outcome NotRun(string reason)
+        {
+            log($"[verify] the DVD menus were not walked: {reason}");
+            return new Outcome(Array.Empty<string>(), reason);
+        }
+
         var script = Path.Combine(Pipeline.RepoRoot(), "bluray", "dvd_click.py");
         if (!File.Exists(script))
         {
-            log("[verify] dvd_click.py not found: the DVD menus were not walked");
-            return problems;
+            return NotRun("dvd_click.py not found");
         }
 
-        var plan = Plan(disc, menus);
         var json = JsonSerializer.Serialize(plan.Select(s => s.Keys));
-        var result = await ProcessRunner.RunAsync("python3", new[] { "-I", script, iso, json }, cancellationToken: ct).ConfigureAwait(false);
+        ProcessResult result;
+        try
+        {
+            result = await ProcessRunner.RunAsync(python, new[] { "-I", script, iso, json }, cancellationToken: ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or ToolFailedException)
+        {
+            return NotRun(ex.Message);
+        }
+
         if (result.ExitCode != 0)
         {
-            log($"[verify] the DVD check could not run (python3 with libdvdnav needed): {result.StdErr.Trim()}");
-            return problems;
-        }
-
-        var line = result.StdOut.Split('\n').LastOrDefault(l => l.StartsWith("MUNINN_JSON ", StringComparison.Ordinal));
-        if (line is null)
-        {
-            log("[verify] the DVD check printed no result");
-            return problems;
-        }
-
-        using var doc = JsonDocument.Parse(line["MUNINN_JSON ".Length..]);
-        var root = doc.RootElement;
-        var titles = root.GetProperty("titles").GetInt32();
-        log($"[verify] libdvdnav: {titles} titles, chapters {string.Join('/', root.GetProperty("chapters").EnumerateArray().Select(c => c.GetInt32()))}");
-        if (titles != disc.Films.Count)
-        {
-            problems.Add($"the DVD has {titles} titles, expected {disc.Films.Count}");
-        }
-
-        var outcomes = root.GetProperty("outcomes").EnumerateArray().ToList();
-        for (var i = 0; i < plan.Count; i++)
-        {
-            var got = outcomes[i].GetProperty("outcome").GetString() ?? "none";
-            var ok = got == plan[i].Expected || (plan[i].Expected.StartsWith("menu", StringComparison.Ordinal) && got.StartsWith("menu", StringComparison.Ordinal));
-            log($"  [click] {string.Join(" ", plan[i].Keys)} -> {got}{(ok ? string.Empty : " (expected " + plan[i].Expected + ")")}");
-            if (!ok)
+            var error = result.StdErr.Trim();
+            if (result.StdErr.Contains(CannotOpen, StringComparison.Ordinal))
             {
-                problems.Add($"DVD button path {string.Join(" ", plan[i].Keys)} gave '{got}', expected '{plan[i].Expected}'");
+                // the library is there and it is the image it refuses: a fault of the disc
+                log($"[verify] libdvdnav cannot open the image: {error}");
+                return new Outcome(new[] { "libdvdnav cannot open the DVD image" });
             }
+
+            return NotRun(error.Length == 0 ? $"exit code {result.ExitCode}" : error);
         }
 
-        return problems;
+        return Read(result.StdOut, plan, films, log) is { } problems ? new Outcome(problems) : NotRun("the check printed no result that can be read");
+    }
+
+    /// <summary>
+    /// What the person is told when the menus were not walked, or null where they can do nothing about it: no installer carries the tools of a DVD, whoever has
+    /// them on Linux or macOS can add libdvdnav the same way, and on Windows nobody distributes it. The log and <c>verified</c> say it everywhere.
+    /// </summary>
+    internal static string? NotWalkedWarning(OsKind os)
+    {
+        return os == OsKind.Windows ? null : Loc.T("disc.verify.dvdNotWalked");
+    }
+
+    private const string Marker = "MUNINN_JSON ";
+
+    /// <summary>What dvd_click.py writes when libdvdnav refuses the image (and not when the library itself is missing).</summary>
+    private const string CannotOpen = "MUNINN_CANNOT_OPEN ";
+
+    /// <summary>
+    /// The problems in what dvd_click.py printed, or null when it holds no whole result. libdvdnav and libdvdread write their own notices to the same output, with
+    /// no line end, so the result may have their text before and after it on its line.
+    /// </summary>
+    internal static List<string>? Read(string output, IReadOnlyList<Step> plan, int films, Action<string> log)
+    {
+        var at = output.LastIndexOf(Marker, StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            // one JSON value from there on: what follows it is not part of the result
+            var reader = new Utf8JsonReader(System.Text.Encoding.UTF8.GetBytes(output[(at + Marker.Length)..]));
+            using var doc = JsonDocument.ParseValue(ref reader);
+            var root = doc.RootElement;
+            var outcomes = root.GetProperty("outcomes").EnumerateArray().Select(o => o.GetProperty("outcome").GetString() ?? "none").ToList();
+            if (outcomes.Count != plan.Count)
+            {
+                return null;
+            }
+
+            var problems = new List<string>();
+            var titles = root.GetProperty("titles").GetInt32();
+            log($"[verify] libdvdnav: {titles} titles, chapters {string.Join('/', root.GetProperty("chapters").EnumerateArray().Select(c => c.GetInt32()))}");
+            if (titles != films)
+            {
+                problems.Add($"the DVD has {titles} titles, expected {films}");
+            }
+
+            for (var i = 0; i < plan.Count; i++)
+            {
+                var got = outcomes[i];
+                var ok = got == plan[i].Expected || (plan[i].Expected.StartsWith("menu", StringComparison.Ordinal) && got.StartsWith("menu", StringComparison.Ordinal));
+                log($"  [click] {string.Join(" ", plan[i].Keys)} -> {got}{(ok ? string.Empty : " (expected " + plan[i].Expected + ")")}");
+                if (!ok)
+                {
+                    problems.Add($"DVD button path {string.Join(" ", plan[i].Keys)} gave '{got}', expected '{plan[i].Expected}'");
+                }
+            }
+
+            return problems;
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            log($"[verify] the result of the DVD check cannot be read: {ex.Message}");
+            return null;
+        }
     }
 }

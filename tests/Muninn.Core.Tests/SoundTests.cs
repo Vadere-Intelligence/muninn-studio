@@ -413,10 +413,14 @@ public class SoundTests
     {
         public string? Wav { get; private set; }
 
+        /// <summary>The language of each stretch, when it tells it.</summary>
+        public Queue<string> Languages { get; } = new();
+
         public Task<IReadOnlyList<RecognizedWord>> RecognizeAsync(string wav16k, string language, string model, CancellationToken cancellationToken)
         {
+            var said = Languages.TryDequeue(out var next) ? next : null;
             Wav = $"{language}/{model}/{Path.GetExtension(wav16k)}";
-            return Task.FromResult<IReadOnlyList<RecognizedWord>>(new[] { W("Hola", 1, 1.5), W("mundo.", 1.5, 2) });
+            return Task.FromResult<IReadOnlyList<RecognizedWord>>(new[] { W("Hola", 1, 1.5), W("mundo.", 1.5, 2) }.Select(w => w with { Language = said }).ToList());
         }
     }
 
@@ -441,6 +445,36 @@ public class SoundTests
 
         var silent = SmallFilm(new[] { Music(Song()) });
         Assert.Empty(await SubtitleService.GenerateAsync(silent, Plan(silent), fake, dir.Path, "es", "small", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task TheLanguageThatWasHeardIsTold()
+    {
+        if (!Ffmpeg.Available)
+        {
+            return;
+        }
+
+        Assert.Equal("en", Assert.Single(WhisperJson.Parse("""{ "result": { "language": "en" }, "transcription": [ { "offsets": { "from": 0, "to": 500 }, "text": " Hello" } ] }""")).Language);
+
+        using var dir = new TempDir();
+        var voice = Path.Combine(dir.Path, "voice.wav");
+        await Ffmpeg.RunAsync("-f", "lavfi", "-i", "sine=f=300:d=2", voice);
+        // three stretches with a silence between them, and one is taken for another language
+        var film = SmallFilm(new[] { Voice(new AudioClip { Id = "v1", File = voice, Start = 0, Duration = 2 }, new AudioClip { Id = "v2", File = voice, Start = 4, Duration = 2 }, new AudioClip { Id = "v3", File = voice, Start = 8, Duration = 2 }) }, seconds: 12);
+        async Task<string?> Heard(params string[] languages)
+        {
+            string? heard = null;
+            var fake = new FakeRecognizer();
+            languages.ToList().ForEach(fake.Languages.Enqueue);
+            await SubtitleService.GenerateAsync(film, Plan(film), fake, dir.Path, "auto", "small", CancellationToken.None, heardIn: l => heard = l);
+            Assert.Empty(fake.Languages);
+            return heard;
+        }
+
+        Assert.Equal("en", await Heard("gl", "en", "en"));
+        // a recognizer that does not say it
+        Assert.Null(await Heard());
     }
 
     [Fact]

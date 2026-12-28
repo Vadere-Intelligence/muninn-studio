@@ -65,6 +65,7 @@
   "disc.menu.previous": "Anterior",
   "disc.menu.summary_one": "{count} película · {total}",
   "disc.menu.summary_other": "{count} películas · {total}",
+  "disc.readRate.late": "Algunas imágenes del disco llegarían hasta {seconds} s tarde en un reproductor que lea a {limit} Mbit/s, que es lo único que está obligado a dar. En el ordenador se verá bien, pero en un reproductor de salón puede dar tirones o pararse. Pruébalo antes de hacer copias.",
   "disc.subtitles.notOnDisc": "Los subtítulos de «{film}» son una pista que se elige al ver la película, y un disco hecho con Muninn no puede llevarla, así que el disco irá sin subtítulos. Si quieres que salgan, marca «Poner los subtítulos en la imagen» al crear el disco: se verán siempre.",
   "disc.target.isFile": "«{target}» es un fichero, no una carpeta.",
   "disc.target.isRoot": "No se puede usar la raíz del disco como carpeta de destino.",
@@ -85,5 +86,6 @@
   "disc.theme.verano.name": "Verano",
   "disc.theme.viaje.description": "Un collage de tus fotos con aire de pasaporte.",
   "disc.theme.viaje.name": "Viaje",
-  "disc.verify.cannotOpen": "El disco está hecho, pero este equipo no deja abrir la imagen para repasar sus menús (en Linux hace falta udisks2). Pruébalo en un reproductor antes de hacer copias."
+  "disc.verify.cannotOpen": "El disco está hecho, pero este equipo no deja abrir la imagen para repasar sus menús (en Linux hace falta udisks2). Pruébalo en un reproductor antes de hacer copias.",
+  "disc.verify.dvdNotWalked": "El DVD está hecho, pero no se han podido repasar sus menús (hacen falta python3 y la biblioteca libdvdnav). Pruébalo en un reproductor antes de hacer copias."
 }

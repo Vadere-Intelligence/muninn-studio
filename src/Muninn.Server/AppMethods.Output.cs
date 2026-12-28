@@ -68,7 +68,7 @@ public sealed partial class AppMethods
         {
             throw new RpcException(-32602, ex.Message);
         }
-        catch (FileNotFoundException ex)
+        catch (FileNotFoundException ex) when (ex is not MenuFontMissingException)
         {
             throw RpcException.SayWith(-32000, "server.output.menuMediaMissing", new { detail = ex.Message });
         }

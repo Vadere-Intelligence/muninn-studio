@@ -141,21 +141,35 @@ export function patchLook(look: Look | null | undefined, patch: Partial<Look>): 
 /** Look fields that describe one picture (its own faces, pixels or silhouette). A multi-selection edit can clear them but never copies them from one photo to another. */
 export const PER_PICTURE_KEYS: (keyof Look)[] = ['spots', 'portrait', 'backgroundBlur', 'redEye', 'erase'];
 
+/** The choices whose strength is the photo's own: another filter keeps the strength the one before had. An effect, a LUT or an art style comes with its strength. */
+const OWN_STRENGTH: [keyof Look, keyof Look][] = [
+  ['preset', 'intensity'],
+  ['leak', 'leakAmount'],
+  ['restore', 'restoreAmount'],
+  ['colorize', 'colorizeAmount'],
+];
+
 const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const isChosen = (v: unknown): boolean => v !== undefined && v !== null && v !== 'none' && v !== 'off';
 const isRasterMask = (m: { raster?: unknown }): boolean => !!m.raster;
 
 /**
  * What a multi-selection edit does to one clip: the user's change (the difference between the look the editor started from, `base`, and
  * the one it ended with, `next`) applied on that clip's own look. Per-picture data (spots, portrait, red eyes, erasures, background
  * blur, AI-selection masks) are never copied from the editor's photo; clearing them is passed on.
+ *
+ * `chosen` is what was pressed, which the others get even if the editor's photo has it already and there is no difference to pass on. A photo that has a
+ * filter and gets another keeps its strength (`OWN_STRENGTH`), and one without any takes that of the editor's photo.
  */
-export function applyLookChange(own: Look | null | undefined, base: Look | null | undefined, next: Look | null | undefined): Look | null {
+export function applyLookChange(own: Look | null | undefined, base: Look | null | undefined, next: Look | null | undefined, chosen: Partial<Look> = {}): Look | null {
   const out: Record<string, unknown> = { ...(own ?? {}) };
   const b = (base ?? {}) as Record<string, unknown>;
   const n = (next ?? {}) as Record<string, unknown>;
-  const keys = new Set([...Object.keys(b), ...Object.keys(n)]);
+  const pressed = new Set(Object.keys(chosen).filter((k) => k !== 'masks'));
+  const kept = new Set<string>(OWN_STRENGTH.filter(([choice]) => isChosen(chosen[choice]) && isChosen(own?.[choice])).map(([, strength]) => strength));
+  const keys = new Set([...Object.keys(b), ...Object.keys(n), ...pressed]);
   for (const k of keys) {
-    if (sameValue(b[k], n[k])) {
+    if (kept.has(k) || (sameValue(b[k], n[k]) && !pressed.has(k))) {
       continue;
     }
     if (k === 'masks') {
