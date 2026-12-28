@@ -447,10 +447,12 @@ Tests: `SongStructureTests` (detection on synthetic songs; the director and the 
 | `look.match` | `{ project, clipIds?, mode?, strength? }` | `{ project }`: "Igualar tonos" |
 | `canvas.set` | `{ project, aspect, includePlan?, reframe? }` (`16:9`, `9:16`, `1:1`, `4:5`, `4:3`, `21:9`; `reframe`: `smart`, `centre` or `bands`) | `{ project }` reframed for the new shape |
 | `canvas.list` | none | `{ aspects: [{ id, width, height }] }` |
-| `media.search` | `{ project, query, scope? }` (`all` default, `film`, `excluded`) | `{ hits: [{ source, clipId, excluded, score, takenAt, place, people[] }], people[], english, contentSearch, textModel, filters[], searched }` |
+| `media.search` | `{ project, query, scope?, places? }` (`all` default, `film`, `excluded`; `places: false` does not look at where the photos were taken) | `{ hits: [{ source, clipId, excluded, score, takenAt, place, people[] }], people[], english, contentSearch, textModel, filters[], searched }`. `takenAt` is that of the film or, without it, that of the file (its metadata, never the time of the file), by the clocks of the project |
+| `media.dates` | `{ project, files[] }` | `{ dates[] }`: when each file was taken, in their order, as `media.search` knows it; null when the file does not say it |
 | `media.people` | `{ project }` | `{ people: [{ number, photos, sample }] }` |
 | `media.prepareSearch` | `{ project }` | `{ prepared, pending }`. Works out the content of the photos added by hand, with progress; can be cancelled and goes on where it was |
 | `photo.faces` | `{ path, sourceWidth, sourceHeight, outputWidth, outputHeight, fit? }` | `{ faces: [{ x, y, w, h }] }` (camera windows in layout space) |
+| `photo.autoCamera` | `{ project, clipIds: string[] }` | `{ project }`: the automatic camera move of these photos worked out again, also of those moved or stopped by hand (`<id>#pair` is the right photo of a diptych) |
 | `pano.detect` | `{ project }` | `{ available, groups: [{ clipIds[] }] }` |
 | `pano.stitch` | `{ project, clipIds[] }` | `{ project }` with the shots joined into one scene |
 | `render.limits` | `{ project, resolution?, codec?, hw?, hdr?, format? }` | `{ ok, width, height, codec, hardware, hdr, problems[], warnings[], memory: { freeRamGb, freeGpuGb, neededRamGb, neededGpuGb } }` |

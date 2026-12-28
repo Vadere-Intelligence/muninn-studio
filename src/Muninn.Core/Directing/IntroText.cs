@@ -5,7 +5,7 @@ using Muninn.Core.Localization;
 namespace Muninn.Core.Directing;
 
 /// <summary>Spanish text of the opening slide: the town (most frequent place of the film) and the date (real capture dates only).</summary>
-public static class IntroText
+public static partial class IntroText
 {
     private static readonly string[] MonthsEs =
     {
@@ -89,6 +89,12 @@ public static class IntroText
     public static string? CountryName(string code)
     {
         return Countries.TryGetValue(code, out var name) ? name : null;
+    }
+
+    /// <summary>The names of a country in all the languages of Muninn (none when it is not in the short list).</summary>
+    internal static IEnumerable<string> CountryNames(string code)
+    {
+        return new[] { CountriesEn, CountriesEs }.Select(c => c.GetValueOrDefault(code)).OfType<string>();
     }
 
     /// <summary>
@@ -229,6 +235,16 @@ public static class IntroText
 
         return $"{first.Year.ToString(inv)}–{last.Year.ToString(inv)}";
     }
+
+    /// <summary>Whether a text is only a date as <see cref="Date"/> writes them, in any of the languages of Muninn («12–14 de julio de 2026»).</summary>
+    public static bool IsDate(string text)
+    {
+        var words = DateWords().Matches(text).Select(m => m.Value).ToList();
+        return words.Any(w => char.IsAsciiDigit(w[0])) && words.All(w => w.All(char.IsAsciiDigit) || w == "de" || MonthsEs.Contains(w) || MonthsEn.Contains(w));
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"[\p{L}\p{N}]+")]
+    private static partial System.Text.RegularExpressions.Regex DateWords();
 
     private static string MonthYear(DateTime d)
     {

@@ -604,6 +604,34 @@ public class PortraitPairsTests
         Assert.True(wide.Films[0].PairPortraits);
     }
 
+    [Fact]
+    public void TheAutomaticMoveOfAPhotoComesBackForTheChosenOnesOnly()
+    {
+        var paired = Make(Portraits(12));
+        var clips = paired.Films[0].Tracks.Visual;
+        var pair = clips.First(c => c.Pair is not null);
+        var alone = clips.Select((c, i) => c with { Id = c.Id + "x", Pair = null }).First(c => c.Id == pair.Id + "x");
+        // as a new film has it for its own frame
+        var film = paired.Films[0] with { Tracks = paired.Films[0].Tracks with { Visual = new List<Clip> { pair, alone } } };
+        var before = OutputReframer.Reframe(paired with { Films = new List<Film> { film } }, paired.Output);
+        var stopped = before with
+        {
+            Films = new List<Film>
+            {
+                before.Films[0] with { Tracks = before.Films[0].Tracks with { Visual = before.Films[0].Tracks.Visual.Select(c => c with { KenBurns = null, Locked = true, Pair = c.Pair is null ? null : c.Pair with { KenBurns = null } }).ToList() } },
+            },
+        };
+
+        var some = OutputReframer.FrameAgain(stopped, new[] { pair.Id + "#pair" }).Films[0].Tracks.Visual;
+        Assert.Null(some[0].KenBurns);
+        Assert.NotNull(some[0].Pair!.KenBurns);
+        Assert.Null(some[1].KenBurns);
+
+        var all = OutputReframer.FrameAgain(stopped, new[] { pair.Id, pair.Id + "#pair", alone.Id }).Films[0].Tracks.Visual;
+        Assert.Equal(before.Films[0].Tracks.Visual.Select(c => (c.KenBurns!.From, c.KenBurns.To, c.Pair?.KenBurns?.From, c.Fit)), all.Select(c => (c.KenBurns!.From, c.KenBurns.To, c.Pair?.KenBurns?.From, c.Fit)));
+        Assert.All(all, c => Assert.True(c.Locked));
+    }
+
     // ---- the plan ----
 
     [Fact]

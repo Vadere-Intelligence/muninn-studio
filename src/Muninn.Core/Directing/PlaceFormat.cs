@@ -72,6 +72,15 @@ public static class PlaceFormat
         return text;
     }
 
+    /// <summary>Every name a place can be written with, in any of the languages of Muninn: the town, its region and its country.</summary>
+    public static IEnumerable<string> Names(string name, string? region, string? country)
+    {
+        var regions = region?.Trim() is { Length: > 0 } r ? new[] { r, Regions.GetValueOrDefault(r), EnglishRegions.GetValueOrDefault(r) } : Array.Empty<string?>();
+        // a code is not a name: «es» is also a word
+        var countries = country?.Trim() is { Length: > 0 } c ? IntroText.CountryNames(c).Append(c.Length > 2 ? c : null) : Array.Empty<string?>();
+        return regions.Concat(countries).Prepend(name.Trim()).Where(n => !string.IsNullOrEmpty(n)).Select(n => n!).Distinct(StringComparer.OrdinalIgnoreCase);
+    }
+
     /// <summary>The country code that most of the given places are in (null when there are none).</summary>
     public static string? UsualCountry(IEnumerable<string?> countryCodes)
     {
