@@ -58,6 +58,7 @@ import { friendlyError, isCancelledError } from '@/lib/errors';
 import { isCancelled, rpc } from '@/lib/rpc';
 import { isTyping, ownsKey } from '@/lib/keys';
 import { fullPlaylist } from '@/lib/fillMusic';
+import { photosHaveNewLengths, voicesAtOnce } from '@/lib/musicNotices';
 import { changeMusic as changeMusicOf, followSong, NEW_MUSIC_FITTED, notPlayed, withAdded, withNotPlayed, type NotPlayed } from '@/lib/musicEdit';
 import { stopSongPreview } from '@/lib/songPreview';
 import { useJobsGlance } from '@/lib/jobs';
@@ -1979,13 +1980,37 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     askedSongs.current = null;
   }, [session.wentBack]);
 
+  /** The film of the last time, and what has been said of it already: each thing is said once, and never next to another notice. */
+  const filmWas = useRef(film);
+  const newLengths = useRef<'none' | 'due' | 'said'>('none');
+  const atOnceSaid = useRef(voicesAtOnce(film));
+
   // When the person changes the songs: once the film made on them is on screen (not after an undo, which takes the songs away on purpose).
   useEffect(() => {
     const asked = askedSongs.current;
     askedSongs.current = null;
     const left = asked && !session.canRedo ? notPlayed(asked, film) : null;
+    const was = filmWas.current;
+    filmWas.current = film;
+    if (was.id !== film.id) {
+      newLengths.current = 'none';
+      atOnceSaid.current = voicesAtOnce(film);
+    } else if (newLengths.current === 'none' && photosHaveNewLengths(was, film)) {
+      newLengths.current = 'due';
+    }
+    const atOnce = voicesAtOnce(film);
+    atOnceSaid.current &&= atOnce;
     if (left && left.missing.length > 0) {
       saySongsLeftOut(left);
+    } else if (!undoToast.current) {
+      const say = (text: string, hint: string): void => void toast(text, { description: hint, duration: 12000 });
+      if (atOnce && !atOnceSaid.current) {
+        atOnceSaid.current = true;
+        say(t('editor.toast.voicesAtOnce'), t('editor.toast.voicesAtOnceHint'));
+      } else if (newLengths.current === 'due' && film.timedTo?.arranged) {
+        newLengths.current = 'said';
+        say(t('editor.toast.newLengths'), t('editor.toast.newLengthsHint'));
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version]);

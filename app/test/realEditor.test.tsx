@@ -527,6 +527,57 @@ describe('the real editor: its songs', () => {
     expect(updates().at(-1)!.params).toMatchObject({ newMusic: true, fitNow: true });
   });
 
+  /** The engine's answer once the songs have been changed: photo B lasts longer, and so do the voices than the film when there are any. */
+  const arranged = (p: Project, scale: number): Project => ({
+    ...p,
+    films: p.films.map((f) => ({
+      ...f,
+      timedTo: { songs: [], arranged: true },
+      tracks: { visual: f.tracks.visual.map((c) => (c.id === 'b' ? { ...c, duration: 4 * scale } : c)), audio: f.tracks.audio.map((a) => ({ ...a, songs: a.songs.slice(0, fits).map((s) => ({ ...s, duration: s.duration || 20 })) })) },
+    })),
+  });
+  const times = (text: string): number => document.body.textContent!.split(text).length - 1;
+
+  it('says once that the photos last something else, and how to keep the length of one', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    let scale = 2;
+    answers['project.update'] = (p) => ({ project: arranged(p.project as Project, scale) });
+    await openSongs();
+    await key(document.querySelector('[data-testid="film-songs"] [data-handle]')!, 'ArrowDown');
+    await until(() => expect(document.body.textContent).toContain(t('editor.toast.newLengths')));
+    expect(document.body.textContent).toContain(t('editor.toast.newLengthsHint'));
+    scale = 3;
+    await key(document.querySelector('[data-testid="film-songs"] [data-handle]')!, 'ArrowDown');
+    await until(() => expect(updates()).toHaveLength(2));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 100))));
+    expect(times(t('editor.toast.newLengths'))).toBe(1);
+  });
+
+  it('not next to the notice of the songs that did not fit', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    answers['project.update'] = (p) => ({ project: arranged(p.project as Project, 2) });
+    await openSongs();
+    fits = 2;
+    await add('tres');
+    await until(() => expect(notice()).not.toBeNull());
+    await act(async () => void (await new Promise((r) => setTimeout(r, 100))));
+    expect(times(t('editor.toast.newLengths'))).toBe(0);
+  });
+
+  it('says that the voices do not fit one after another', async () => {
+    await withSongs([song('uno'), song('dos')]);
+    const voice = (id: string, start: number) => ({ id, file: `/m/${id}.wav`, start, duration: 6, hook: { to: 'b', at: 0, of: 4, start } });
+    answers['project.update'] = (p) => {
+      const next = arranged(p.project as Project, 2);
+      next.films[0]!.tracks.audio.push({ id: 'voice', kind: 'voice', volume: 1, songs: [], clips: [voice('v1', 1), voice('v2', 2)] });
+      return { project: next };
+    };
+    await openSongs();
+    await key(document.querySelector('[data-testid="film-songs"] [data-handle]')!, 'ArrowDown');
+    await until(() => expect(document.body.textContent).toContain(t('editor.toast.voicesAtOnce')));
+    expect(times(t('editor.toast.newLengths'))).toBe(0);
+  });
+
   it('a song that cannot be used is not told as one that did not fit, not even after the next edit', async () => {
     await withSongs([song('uno'), song('dos')]);
     await openSongs();
