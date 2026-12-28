@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Look } from 'muninn-renderer';
-import { applyLookChange } from '../src/lib/look';
+import { applyLookChange, patchLook } from '../src/lib/look';
 import { copySettings, pasteSettings } from '../src/lib/pasteSettings';
 import type { Clip, Project } from '../src/lib/types';
 
@@ -57,6 +57,58 @@ describe('multi-selection edits keep each photo\'s own picture data', () => {
     const next: Look = { ...first, masks: [first.masks![0]!, { id: 'm3', kind: 'radial', cx: 0.5, cy: 0.5 }] };
     const out = applyLookChange(own, first, next);
     expect(out?.masks?.map((m) => m.id)).toEqual(['m3', 'b1']);
+  });
+
+  it('a choice the first photo has already reaches the others', () => {
+    const base: Look = { preset: 'cine', exposure: 0.1 };
+    const pick = (own: Look | null, chosen: Partial<Look>, from: Look = base): Look | null => applyLookChange(own, from, patchLook(from, chosen), chosen);
+    expect(pick({ exposure: 0.5 }, { exposure: 0.1 })).toEqual({ exposure: 0.1 });
+    // also when the first had it with another strength
+    const vhs: Look = { fx: 'vhs', fxAmount: 0.3 };
+    expect(pick({ fx: 'comic', fxAmount: 0.9, warmth: 0.3 }, { fx: 'vhs', fxAmount: 1 }, vhs)).toEqual({ fx: 'vhs', fxAmount: 1, warmth: 0.3 });
+    expect(pick({ fx: 'comic', fxAmount: 0.9 }, { fxAmount: 1 }, vhs)).toEqual({ fx: 'comic', fxAmount: 1 });
+    expect(pick({ upscale: 'on' }, { upscale: null })).toBeNull();
+    expect(pick({ exposure: 0.5, upscale: 'on' }, { exposure: 0.2 })).toEqual({ exposure: 0.2, upscale: 'on' });
+    expect(pick(own, { spots: first.spots, masks: first.masks }, first)).toEqual(applyLookChange(own, first, first));
+  });
+
+  // the same whether the first photo has the filter already or not, and whatever its strength is
+  it.each([
+    { preset: 'cine', intensity: 0.6 },
+    { preset: 'cine' },
+    { preset: 'noir', intensity: 0.6 },
+    { preset: 'noir' },
+  ])('another filter leaves each photo its strength: %o', (from) => {
+    const chosen = { preset: 'noir', intensity: from.intensity ?? null };
+    const pick = (own: Look | null): Look | null => applyLookChange(own, from, patchLook(from, chosen), chosen);
+    const first = from.intensity === undefined ? {} : { intensity: from.intensity };
+
+    expect(pick({ preset: 'retro', intensity: 0.4, warmth: 0.2 })).toEqual({ preset: 'noir', intensity: 0.4, warmth: 0.2 });
+    expect(pick({ preset: 'retro' })).toEqual({ preset: 'noir' });
+    // without a filter there is no strength to keep
+    expect(pick({ warmth: 0.2 })).toEqual({ preset: 'noir', ...first, warmth: 0.2 });
+    expect(pick({ preset: 'none' })).toEqual({ preset: 'noir', ...first });
+  });
+
+  it('the strength that is moved is that of every photo with a filter', () => {
+    const from: Look = { preset: 'cine', intensity: 0.6 };
+    for (const intensity of [0.6, 0.3, 1]) {
+      const move = (own: Look | null): Look | null => applyLookChange(own, from, patchLook(from, { intensity }), { intensity });
+      expect(move({ preset: 'retro', intensity: 0.4 })).toEqual(intensity === 1 ? { preset: 'retro' } : { preset: 'retro', intensity });
+      expect(move({ warmth: 0.2 })).toEqual({ warmth: 0.2 });
+    }
+  });
+
+  it('a leak, a restoration or a colouring keep their strength too, and an effect comes with its own', () => {
+    const pick = (own: Look, from: Look, chosen: Partial<Look>): Look | null => applyLookChange(own, from, patchLook(from, chosen), chosen);
+    const leak: Look = { leak: 'warm', leakAmount: 0.9 };
+    expect(pick({ leak: 'warm', leakAmount: 0.2 }, leak, { leak: 'cool', leakAmount: 0.9 })).toEqual({ leak: 'cool', leakAmount: 0.2 });
+    const old: Look = { restore: 'faces', restoreAmount: 0.9, colorize: true, colorizeAmount: 0.5 };
+    expect(pick({ restore: 'faces', restoreAmount: 0.2 }, old, { restore: 'old', restoreAmount: 0.9 })).toEqual({ restore: 'old', restoreAmount: 0.2 });
+    expect(pick({}, old, { colorize: true, colorizeAmount: 0.5 })).toEqual({ colorize: true, colorizeAmount: 0.5 });
+    for (const vhs of [{ fx: 'vhs', fxAmount: 0.3 }, { fx: 'comic', fxAmount: 1 }]) {
+      expect(pick({ fx: 'comic', fxAmount: 0.9, warmth: 0.3 }, vhs, { fx: 'vhs', fxAmount: 1 })).toEqual({ fx: 'vhs', fxAmount: 1, warmth: 0.3 });
+    }
   });
 
   it('passes on a clear', () => {

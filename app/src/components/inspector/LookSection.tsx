@@ -139,13 +139,13 @@ function LookSectionView({ session, ids, live, part = 'all' }: LookSectionProps)
   const thumb = first ? (preview.thumbnails[first.id] ?? null) : null;
   const small = ids && targets.length === 1 ? (upscale?.items.find((i) => i.clipId === first?.id) ?? null) : null;
 
-  const apply = (next: Look | null): void => {
+  const apply = (next: Look | null, chosen: Partial<Look>): void => {
     // Several photos: each keeps its own per-picture data; only what the user changed reaches it.
-    edit((p) => (ids ? setClipLooks(p, targetIds, (own) => (targets.length > 1 ? applyLookChange(own, look, next) : next)) : setFilmLook(p, next)), { kind: 'none' });
+    edit((p) => (ids ? setClipLooks(p, targetIds, (own) => (targets.length > 1 ? applyLookChange(own, look, next, chosen) : next)) : setFilmLook(p, next)), { kind: 'none' });
   };
-  const onLive = (next: Look | null): void => {
+  const onLive = (next: Look | null, chosen: Partial<Look>): void => {
     const own = new Map(targets.map((c) => [c.id, c.look ?? null]));
-    live.set(ids ? { clips: Object.fromEntries(targetIds.map((id) => [id, targets.length > 1 ? applyLookChange(own.get(id), look, next) : next])) } : { film: next });
+    live.set(ids ? { clips: Object.fromEntries(targetIds.map((id) => [id, targets.length > 1 ? applyLookChange(own.get(id), look, next, chosen) : next])) } : { film: next });
   };
   const auto = async (): Promise<void> => {
     try {
@@ -174,7 +174,8 @@ function LookSectionView({ session, ids, live, part = 'all' }: LookSectionProps)
     }
     try {
       const info = await rpc<{ path: string; name: string }>('look.importLut', { path: file }).promise;
-      apply(patchLook(look, { lut: info.path, lutIntensity: null }));
+      const chosen = { lut: info.path, lutIntensity: null };
+      apply(patchLook(look, chosen), chosen);
       toast.success(t('inspector.lookSection.filterReady', { name: info.name }));
     } catch (e) {
       toast.error(t('inspector.lookSection.filterFailed'), { description: friendlyError(e) });
