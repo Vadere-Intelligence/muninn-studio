@@ -72,8 +72,10 @@ public sealed class DiscVerificationTests
         {
             if (script is not null)
             {
-                File.WriteAllText(python, "#!/bin/sh\n" + script + "\n");
-                File.SetUnixFileMode(python, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                // written by another process: a program that is open for writing does not start, and one that another test starts meanwhile would keep it open
+                using var writer = Process.Start("/bin/sh", new[] { "-c", "printf '%s\\n' '#!/bin/sh' \"$1\" > \"$0\" && chmod 700 \"$0\"", python, script });
+                await writer.WaitForExitAsync();
+                Assert.Equal(0, writer.ExitCode);
             }
 
             var outcome = await DvdVerifier.RunAsync(python, "x.iso", Plan, 1, _ => { }, CancellationToken.None);

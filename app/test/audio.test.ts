@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addClip, addCue, addPoint, creditLines, cueAt, duckLevel, DUCK_LEVELS, editCueText, gainAt, moveClip, nextClipId, removeClip, removeCue, setDucking, setSubtitles, setTrack, trackAudible, trackOf, updateClip, updateSong } from '../src/lib/audio';
+import { addClip, addCue, addPoint, creditLines, cueAt, duckLevel, DUCK_LEVELS, editCueText, gainAt, heardSubtitles, moveClip, nextClipId, removeClip, removeCue, setDucking, setSubtitles, setTrack, trackAudible, trackOf, updateClip, updateSong } from '../src/lib/audio';
+import { setLocale } from '../src/lib/i18n';
 import type { AudioClip, Film, Project } from '../src/lib/types';
 
 function film(): Film {
@@ -107,6 +108,22 @@ describe('subtitles', () => {
     expect(p.films[0]!.subtitles!.cues[0]).toMatchObject({ text: 'Hola', words: [] });
     p = removeCue(p, id);
     expect(p.films[0]!.subtitles!.cues).toHaveLength(1);
+  });
+
+  it('says the language: that of the window for a new track, the one it was heard in for the rest', () => {
+    const language = (p: Project): string | undefined => p.films[0]!.subtitles!.language;
+    expect(language(addCue(project(), 1))).toBe('es');
+    setLocale('en');
+    try {
+      const by = addCue(project(), 1);
+      expect(language(by)).toBe('en');
+      setLocale('es');
+      expect(language(addCue(by, 2))).toBe('en');
+      const heard = heardSubtitles(addCue(project(), 1), 'en', by.films[0]!.subtitles!.cues);
+      expect(heard.films[0]!.subtitles).toEqual({ enabled: true, language: 'en', cues: by.films[0]!.subtitles!.cues });
+    } finally {
+      setLocale('es');
+    }
   });
 
   it('shows the cue of the moment unless subtitles are off', () => {

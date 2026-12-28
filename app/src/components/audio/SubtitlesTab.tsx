@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
-import { addCue, editCueText, removeCue, setSubtitles, updateCue } from '@/lib/audio';
+import { addCue, editCueText, heardSubtitles, removeCue, setSubtitles, updateCue } from '@/lib/audio';
 import { clock } from '@/lib/format';
 import { pickWhisperModel, useWhisperModel } from '@/lib/prefs';
 import { toastError } from '@/lib/errors';
@@ -83,12 +83,14 @@ export function SubtitlesTab({ session, transport, clock: playhead }: { session:
 
   const generate = async (): Promise<void> => {
     setBusy(true);
+    // the language of the window can change while it listens
+    const language = getLocale();
     try {
-      const { cues: made } = await callWorking(t('audio.subtitles.writing'), () => rpc<{ cues: SubtitleCue[] }>('subtitles.generate', { project: session.project, language: getLocale(), model }), { cancel: true });
+      const { cues: made } = await callWorking(t('audio.subtitles.writing'), () => rpc<{ cues: SubtitleCue[] }>('subtitles.generate', { project: session.project, language, model }), { cancel: true });
       if (made.length === 0) {
         toast(t('audio.subtitles.nobody'), { description: t('audio.subtitles.nobodyHint') });
       } else {
-        session.edit((p) => setSubtitles(p, (s) => ({ ...s, enabled: true, cues: made })), { kind: 'none' });
+        session.edit((p) => heardSubtitles(p, language, made), { kind: 'none' });
         toast.success(t('audio.subtitles.ready', { count: made.length }));
       }
     } catch (e) {
