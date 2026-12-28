@@ -56,7 +56,7 @@ public static class ProjectStore
     /// A project from its JSON text (a <c>.muninn.json</c> file, or the one inside a <c>.muninn</c> package): a newer version is refused before anything else
     /// is read, relative paths are resolved against <paramref name="projectDir"/> and absurd values brought into range.
     /// </summary>
-    public static Project FromText(string text, string projectDir)
+    public static Project FromText(string text, string projectDir, GuardedOpening? guarded = null)
     {
         if (VersionOf(text) is { } version && version > Project.NewestVersion)
         {
@@ -66,7 +66,7 @@ public static class ProjectStore
             throw newer;
         }
 
-        var project = Parse(text, projectDir);
+        var project = Parse(text, projectDir, guarded);
         if (!Reads(project.Version))
         {
             throw new InvalidDataException($"Unsupported project version {project.Version} (expected {Project.CurrentVersion} to {Project.NewestVersion}).");
@@ -105,26 +105,26 @@ public static class ProjectStore
     /// version is not damaged: it throws an <see cref="InvalidDataException"/> that <see cref="IsNewerVersion"/> recognises, and no backup is opened in its place
     /// (the next save of an older backup would overwrite the newer project).
     /// </summary>
-    public static LoadedProject LoadWithRecovery(string path)
+    public static LoadedProject LoadWithRecovery(string path, GuardedOpening? guarded = null)
     {
         if (ProjectPackage.OpensAsPackage(path))
         {
-            var package = ProjectPackage.Open(path, Muninn.Core.Platforms.PlatformPaths.CacheRoot());
+            var package = ProjectPackage.Open(path, Muninn.Core.Platforms.PlatformPaths.CacheRoot(), guarded: guarded);
             return new LoadedProject(package.Project, package.RecoveredFrom);
         }
 
+        var here = Path.GetDirectoryName(Path.GetFullPath(path))!;
         try
         {
-            return new LoadedProject(Load(path), null);
+            return new LoadedProject(FromText(File.ReadAllText(path), here, guarded), null);
         }
         catch (Exception ex) when (ex is (JsonException or InvalidDataException or ArgumentException or NullReferenceException) && !IsNewerVersion(ex))
         {
-            foreach (var backup in Backups(path))
+            foreach (var backup in Backups(path).Where(b => guarded?.MayLook(b) ?? true))
             {
                 try
                 {
-                    var full = Path.GetFullPath(path);
-                    var project = ProjectSanitizer.Sanitize(Parse(File.ReadAllText(backup), Path.GetDirectoryName(full)!));
+                    var project = ProjectSanitizer.Sanitize(Parse(File.ReadAllText(backup), here, guarded));
                     if (Reads(project.Version))
                     {
                         return new LoadedProject(ProjectSections.Normalize(project), backup);
@@ -203,7 +203,7 @@ public static class ProjectStore
     }
 
     /// <summary>Reads project JSON written by <see cref="Serialize"/> (or by hand, or by older versions with absolute paths).</summary>
-    public static Project Parse(string json, string projectDir)
+    public static Project Parse(string json, string projectDir, GuardedOpening? guarded = null)
     {
         var parsed = JsonNode.Parse(json.TrimStart('﻿'), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
         if (parsed is not JsonObject node)
@@ -222,14 +222,27 @@ public static class ProjectStore
             }
 
             var relative = value[RelativePrefix.Length..].Replace('/', Path.DirectorySeparatorChar);
-            var local = Path.GetFullPath(Path.Combine(here, relative));
+            var beside = Path.Combine(here, relative);
+            if (guarded is not null && !guarded.MayLook(beside))
+            {
+                // as it is written: working a path out may already look at the disk
+                return beside;
+            }
+
+            var local = Path.GetFullPath(beside);
             if (File.Exists(local) || Directory.Exists(local) || savedIn is null)
             {
                 return local;
             }
 
             // Only the project file moved: the photos are still where it was saved.
-            var original = Path.GetFullPath(Path.Combine(savedIn, relative));
+            var before = Path.Combine(savedIn, relative);
+            if (guarded is not null && !guarded.MayLook(before))
+            {
+                return local;
+            }
+
+            var original = Path.GetFullPath(before);
             return File.Exists(original) || Directory.Exists(original) ? original : local;
         });
         return node.Deserialize<Project>(ProjectJson.Options) ?? throw new InvalidDataException("Empty JSON document.");

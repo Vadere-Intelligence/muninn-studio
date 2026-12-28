@@ -114,6 +114,21 @@ public class PlatformTests
     }
 
     [Fact]
+    public void TheSettingsOfTheAppAreWhereElectronPutsThem()
+    {
+        Assert.Equal(Path.Combine("/h", ".config", "muninn-app"), PlatformPaths.AppSettings(OsKind.Linux, Env(), "/h"));
+        Assert.Equal(Path.Combine("/c", "muninn-app"), PlatformPaths.AppSettings(OsKind.Linux, Env(("XDG_CONFIG_HOME", "/c")), "/h"));
+        Assert.Equal(Path.Combine("/h", "Library", "Application Support", "muninn-app"), PlatformPaths.AppSettings(OsKind.MacOS, Env(), "/h"));
+        Assert.Equal(Path.Combine("R", "muninn-app"), PlatformPaths.AppSettings(OsKind.Windows, Env(("APPDATA", "R")), "C:/u"));
+        Assert.Equal("/u", PlatformPaths.AppSettings(OsKind.MacOS, Env(("MUNINN_USER_DATA", "/u")), "/h"));
+
+        // Electron calls the folder as productName, or as name when there is none
+        using var package = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(Muninn.Core.Pipeline.RendererLocator.FindRepoRoot(), "app", "package.json")));
+        Assert.Equal("muninn-app", package.RootElement.GetProperty("name").GetString());
+        Assert.False(package.RootElement.TryGetProperty("productName", out _));
+    }
+
+    [Fact]
     public void TheEnvironmentOverridesWin()
     {
         Assert.Equal("/t", PlatformPaths.ToolsRoot(OsKind.Linux, Env(("MUNINN_TOOLS", "/t"), ("PHOTOSTORY_TOOLS", "/old")), "/h"));
