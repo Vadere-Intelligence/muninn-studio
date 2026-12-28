@@ -30,4 +30,10 @@ public sealed class DiscLanguageTests : IDisposable
         Assert.Contains($"lang={iso3}", AvchdBuilder.Meta(films, 25, AvchdBuilder.ChapterTimes(films)), StringComparison.Ordinal);
         Assert.Equal(iso2, DiscAudioTrack.DefaultLanguage2);
     }
+
+    [Fact]
+    public void TheNamesOfTheMediaAreInNoLanguage()
+    {
+        Assert.All(Enum.GetValues<DiscFormat>().SelectMany(DiscSizing.MediaFor), m => Assert.Matches("^(BD|DVD)-[0-9]+$", m.Name));
+    }
 }

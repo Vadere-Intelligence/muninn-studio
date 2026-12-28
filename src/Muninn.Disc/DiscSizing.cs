@@ -24,14 +24,14 @@ public static class DiscSizing
     public static readonly IReadOnlyList<DiscMedia> DvdMedia = new[]
     {
         new DiscMedia("dvd5", "DVD-5", 4_300_000_000),
-        new DiscMedia("dvd9", "DVD-9 (doble capa)", 7_800_000_000),
+        new DiscMedia("dvd9", "DVD-9", 7_800_000_000),
     };
 
     /// <summary>AVCHD goes onto a DVD (about 20 minutes of 1080 at 17 Mbit/s per layer), a BD-R or anything that holds files.</summary>
     public static readonly IReadOnlyList<DiscMedia> AvchdMedia = new[]
     {
         new DiscMedia("dvd5", "DVD-5", 4_300_000_000),
-        new DiscMedia("dvd9", "DVD-9 (doble capa)", 7_800_000_000),
+        new DiscMedia("dvd9", "DVD-9", 7_800_000_000),
         new DiscMedia("bd25", "BD-25", 23_000_000_000),
     };
 
