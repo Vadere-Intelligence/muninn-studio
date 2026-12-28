@@ -172,15 +172,15 @@ public sealed class FilmSessionTests : IDisposable
         Assert.Equal(1, (await _world.Run("film_view", new { film = _path }))["missing_files"]!.GetValue<int>());
         Assert.Equal(first, (await _world.Run("film.missing_files", new { film = _path }))["missing"]![0]!["file"]!.GetValue<string>());
 
-        var none = (await _world.Run("film.find_files", new { film = _path, revision = 1, folder = Directory.CreateDirectory(Path.Combine(_world.In, "empty")).FullName, wait_seconds = 45 }))["result"]!;
+        var none = await _world.Done(await _world.Run("film.find_files", new { film = _path, revision = 1, folder = Directory.CreateDirectory(Path.Combine(_world.In, "empty")).FullName, wait_seconds = 45 }));
         Assert.False(none["changed"]!.GetValue<bool>());
         Assert.Single(none["missing"]!.AsArray());
-        var found = (await _world.Run("film.find_files", new { film = _path, revision = 1, folder = photos, wait_seconds = 45 }))["result"]!;
+        var found = await _world.Done(await _world.Run("film.find_files", new { film = _path, revision = 1, folder = photos, wait_seconds = 45 }));
         Assert.Equal(1, found["found"]!.GetValue<int>());
         Assert.Equal(0, found["missing_files"]!.GetValue<int>());
         Assert.Equal(2, Revision(found));
 
-        var copy = (await _world.Run("film.copy_with_media", new { film = _path, @out = "whole.muninn", wait_seconds = 45 }))["result"]!;
+        var copy = await _world.Done(await _world.Run("film.copy_with_media", new { film = _path, @out = "whole.muninn", wait_seconds = 45 }));
         Assert.True(copy["bytes"]!.GetValue<long>() > new FileInfo(Path.Combine(photos, "photo1.jpg")).Length);
         Assert.True(ProjectPackage.IsPackage(copy["path"]!.GetValue<string>()));
         // what is being edited is still the first one
@@ -197,7 +197,7 @@ public sealed class FilmSessionTests : IDisposable
         File.CreateSymbolicLink(Path.Combine(photos, "photo2.jpg"), Path.Combine(_world.Private, "photo2.jpg"));
         Directory.CreateSymbolicLink(Path.Combine(photos, "more"), _world.Private);
 
-        var found = (await _world.Run("film.find_files", new { film = _path, revision = 1, folder = photos, wait_seconds = 45 }))["result"]!;
+        var found = await _world.Done(await _world.Run("film.find_files", new { film = _path, revision = 1, folder = photos, wait_seconds = 45 }));
 
         Assert.Equal(1, found["found"]!.GetValue<int>());
         Assert.Equal(1, found["missing_files"]!.GetValue<int>());
@@ -212,7 +212,7 @@ public sealed class FilmSessionTests : IDisposable
         File.Copy(Path.Combine(_world.In, "photo2.jpg"), Path.Combine(folder, "b.jpg"));
         var huge = _world.HugePicture(folder, "huge.png");
 
-        var made = _world.Done(await _world.Run("film_create", new { folders = new[] { folder }, title = "Sent", @out = "sent", wait_seconds = 45 }));
+        var made = await _world.Done(await _world.Run("film_create", new { folders = new[] { folder }, title = "Sent", @out = "sent", wait_seconds = 45 }));
 
         var left = Assert.Single(made["not_usable"]!.AsArray())!;
         Assert.Equal(("huge.png", Muninn.Core.Localization.Loc.T("server.skipped.tooBig")), (left["file"]!.GetValue<string>(), left["why"]!.GetValue<string>()));

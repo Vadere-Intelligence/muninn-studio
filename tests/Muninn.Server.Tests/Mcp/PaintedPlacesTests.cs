@@ -217,7 +217,7 @@ public sealed class PaintedPlacesTests : IDisposable
     public async Task TheNameOfANewFilmIsTheAgents()
     {
         _world.Media();
-        var made = (await _world.Run("film.blank", new { title = "Days in León", @out = "blank", wait_seconds = 45 }))["result"]!["film"]!["path"]!.GetValue<string>();
+        var made = (await _world.Done(await _world.Run("film.blank", new { title = "Days in León", @out = "blank", wait_seconds = 45 })))["film"]!["path"]!.GetValue<string>();
 
         Assert.True((await _world.Services.Films.OpenAsync(_world.Checked(made), CancellationToken.None)).Typed.Has("title", "Days in León"));
     }

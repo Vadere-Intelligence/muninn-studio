@@ -114,7 +114,7 @@ public sealed class McpProtocolTests : IDisposable
         await using var again = await Connect(PerRequest);
         var over = await again.CallToolAsync("job_status", new Dictionary<string, object?> { ["job_id"] = job, ["wait_seconds"] = 45 });
 
-        _world.Done(JsonSerializer.SerializeToNode(over.StructuredContent)!);
+        await _world.Done(JsonSerializer.SerializeToNode(over.StructuredContent)!);
     }
 
     [UnixFact(Needs.CleanExit)]

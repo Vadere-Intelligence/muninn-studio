@@ -494,7 +494,7 @@ public sealed class OutputAreaTests : IDisposable
             power = await JobOf(agent, "power.when_done", new { action = "shutdown" });
         }
 
-        _world.Done(await agent.Run("job_status", new { job_id = first, wait_seconds = 45 }));
+        await _world.Done(await agent.Run("job_status", new { job_id = first, wait_seconds = 45 }));
         await Task.Delay(TimeSpan.FromSeconds(2));
         // in the minute there is to say no
         Assert.Equal("running", Text((await agent.Call("job_status", new { job_id = power })).Answer, "status"));

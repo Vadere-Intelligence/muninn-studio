@@ -47,7 +47,7 @@ internal sealed class PictureWorld : IDisposable
 
     public async Task<JsonNode> Edit(string action, object args)
     {
-        var reply = Result(await World.Run(action, With(args)));
+        var reply = await Result(await World.Run(action, With(args)));
         Revision = reply["film"]!["revision"]!.GetValue<long>();
         return reply;
     }
@@ -71,7 +71,7 @@ internal sealed class PictureWorld : IDisposable
     {
         var node = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(args))!.AsObject();
         node["film"] = FilmPath;
-        return Result(await World.Run(action, node));
+        return await Result(await World.Run(action, node));
     }
 
     public async Task<Project> Project()
@@ -125,8 +125,9 @@ internal sealed class PictureWorld : IDisposable
     }
 
     /// <summary>What a job made, or what an action answered at once.</summary>
-    private JsonNode Result(JsonNode reply)
+    private async Task<JsonNode> Result(JsonNode reply)
     {
+        reply = await World.Ended(reply);
         // where the photos were taken is never told; a length may begin like their latitude
         var text = System.Text.RegularExpressions.Regex.Replace(reply.ToJsonString(), "\"[a-z_]*seconds[a-z_]*\":[0-9.]+", "\"seconds\":0");
         // and so may the ending of the folder of the test, which Windows makes up with a point in it
@@ -139,7 +140,7 @@ internal sealed class PictureWorld : IDisposable
             return reply;
         }
 
-        return World.Done(reply);
+        return await World.Done(reply);
     }
 
     private Project Fill(Project project)

@@ -40,6 +40,9 @@ public sealed class RulesBundle : IDisposable
 /// </summary>
 internal static class TestRun
 {
+    /// <summary>For what always comes in the end. Nobody waits this long for it unless something is wrong.</summary>
+    public static readonly TimeSpan Patience = TimeSpan.FromMinutes(3);
+
     public static string Prefix(string what)
     {
         return $"muninn-{what}-{Environment.ProcessId}-";
@@ -146,9 +149,24 @@ internal sealed class AgentWorld : IDisposable
         return error;
     }
 
-    /// <summary>What a job gives, once it is sure that it is done. One that is not fails with its log, which says why.</summary>
-    public JsonNode Done(JsonNode job)
+    /// <summary>
+    /// A job once it is over, however long it takes: its process leaves the computer to the others, and on a busy one it hardly gets on. Any other answer as it is.
+    /// </summary>
+    public async Task<JsonNode> Ended(JsonNode job)
     {
+        var watch = Stopwatch.StartNew();
+        while (job["job_id"] is { } id && job["status"]!.GetValue<string>() is "queued" or "running" && watch.Elapsed < TestRun.Patience)
+        {
+            job = await Run("job_status", new { job_id = id.GetValue<string>(), wait_seconds = 45 });
+        }
+
+        return job;
+    }
+
+    /// <summary>What a job gives, once it is done. One that ends badly, or never, fails with its log, which says why.</summary>
+    public async Task<JsonNode> Done(JsonNode job)
+    {
+        job = await Ended(job);
         if (job["status"]?.GetValue<string>() != "done")
         {
             Assert.Fail(job.ToJsonString() + (job["job_id"] is { } id ? "\n" + LogOf(id.GetValue<string>()) : string.Empty));
@@ -234,7 +252,8 @@ internal sealed class AgentWorld : IDisposable
             foreach (var job in store.All().Reverse().Where(j => j.Process is not null))
             {
                 store.CancelAsync(job, TimeSpan.FromSeconds(10), CancellationToken.None).GetAwaiter().GetResult();
-                for (var i = 0; i < 100 && job.Process is { } process && process.Pid != Environment.ProcessId && TestRun.IsRunning(process.Pid); i++)
+                var watch = Stopwatch.StartNew();
+                while (watch.Elapsed < TestRun.Patience && job.Process is { } process && process.Pid != Environment.ProcessId && TestRun.IsRunning(process.Pid))
                 {
                     Thread.Sleep(50);
                 }

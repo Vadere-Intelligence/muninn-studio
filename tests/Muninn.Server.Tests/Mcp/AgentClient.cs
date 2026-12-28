@@ -97,7 +97,7 @@ internal sealed class AgentClient : IAsyncDisposable
             return answer;
         }
 
-        return _world.Done(answer);
+        return await _world.Done(answer);
     }
 
     /// <summary>The answer as it comes: of a long job, the job.</summary>

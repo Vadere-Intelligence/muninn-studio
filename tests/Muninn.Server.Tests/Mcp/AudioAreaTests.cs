@@ -221,7 +221,7 @@ public sealed class AudioAreaTests : IDisposable
         Environment.SetEnvironmentVariable("SILENT", "1");
         try
         {
-            var nobody = (await _film.World.Run("subtitles.generate", new { film = _film.FilmPath, revision = _film.Revision, language = "es", wait_seconds = 45 }))["result"]!;
+            var nobody = await _film.World.Done(await _film.World.Run("subtitles.generate", new { film = _film.FilmPath, revision = _film.Revision, language = "es", wait_seconds = 45 }));
             Assert.False(nobody["changed"]!.GetValue<bool>());
             Assert.NotNull(nobody["note"]);
         }

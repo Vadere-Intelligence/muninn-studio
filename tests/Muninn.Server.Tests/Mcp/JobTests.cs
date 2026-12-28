@@ -27,7 +27,7 @@ public sealed class JobTests : IDisposable
     [Fact]
     public async Task AFilmIsMadeInAnotherProcess()
     {
-        var made = _world.Done(await _world.Run("film_create", Description("summer")));
+        var made = await _world.Done(await _world.Run("film_create", Description("summer")));
 
         var film = made["film"]!;
         Assert.Equal(Path.Combine(_world.Out, "summer.muninn"), film["path"]!.GetValue<string>());
@@ -48,7 +48,7 @@ public sealed class JobTests : IDisposable
         var manifest = File.ReadAllText(Path.Combine(_world.Private, "m.mpd"));
         _world.File(_world.In, "trap.mp4", manifest.Replace("<Representation", $"<BaseURL>{_world.Private}/</BaseURL><Representation"));
 
-        var made = _world.Done(await _world.Run("film_create", Description("summer")));
+        var made = await _world.Done(await _world.Run("film_create", Description("summer")));
 
         Assert.Equal("trap.mp4", made["not_usable"]![0]!["file"]!.GetValue<string>());
         Assert.Equal(0, made["film"]!["sections"]![0]!["videos"]!.GetValue<int>());
@@ -64,7 +64,7 @@ public sealed class JobTests : IDisposable
 
         var job = await _world.Run(action, new { title = "Summer", folders = new[] { _world.In }, @out = "summer", wait_seconds = 45 });
 
-        _world.Done(job);
+        await _world.Done(job);
         Assert.Matches(@"skipped .*damaged\.jpg: \S+", _world.LogOf(Id(job)));
     }
 
@@ -116,8 +116,8 @@ public sealed class JobTests : IDisposable
             Assert.Equal("queued", (await Status(second, 1))["status"]!.GetValue<string>());
         }
 
-        _world.Done(await Status(first, 45));
-        _world.Done(await Status(second, 45));
+        await _world.Done(await Status(first, 45));
+        await _world.Done(await Status(second, 45));
         Assert.True(Jobs.Find(second).State.Started >= Jobs.Find(first).State.Finished);
         Assert.Equal(new[] { second, first }, (await _world.Run("job_status", new { }))["jobs"]!.AsArray().Select(j => Id(j!)));
     }
@@ -132,7 +132,7 @@ public sealed class JobTests : IDisposable
             _world.Restart();
         }
 
-        _world.Done(await Status(job, 45));
+        await _world.Done(await Status(job, 45));
         Assert.True(File.Exists(Path.Combine(_world.Out, "summer.muninn")));
     }
 
@@ -147,7 +147,7 @@ public sealed class JobTests : IDisposable
             File.WriteAllText(path, "of the person");
         }
 
-        var status = await Status(job, 45);
+        var status = await _world.Ended(await Status(job, 45));
 
         Assert.Equal("already-exists", status["error"]!["code"]!.GetValue<string>());
         Assert.Equal("of the person", File.ReadAllText(path));
@@ -167,7 +167,7 @@ public sealed class JobTests : IDisposable
             File.CreateSymbolicLink(photo, Path.Combine(_world.Private, "secret.jpg"));
         }
 
-        var status = await Status(job, 45);
+        var status = await _world.Ended(await Status(job, 45));
 
         Assert.Equal("media-outside-link", status["error"]?["code"]!.GetValue<string>());
     }
@@ -322,7 +322,8 @@ public sealed class JobTests : IDisposable
 
     private static async Task Until(Func<bool> done)
     {
-        for (var i = 0; i < 100 && !done(); i++)
+        var watch = Stopwatch.StartNew();
+        while (watch.Elapsed < TestRun.Patience && !done())
         {
             await Task.Delay(100);
         }
