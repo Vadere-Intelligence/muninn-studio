@@ -526,11 +526,7 @@ public sealed partial class AppMethods
             p.SkipUnusable,
             (stage, done, total, current) => ctx.Notify("progress", new { requestId = ctx.Id, task = "analysis", stage, done, total, current }),
             ctx.Cancellation).ConfigureAwait(false);
-        foreach (var s in skipped)
-        {
-            ServerLog.Write($"project.addMedia skipped [{s.Reason}] {s.File}", s.Detail);
-        }
-
+        LogSkipped(ctx, "project.addMedia", skipped);
         var leftOut = skipped.Where(u => u.Kind is not null).Select(u => new ExcludedMedia(u.File, u.Kind!.Value, new List<string> { u.Reason })).ToList();
         if (leftOut.Count > 0)
         {

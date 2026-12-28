@@ -62,9 +62,10 @@ public sealed class JobTests : IDisposable
     {
         _world.File(_world.In, "damaged.jpg", "this is not a picture");
 
-        _world.Done(await _world.Run(action, new { title = "Summer", folders = new[] { _world.In }, @out = "summer", wait_seconds = 45 }));
+        var job = await _world.Run(action, new { title = "Summer", folders = new[] { _world.In }, @out = "summer", wait_seconds = 45 });
 
-        Assert.Matches(@"skipped .*damaged\.jpg: \S+", File.ReadAllText(Jobs.All().Single().LogFile));
+        _world.Done(job);
+        Assert.Matches(@"skipped .*damaged\.jpg: \S+", _world.LogOf(Id(job)));
     }
 
     [Fact]

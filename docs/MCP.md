@@ -186,6 +186,8 @@ seen, after its speed.
 
 **Jobs.** What takes time runs in a process of its own, one at a time. It goes on when you close the client; a new conversation finds
 it with `job_status`. A job whose process dies is told as failed, and what it had half made is removed.
+When a photo or a video cannot go into a film, the answer says it in a few words, and why is in the log of the job
+(`agent/jobs/<job>/job.log`, in the folder of the cache).
 
 **Time.** A film may take hours, and it has them: what is made for the agent has no limit of its own while it gets on. The program that draws is stopped only
 when it goes 30 minutes without a single new frame in a film (10 for some pictures of it, such as `film_preview`), which is what an effect that never ends
@@ -628,7 +630,8 @@ folder; **free** can be put back; **asks** needs your yes each time.
 - Processes of a job that was killed are cleaned up on Linux only.
 - The recent films are read from the file of the app, in the folder Electron gives it. The app has to use the usual folder, or both the
   same `MUNINN_USER_DATA`.
-- It has been run on Linux. macOS and Windows compile the same code, and nobody has tried it there.
+- It has been used on Linux. On Windows only its tests have been run, without those that paint or need the AI models. macOS compiles the same
+  code, and nobody has tried it there.
 
 ## Adding an area
 

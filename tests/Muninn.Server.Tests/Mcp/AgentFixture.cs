@@ -151,17 +151,16 @@ internal sealed class AgentWorld : IDisposable
     {
         if (job["status"]?.GetValue<string>() != "done")
         {
-            var log = job["job_id"] is { } id ? Path.Combine(Settings.StateDir, "jobs", id.GetValue<string>(), "job.log") : null;
-            Assert.Fail(job.ToJsonString() + "\n" + (System.IO.File.Exists(log) ? ReadShared(log) : "(no log)"));
+            Assert.Fail(job.ToJsonString() + (job["job_id"] is { } id ? "\n" + LogOf(id.GetValue<string>()) : string.Empty));
         }
 
         return job["result"]!;
     }
 
-    /// <summary>The process of the job may still have its log open.</summary>
-    private static string ReadShared(string path)
+    /// <summary>What a job wrote in its log. Its process may be ending, and Windows wants to be told that somebody else has the file open.</summary>
+    public string LogOf(string job)
     {
-        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        using var reader = new StreamReader(new FileStream(Path.Combine(Settings.StateDir, "jobs", job, "job.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
         return reader.ReadToEnd();
     }
 
