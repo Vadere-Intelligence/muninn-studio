@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Muninn.Core.Pipeline;
 
 namespace Muninn.Server.Mcp;
 
@@ -10,6 +11,9 @@ namespace Muninn.Server.Mcp;
 public sealed class Confirmations
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
+
+    /// <summary>Beside the code. It stays until <see cref="Issue"/> clears the old ones, when the code has long expired.</summary>
+    private const string SpentMark = ".spent";
 
     private readonly string _folder;
     private readonly TimeProvider _time;
@@ -27,7 +31,7 @@ public sealed class Confirmations
     {
         foreach (var file in Directory.EnumerateFiles(_folder).Where(f => _time.GetUtcNow() - File.GetLastWriteTimeUtc(f) > Lifetime * 2).ToList())
         {
-            File.Delete(file);
+            OutputFiles.TryDelete(file);
         }
 
         var code = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
@@ -39,19 +43,14 @@ public sealed class Confirmations
     public bool Use(string code, string binding)
     {
         var file = FileOf(code);
-        var mine = $"{file}.{Guid.NewGuid():N}";
-        try
-        {
-            // two calls at once: only one of them can move it
-            File.Move(file, mine);
-        }
-        catch (IOException)
+        if (!File.Exists(file) || !StateFiles.TryClaim(file + SpentMark))
         {
             return false;
         }
 
-        var pending = StateFiles.Read<Pending>(mine);
-        File.Delete(mine);
+        // from here on no other call can use it, whether or not what was written of it goes away
+        var pending = StateFiles.Read<Pending>(file);
+        OutputFiles.TryDelete(file);
         return pending is not null && pending.Expires > _time.GetUtcNow() && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(pending.Binding), Encoding.UTF8.GetBytes(binding));
     }
 

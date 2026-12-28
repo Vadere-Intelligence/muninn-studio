@@ -72,6 +72,23 @@ internal static class StateFiles
         return path;
     }
 
+    /// <summary>
+    /// Makes a file that was not there. Of all that try at once, in this process or in others, one gets true: it is what every system promises of a file made only if
+    /// it is new. To take a file away promises less: on Windows two calls can move or delete the same one, and both are told that they did.
+    /// </summary>
+    public static bool TryClaim(string path)
+    {
+        try
+        {
+            using var made = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>The lock of a file, held until it is disposed or the process ends; null when another process has it.</summary>
     public static FileStream? TryLock(string path)
     {

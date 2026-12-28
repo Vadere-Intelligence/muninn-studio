@@ -149,6 +149,27 @@ public sealed class AgentRunnerTests : IDisposable
         }
     }
 
+    /// <summary>What says that a code is spent is not that its file has gone: a program that looks at it may keep it there.</summary>
+    [Fact]
+    public void ACodeWhoseFileDoesNotGoAwayIsSpentAllTheSame()
+    {
+        var time = new Clock();
+        var confirmations = new Confirmations(_world.Settings.StateDir, time);
+        var code = confirmations.Issue("x");
+        var folder = Path.Combine(_world.Settings.StateDir, "confirmations");
+        var file = Assert.Single(Directory.GetFiles(folder));
+        var kept = File.ReadAllBytes(file);
+        Assert.True(confirmations.Use(code, "x"));
+
+        File.WriteAllBytes(file, kept);
+        Assert.False(confirmations.Use(code, "x"));
+
+        // and the marks do not stay for ever
+        time.Now += Confirmations.Lifetime * 3;
+        confirmations.Issue("y");
+        Assert.Single(Directory.GetFiles(folder));
+    }
+
     [Fact]
     public async Task APersonWhoCanBeAskedDecides()
     {
