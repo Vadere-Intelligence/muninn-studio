@@ -34,7 +34,9 @@ public sealed class AgentRegistry
     {
         return new AgentRegistry(new Func<IEnumerable<AgentAction>>[]
         {
-            CheckArea.Actions, ActionsArea.Actions, JobArea.Actions, PowerArea.Actions,
+            CheckArea.Actions, ActionsArea.Actions, JobArea.Actions, AppArea.Actions, ExtrasArea.Actions, PowerArea.Actions,
+            MediaArea.Actions,
+            FilmArea.Actions, NewFilmArea.Actions,
             BurnArea.Actions,
         }.SelectMany(area => area()));
     }
