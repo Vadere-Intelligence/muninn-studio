@@ -140,8 +140,9 @@ public static class MediaProbe
     public static async Task<ProbedMedia> ProbeAsync(string path, string cacheDir, CancellationToken cancellationToken = default)
     {
         path = System.IO.Path.GetFullPath(path);
-        var info = new FileInfo(path);
-        var modified = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
+        // the film keeps the path it was given, and its size and time are those of the file behind it
+        var info = RealFile.Info(path);
+        var modified = RealFile.Modified(path);
         var key = info.Exists ? $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}" : null;
         if (key is not null && Probed.TryGetValue(key, out var known))
         {

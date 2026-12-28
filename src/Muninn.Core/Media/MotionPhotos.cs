@@ -36,7 +36,7 @@ public static partial class MotionPhotos
     {
         try
         {
-            var info = new FileInfo(path);
+            var info = RealFile.Info(path);
             if (!info.Exists || info.Length < MinVideoBytes + 64)
             {
                 return null;

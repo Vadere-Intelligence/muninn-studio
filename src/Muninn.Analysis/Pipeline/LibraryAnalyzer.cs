@@ -446,7 +446,7 @@ public sealed class LibraryAnalyzer : IDisposable
         try
         {
             // the file time is UTC: on the capture clock (wall clock) like every other date
-            return Muninn.Core.Media.CaptureClock.FromUtc(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+            return Muninn.Core.Media.CaptureClock.FromUtc(Muninn.Core.Media.RealFile.Modified(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Muninn.Core.Covers;
 using Muninn.Core.Library;
+using Muninn.Core.Media;
 using Muninn.Core.Photobook;
 using Muninn.Server.Mcp.Areas;
 
@@ -103,7 +104,7 @@ internal static partial class Drafts
             throw AgentException.Say("path-not-allowed", ("path", Untrusted.Text(path, 300)));
         }
 
-        if (!File.Exists(path) || new FileInfo(path).Length > BookCover.MaxBytes)
+        if (!File.Exists(path) || RealFile.Info(path).Length > BookCover.MaxBytes)
         {
             return null;
         }

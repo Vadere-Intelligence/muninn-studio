@@ -463,7 +463,7 @@ public sealed partial class AppMethods
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return fileTime ? CaptureClock.FromUtc(new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero)) : null;
+            return fileTime ? CaptureClock.FromUtc(RealFile.Modified(path)) : null;
         }
     }
 

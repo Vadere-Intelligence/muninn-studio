@@ -1,4 +1,5 @@
 using System.Text;
+using Muninn.Core.Media;
 using Muninn.Core.Processing;
 
 namespace Muninn.Server.Mcp;
@@ -29,13 +30,13 @@ public sealed class AgentFiles
 
     public long Length(string path)
     {
-        return new FileInfo(Readable(path)).Length;
+        return RealFile.Info(Readable(path)).Length;
     }
 
     /// <summary>Its size and time, to know later whether it is still the same.</summary>
     public string Stamp(string path)
     {
-        var file = new FileInfo(Readable(path));
+        var file = RealFile.Info(Readable(path));
         return $"{file.Length} {file.LastWriteTimeUtc.Ticks}";
     }
 
