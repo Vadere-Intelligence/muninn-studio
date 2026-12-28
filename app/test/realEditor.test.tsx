@@ -627,19 +627,35 @@ describe('the real editor: its songs', () => {
     scale = 3;
     await key(document.querySelector('[data-testid="film-songs"] [data-handle]')!, 'ArrowDown');
     await until(() => expect(updates()).toHaveLength(2));
+    // (it speaks of the change before, so it goes, and does not come again)
+    await until(() => expect(times(t('editor.toast.newLengths'))).toBe(0));
     await act(async () => void (await new Promise((r) => setTimeout(r, 100))));
-    expect(times(t('editor.toast.newLengths'))).toBe(1);
+    expect(times(t('editor.toast.newLengths'))).toBe(0);
   });
 
-  it('not next to the notice of the songs that did not fit', async () => {
+  it('not next to the notice of the songs that did not fit, nor with an edit while that one is there: once it is closed', async () => {
     await withSongs([song('uno'), song('dos')]);
     answers['project.update'] = (p) => ({ project: arranged(p.project as Project, 2) });
     await openSongs();
     fits = 2;
     await add('tres');
     await until(() => expect(notice()).not.toBeNull());
-    await act(async () => void (await new Promise((r) => setTimeout(r, 100))));
+    const edit = async (): Promise<void> => {
+      const before = updates().length;
+      await press(document.querySelectorAll('[aria-label^="Escena "][aria-pressed]')[0]!);
+      await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', ctrlKey: true, bubbles: true })));
+      await until(() => expect(updates().length).toBeGreaterThan(before));
+      await act(async () => void (await new Promise((r) => setTimeout(r, 150))));
+    };
     expect(times(t('editor.toast.newLengths'))).toBe(0);
+    await edit();
+    expect(notice()).not.toBeNull();
+    expect(times(t('editor.toast.newLengths'))).toBe(0);
+
+    await press([...notice()!.querySelectorAll('button')].at(-1)!);
+    await until(() => expect(notice()).toBeNull());
+    await edit();
+    await until(() => expect(times(t('editor.toast.newLengths'))).toBe(1));
   });
 
   it('says that the voices do not fit one after another', async () => {

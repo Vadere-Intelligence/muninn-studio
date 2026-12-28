@@ -1171,12 +1171,13 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
 
   /**
    * The notices of songs left out speak of one list: they go with the film, with any undo and with every other change of songs. Their button would bring back what
-   * the person has taken away since. `turn` tells the one that was still being written.
+   * the person has taken away since. `turn` tells the one that was still being written (`writing`). What else a change of songs says is here too: one notice at a time.
    */
-  const leftOutNotices = useRef({ turn: 0, shown: new Set<string | number>() });
+  const leftOutNotices = useRef({ turn: 0, writing: false, shown: new Set<string | number>() });
   const dropLeftOut = useCallback(() => {
     const notices = leftOutNotices.current;
     notices.turn++;
+    notices.writing = false;
     notices.shown.forEach((id) => toast.dismiss(id));
     notices.shown.clear();
   }, []);
@@ -1944,6 +1945,7 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
   /** Says which songs did not fit in the film, with the way out: every song back and the film made as long as them. */
   const saySongsLeftOut = useStable((left: NotPlayed, libraryIds?: Record<string, string>) => {
     const missing = left.missing.map((s) => s.file);
+    leftOutNotices.current.writing = true;
     const { turn } = leftOutNotices.current;
     const lengthen = async (): Promise<void> => {
       // (the songs of a new film are only files yet: here they get their length, and the credit of the ones of Muninn)
@@ -1958,7 +1960,11 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
       if (turn !== leftOutNotices.current.turn) {
         return;
       }
-      const close = (): void => void toast.dismiss(shown);
+      const gone = (): void => void leftOutNotices.current.shown.delete(shown);
+      const close = (): void => {
+        gone();
+        toast.dismiss(shown);
+      };
       const notice = (
         <LeftOutNotice
           text={text}
@@ -1973,8 +1979,9 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
         />
       );
       // with the list unfolded it stays until it is closed
-      const shown: string | number = toast(notice, { ...(id === undefined ? {} : { id }), duration: open ? Infinity : 30000, className: '[&_[data-content]]:w-full [&_[data-title]]:w-full' });
+      const shown: string | number = toast(notice, { ...(id === undefined ? {} : { id }), onDismiss: gone, onAutoClose: gone, duration: open ? Infinity : 30000, className: '[&_[data-content]]:w-full [&_[data-title]]:w-full' });
       leftOutNotices.current.shown.add(shown);
+      leftOutNotices.current.writing = false;
     };
     // The song's own title (its tag), as the music lane shows it; the file name only when it has none.
     rpc<{ songs: SongInfo[] }>('media.songs', { files: missing })
@@ -2024,8 +2031,12 @@ function SectionEditor({ loaded, theme, toggleTheme, onHome, onVary, canVary, pr
     atOnceSaid.current &&= atOnce;
     if (left && left.missing.length > 0) {
       saySongsLeftOut(left);
-    } else if (!undoToast.current) {
-      const say = (text: string, hint: string): void => void toast(text, { description: hint, duration: 12000 });
+    } else if (!undoToast.current && !leftOutNotices.current.writing && leftOutNotices.current.shown.size === 0) {
+      const say = (text: string, hint: string): void => {
+        const gone = (): void => void leftOutNotices.current.shown.delete(id);
+        const id: string | number = toast(text, { description: hint, duration: 12000, onDismiss: gone, onAutoClose: gone });
+        leftOutNotices.current.shown.add(id);
+      };
       if (atOnce && !atOnceSaid.current) {
         atOnceSaid.current = true;
         say(t('editor.toast.voicesAtOnce'), t('editor.toast.voicesAtOnceHint'));

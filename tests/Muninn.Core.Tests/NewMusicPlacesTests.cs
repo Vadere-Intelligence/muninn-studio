@@ -103,6 +103,34 @@ public class NewMusicPlacesTests
     }
 
     [Fact]
+    public void TheRepeatsOfAFixedTimeStayMarkedThroughEveryEdit()
+    {
+        static string Marks(Project p) => string.Join(" ", Music(p).Songs.Select(s => (s.File.Contains("b.") ? "b" : "a") + (s.Repeat ? "+" : "")));
+        var film = Refit(WithTiming(Change(Made(40, A), l => l.Append(Added(B))), t => t with { PhotoSeconds = TimeSetting.Fixed(20) }));
+        Assert.StartsWith("a b a+", Marks(film));
+        var id = film.Films[0].Tracks.Visual[6].Id;
+
+        var edits = new List<Project>
+        {
+            Refit(film),
+            Typed(film, id, 25),
+            Typed(Typed(film, id, 25), id, null),
+            Refit(Scenes(film, c => c.Where(x => x.Id != id))),
+            Refit(Listed(film, l => l.Select((s, i) => i == 0 ? s with { In = 60 } : s)), true),
+            Refit(Listed(film, l => new[] { l[1], l[0] }.Concat(l.Skip(2))), true),
+            Refit(WithTiming(film, t => t with { PhotoSeconds = TimeSetting.Fixed(25) })),
+        };
+
+        foreach (var edited in edits)
+        {
+            var marks = Marks(edited).Split(' ');
+            Assert.Equal(new[] { "a", "b" }, marks.Where(m => !m.EndsWith('+')).Order());
+            Assert.All(marks.Skip(2), m => Assert.EndsWith("+", m));
+            Assert.True(marks.Length > 2);
+        }
+    }
+
+    [Fact]
     public void AWholeSongCutByAPhotoTimeAndStartedLaterEndsWithItsFile()
     {
         var film = Refit(WithTiming(Change(Made(30, A), l => new[] { Added(B) }), t => t with { PhotoSeconds = TimeSetting.Fixed(3) }));
