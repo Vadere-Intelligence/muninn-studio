@@ -15,8 +15,9 @@ module.exports = {
   electronVersion: require(path.join(root, 'node_modules', 'electron', 'package.json')).version,
   npmRebuild: false,
   nodeGypRebuild: false,
-  // The main process and the interface are bundled (esbuild, Vite): no runtime dependency is loaded from node_modules, so none is packed.
-  files: ['dist/**/*', 'dist-electron/**/*', 'package.json', '!**/node_modules{,/**/*}'],
+  // The main process and the interface are bundled (esbuild, Vite): no runtime dependency is loaded from node_modules, so none is packed. The rules of the
+  // agent server go outside, below.
+  files: ['dist/**/*', 'dist-electron/**/*', '!dist-electron/agent-rules.cjs', 'package.json', '!**/node_modules{,/**/*}'],
   extraResources: [
     { from: path.join(stage, 'server'), to: 'server' },
     { from: path.join(stage, 'renderer', 'dist'), to: 'renderer/dist' },
@@ -24,6 +25,8 @@ module.exports = {
     { from: path.join(stage, 'fonts'), to: 'fonts' },
     // The panorama stitcher (tools/stitch/stitch.py): the server looks for it under MUNINN_ROOT; without it "Join as a panorama" is never offered.
     { from: path.join(stage, 'tools'), to: 'tools' },
+    // The editing rules the agent server runs (docs/MCP.md). The installers do not start that server yet.
+    { from: path.join(stage, 'agent-rules.cjs'), to: 'agent-rules.cjs' },
     // Muninn's licence and the third-party notices (Settings, About opens these local copies).
     { from: path.join(stage, 'LICENSE'), to: 'LICENSE' },
     { from: path.join(stage, 'THIRD_PARTY_NOTICES.md'), to: 'THIRD_PARTY_NOTICES.md' },

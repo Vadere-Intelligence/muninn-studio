@@ -178,6 +178,7 @@ function common(resources) {
     mustExist(resources, path.join('renderer', 'dist', 'fonts', f));
   }
   mustExist(resources, 'app.asar');
+  mustExist(resources, 'agent-rules.cjs');
   if (existsSync(path.join(resources, 'app.asar'))) {
     const asar = createRequire(import.meta.url)('@electron/asar');
     const files = asar.listPackage(path.join(resources, 'app.asar'));
