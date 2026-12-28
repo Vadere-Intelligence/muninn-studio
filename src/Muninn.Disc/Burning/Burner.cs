@@ -11,10 +11,10 @@ namespace Muninn.Disc.Burning;
 /// <summary>A command line that writes an image to a disc.</summary>
 public sealed record BurnCommand(string Tool, string FileName, IReadOnlyList<string> Arguments);
 
-/// <summary>Which burning programs are installed and how to get the missing ones (Arch package names).</summary>
+/// <summary>Which burning programs are installed and how to get the missing ones.</summary>
 public sealed record BurnTools(bool Growisofs, bool Xorriso, bool Cdrecord, bool Imapi = false, bool Drutil = false)
 {
-    public const string InstallHint = "sudo pacman -S dvd+rw-tools";
+    public static string InstallHint => InstallCommand.For("dvd+rw-tools", "growisofs", "dvd+rw-tools");
 
     public string? Preferred => Drutil ? "drutil" : Growisofs ? "growisofs" : Xorriso ? "xorriso" : Cdrecord ? "cdrecord" : Imapi ? "imapi" : null;
 
